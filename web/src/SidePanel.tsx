@@ -14,6 +14,7 @@ export function findBlock(message: Message | undefined, id: string) {
     const [part, segment] = id.split(".").map(Number);
     const source = message?.parts[part];
     const found = source?.type === "text" ? splitReply(source.text)[segment] : undefined;
+
     return found && found.kind !== "markdown" ? found : null;
 }
 
@@ -31,13 +32,20 @@ export function SidePanel({
     onClose: () => void;
 }) {
     const [width, setWidth] = useState(() => Number(localStorage.getItem("panel")) || 50);
+
     const resize = (percent: number) => {
         const next = Math.round(Math.min(MAX, Math.max(MIN, percent)));
+
         setWidth(next);
         localStorage.setItem("panel", String(next));
     };
+
     const block = findBlock(message, id);
-    if (!block) return null;
+
+    if (!block) {
+        return null;
+    }
+
     return (
         <aside className="side-panel" aria-label="Side panel" style={{ width: `${width}%` }}>
             <div
@@ -53,12 +61,17 @@ export function SidePanel({
                     e.currentTarget.setPointerCapture(e.pointerId);
                 }}
                 onPointerMove={(e) => {
-                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        return;
+                    }
+
                     const area = e.currentTarget.parentElement!.parentElement!.getBoundingClientRect();
+
                     resize(((area.right - e.clientX) / area.width) * 100);
                 }}
                 onKeyDown={(e) => {
                     const step = { ArrowLeft: 5, ArrowRight: -5 }[e.key];
+
                     if (step) {
                         e.preventDefault();
                         resize(width + step);

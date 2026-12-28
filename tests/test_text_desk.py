@@ -13,7 +13,7 @@ from server.asking import Call
 from server.text_desk import Desk, Texting
 from server.tools import ToolError
 
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 from .test_browser_look import settings
 from .test_texts import plugin, rows, save
 from .test_users import visitor
@@ -297,7 +297,7 @@ def test_suggestions_come_from_the_changes(client, requests, tmp_path):
     client.call("POST", at, {"drafts": {"prompt": 1}, "model": "fake-good"}, expect=400)
 
 
-def test_side_by_side(page, client, tmp_path):  # noqa: F811
+def test_side_by_side(page, client, tmp_path):
     long = "Use the lamp. " + "A very long line about a lamp that would push the window wide. " * 8
     plugin(client, tmp_path, prompt=f"{long}\n```lampui\nx\n```", description=long, more=("switch_off",))
     client.call("PATCH", "/api/settings", {"default_model": "fake-good", "suggestions": True})

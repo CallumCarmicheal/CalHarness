@@ -10,7 +10,7 @@ import time
 from server.config import CHAT_LEVEL, DEFAULT_SETTINGS, ROOT, SERVER_LEVEL, USER_LEVEL
 
 from .fake_lmstudio import LOADED
-from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, page, say
 from .test_users import PASSWORD, share, visitor
 
 
@@ -235,7 +235,7 @@ def test_who_loads_models(client, fake):
         LOADED.update(before)
 
 
-def test_on_the_page(page, browser, client):  # noqa: F811
+def test_on_the_page(page, browser, client):
     bob = visitor(client, "Bob")
     general(client, max_steps=12, default_model="fake-good")
     page.reload()

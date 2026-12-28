@@ -189,7 +189,7 @@ def test_other_model_delete_branch_and_chats(page):
 
 
 def test_deleting_one_message_or_all_after_it(page):
-    for n, text in enumerate(("one", "two", "three")):
+    for _n, text in enumerate(("one", "two", "three")):
         say(page, text)
         finished(page, f"You said: {text}")
     ask = page.get_by_role("dialog", name="Delete this message?")
@@ -283,7 +283,7 @@ def test_errors_and_settings(page, client):
     page.screenshot(path=SHOTS / "disconnected.png")
 
 
-def test_the_message_box_fits_when_the_window_gets_wider(page, client):  # noqa: F811
+def test_the_message_box_fits_when_the_window_gets_wider(page, client):
     box = page.get_by_role("textbox", name="Message")
     usual = box.bounding_box()["height"]
     page.set_viewport_size({"width": 160, "height": 900})

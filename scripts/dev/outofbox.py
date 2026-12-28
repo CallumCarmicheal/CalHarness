@@ -2,7 +2,19 @@
 
 Call: python scripts/dev/outofbox.py <folder with the release zips>. It must say 'new': True, and 401 for each route."""
 
-import os, sys, subprocess, tempfile, time, zipfile, json, urllib.request, urllib.error, pathlib, socket, psutil
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+
+import psutil
 
 d = pathlib.Path(tempfile.mkdtemp(prefix="release "))
 zipfile.ZipFile(max(pathlib.Path(sys.argv[1]).glob("*.zip"), key=os.path.getmtime)).extractall(d)
@@ -24,7 +36,12 @@ p = subprocess.Popen(
     stdout=open(d / "out.txt", "w"),
     stderr=subprocess.STDOUT,
 )
-get = lambda path: urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5).read()
+
+
+def get(path):
+    return urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5).read()
+
+
 try:
     while time.time() - t < 240:
         try:

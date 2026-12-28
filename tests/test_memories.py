@@ -8,7 +8,7 @@ import pytest
 
 from .conftest import path_of
 from .test_asking import call as asks
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 from .test_compaction import fill, noted
 from .test_users import visitor
 
@@ -111,7 +111,7 @@ def test_only_who_may_write(client, chat):
     assert kept(client, chat) == {1: "one"}
 
 
-def test_in_the_page(page, client):  # noqa: F811
+def test_in_the_page(page, client):
     client.call("PATCH", "/api/servers/memory", {"enabled": True})
     chat = client.new_chat()
     call(client, chat, "memory__save_memory", text="The lamp is red.")

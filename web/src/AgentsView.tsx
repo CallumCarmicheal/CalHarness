@@ -8,7 +8,7 @@ import { ago } from "./unread";
 
 // The sub-agents of a chat: each is a chat of its own that the model started for a part of the work.
 
-type Agent = {
+interface Agent {
     id: string;
     title: string;
     created_at: number;
@@ -20,7 +20,7 @@ type Agent = {
     tools: number;
     running: boolean;
     needs_answer: boolean;
-};
+}
 
 const STATE: Record<string, string> = { done: "Done", stopped: "Stopped", interrupted: "Cut off", error: "Failed" };
 
@@ -34,28 +34,38 @@ export function AgentsDrop({
     onClose: () => void;
     children: ReactNode;
 }) {
-    const box = useRef<HTMLElement>(null),
-        close = useRef(onClose);
+    const box = useRef<HTMLElement>(null);
+    const close = useRef(onClose);
+
     close.current = onClose;
+
     useEffect(() => {
         const asked = () => !!document.querySelector("dialog[open]"); // Such as whether to delete one.
+
         const away = (e: PointerEvent) => {
             const at = e.target as Element;
-            if (!asked() && !box.current?.contains(at) && !at.closest(".agents-button, .rail-menu")) close.current();
+
+            if (!asked() && !box.current?.contains(at) && !at.closest(".agents-button, .rail-menu")) {
+                close.current();
+            }
         };
+
         const key = (e: KeyboardEvent) => {
             if (e.key === "Escape" && !asked()) {
                 e.stopPropagation();
                 close.current();
             }
         };
+
         document.addEventListener("pointerdown", away);
         document.addEventListener("keydown", key, true);
+
         return () => {
             document.removeEventListener("pointerdown", away);
             document.removeEventListener("keydown", key, true);
         };
     }, []);
+
     return (
         <section
             ref={box}
@@ -97,34 +107,50 @@ export function AgentsView({
     const [query, setQuery] = useState("");
     const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
     const of = useRef(chat.id);
+
     of.current = chat.id;
+
     const ask = useCallback(
         () =>
             api<Agent[]>("GET", `/chats/${chat.id}/agents`).then(
                 (a) => {
-                    if (of.current === chat.id) setAgents(a);
+                    if (of.current === chat.id) {
+                        setAgents(a);
+                    }
                 },
                 (e: Error) => onError(e.message)
             ),
         [chat.id]
     );
+
     useEffect(() => {
         void ask();
     }, [ask, stamp]);
+
     const running = agents?.some((a) => a.running) ?? false;
+
     useEffect(() => {
-        if (!running) return;
+        if (!running) {
+            return;
+        }
+
         const timer = setInterval(() => {
-            if (!document.hidden) void ask();
+            if (!document.hidden) {
+                void ask();
+            }
         }, 3000);
+
         return () => clearInterval(timer);
     }, [running, ask]);
+
     const wanted = query.trim().toLowerCase();
     const first = (a: Agent) => (a.needs_answer ? 2 : a.running ? 1 : 0);
     const sorted = [...(agents ?? [])].sort((a, b) => first(b) - first(a) || b.updated_at - a.updated_at);
+
     const shown = onAll
         ? sorted.slice(0, RECENT)
         : sorted.filter((a) => !wanted || `${a.title} ${a.result}`.toLowerCase().includes(wanted));
+
     return (
         <div className="agents">
             {(!onAll || current !== chat.id) && (
@@ -149,12 +175,14 @@ export function AgentsView({
             )}
             <ul aria-label="Sub-agents">
                 {shown.map((a) => {
-                    const started = onStarted(a.id),
-                        state = a.needs_answer
-                            ? "Needs your answer"
-                            : a.running
-                              ? "At work"
-                              : (STATE[a.status] ?? "Not started");
+                    const started = onStarted(a.id);
+
+                    const state = a.needs_answer
+                        ? "Needs your answer"
+                        : a.running
+                          ? "At work"
+                          : (STATE[a.status] ?? "Not started");
+
                     return (
                         <li
                             key={a.id}
@@ -224,7 +252,10 @@ export function AgentsView({
                                                 action: "Delete",
                                                 text: `“${a.title}” and all it wrote are deleted. What it gave back stays in the chat.`,
                                                 run: () => {
-                                                    if (a.id === current) onOpen(chat.id);
+                                                    if (a.id === current) {
+                                                        onOpen(chat.id);
+                                                    }
+
                                                     void api("DELETE", `/chats/${a.id}`).then(ask, (e: Error) =>
                                                         onError(e.message)
                                                     );

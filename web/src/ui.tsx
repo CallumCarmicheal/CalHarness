@@ -44,11 +44,14 @@ export function Dialog({
     className?: string;
 }) {
     const ref = useRef<HTMLDialogElement>(null);
+
     useEffect(() => {
         const dialog = ref.current!;
+
         dialog.showModal();
         return () => dialog.close();
     }, []);
+
     return (
         <dialog
             ref={ref}
@@ -71,7 +74,7 @@ export function Dialog({
     );
 }
 
-export type ConfirmRequest = {
+export interface ConfirmRequest {
     title: string;
     text: string;
     action: string;
@@ -87,17 +90,22 @@ export type ConfirmRequest = {
         /** Asked once more before it is done. */ sure?: { title: string; text: string; action: string };
     };
     run: (checked: boolean) => void;
-};
+}
 
 export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose: () => void }) {
-    const [checked, setChecked] = useState(false),
-        [asking, setAsking] = useState(false);
+    const [checked, setChecked] = useState(false);
+    const [asking, setAsking] = useState(false);
+
     const sure = checked ? request.check?.sure : undefined;
     const go = useRef<HTMLButtonElement>(null);
+
     useEffect(() => {
-        if (request.enter) go.current?.focus();
+        if (request.enter) {
+            go.current?.focus();
+        }
     }, [request]); // The window has opened by now, and has put the focus on its first button.
-    if (sure && asking)
+
+    if (sure && asking) {
         return (
             <Dialog key="sure" title={sure.title} onClose={onClose}>
                 <p className="confirm-warning" role="alert">
@@ -121,6 +129,8 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
                 </footer>
             </Dialog>
         );
+    }
+
     return (
         <Dialog key="first" title={request.title} onClose={onClose}>
             <p className="confirm-text">{(checked && request.check?.text) || request.text}</p>
@@ -164,7 +174,10 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
                     type="button"
                     className={request.safe ? "primary" : "danger"}
                     onClick={() => {
-                        if (sure) return setAsking(true);
+                        if (sure) {
+                            return setAsking(true);
+                        }
+
                         onClose();
                         request.run(checked);
                     }}
@@ -180,13 +193,16 @@ export function Confirm({ request, onClose }: { request: ConfirmRequest; onClose
 /** Follows a media query. */
 export function useMedia(query: string): boolean {
     const [on, setOn] = useState(() => matchMedia(query).matches);
+
     useEffect(() => {
         const media = matchMedia(query);
         const change = () => setOn(media.matches);
+
         change();
         media.addEventListener("change", change);
         return () => media.removeEventListener("change", change);
     }, [query]);
+
     return on;
 }
 
@@ -203,6 +219,7 @@ export function Menu({
     items: MenuItem[];
 }) {
     const openMenu = useContext(MenuContext);
+
     return (
         <IconButton
             icon={icon}
@@ -216,11 +233,17 @@ export function Menu({
 
 export function CopyButton({ text, label = "Copy" }: { text: () => string; label?: string }) {
     const [copied, setCopied] = useState(false);
+
     useEffect(() => {
-        if (!copied) return;
+        if (!copied) {
+            return;
+        }
+
         const timer = setTimeout(() => setCopied(false), 1500);
+
         return () => clearTimeout(timer);
     }, [copied]);
+
     return (
         <IconButton
             icon={copied ? "check" : "copy"}
@@ -252,6 +275,7 @@ export function Group({
     children: ReactNode;
 }) {
     const info = about !== undefined && icon ? { about, icon } : sectionInfo(title);
+
     return (
         <section className="group" data-section={id}>
             <header>
@@ -295,11 +319,17 @@ export const Part = ({
         )}
     </h4>
 );
+
 /** Opens the closed part that something is in, or that it is the heading of. Says whether there was one. */
 export function openPart(el: HTMLElement): boolean {
     let head: Element | null = el;
-    while (head && !(head instanceof HTMLElement && head.dataset.part)) head = head.previousElementSibling;
+
+    while (head && !(head instanceof HTMLElement && head.dataset.part)) {
+        head = head.previousElementSibling;
+    }
+
     const button = head?.querySelector<HTMLElement>("button[aria-expanded=false]");
+
     button?.click();
     return !!button;
 }
@@ -328,6 +358,7 @@ export function Switch({
     onChange: (on: boolean) => void;
 }) {
     const id = useId();
+
     return (
         <div className={`switch-row ${disabled ? "disabled" : ""}`}>
             <label htmlFor={id}>{label}</label>
@@ -358,6 +389,7 @@ export function Choice<T extends string>({
     onChange: (value: T) => void;
 }) {
     const name = useId();
+
     return (
         <fieldset className="choice">
             <legend>{label}</legend>
@@ -387,9 +419,10 @@ export function Slant<T extends string>({
     /** Those that cannot be chosen now. */ off?: T[];
     onChange: (value: T) => void;
 }) {
-    const name = useId(),
-        all = Object.entries(options) as [T, ReactNode][],
-        at = all.findIndex(([id]) => id === value);
+    const name = useId();
+    const all = Object.entries(options) as [T, ReactNode][];
+    const at = all.findIndex(([id]) => id === value);
+
     return (
         <fieldset
             className="slant"
@@ -477,14 +510,24 @@ export function useShowCode() {
     const block = useRef<HTMLElement>(null);
     const [showCode, setShowCode] = useState(false);
     const turned = useRef(false);
+
     useLayoutEffect(() => {
-        if (!turned.current) return;
+        if (!turned.current) {
+            return;
+        }
+
         turned.current = false;
         let scroller = block.current?.parentElement;
-        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-        if (scroller && block.current!.getBoundingClientRect().top < scroller.getBoundingClientRect().top)
+
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+            scroller = scroller.parentElement;
+        }
+
+        if (scroller && block.current!.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
             block.current!.scrollIntoView({ block: "start", behavior: "instant" });
+        }
     }, [showCode]);
+
     return {
         block,
         showCode,

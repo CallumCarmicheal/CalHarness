@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from .test_browser import expect, browser, last, page, say  # noqa: F401
-from .test_browser_long import long_chat  # noqa: F401
+from .test_browser import browser, expect, last, page, say
+from .test_browser_long import long_chat
 
 LEFT = "e => e.scrollHeight - e.scrollTop - e.clientHeight"
 
@@ -29,7 +29,7 @@ def grown(page, scroller):
 
 
 @pytest.fixture(params=["short", "long"])
-def chat(page, request):  # noqa: F811
+def chat(page, request):
     if request.param == "long":
         request.getfixturevalue("long_chat")
     return page

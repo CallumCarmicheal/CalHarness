@@ -115,9 +115,12 @@ def test_a_pattern_that_never_ends_is_stopped(c, tmp_path, monkeypatch):
 def test_an_order_by_hand(c, tmp_path):
     for name in ("b.md", "a.md", "c.md", "sub/x.md", "deep/y.md"):
         library.add(c, tmp_path, f"k/{name}", text=name)
-    shown = lambda: (
-        [f.split("/")[-1] for f, _ in library.inside(c, "k")[0]] + [i["path"][2:] for i in library.inside(c, "k")[1]]
-    )
+
+    def shown():
+        return [f.split("/")[-1] for f, _ in library.inside(c, "k")[0]] + [
+            i["path"][2:] for i in library.inside(c, "k")[1]
+        ]
+
     assert shown() == ["deep", "sub", "a.md", "b.md", "c.md"]
     library.arrange(c, "K", ["sub/", "c.md", "k/b.md"])
     assert shown() == ["sub", "deep", "c.md", "b.md", "a.md"]

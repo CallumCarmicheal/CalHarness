@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
+
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
-from .test_plugins import forge, forged  # noqa: F401
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say
+from .test_plugins import forge, forged
 from .tool_helpers import add, config
 
 
@@ -98,7 +99,7 @@ def test_palette_finds_and_does_things(page, client):
     page.keyboard.press("Escape")
 
 
-def test_palette_switches_tools_and_runs_plugin_commands(page, forged, forge):  # noqa: F811
+def test_palette_switches_tools_and_runs_plugin_commands(page, forged, forge):
     client = forged
     add(client, fake=config())
     client.wait_server("fake")
@@ -247,7 +248,7 @@ def test_text_box_changes_calmly_while_a_reply_runs(page):
     expect(stop).to_be_hidden()
 
 
-def test_a_forge_prompt_without_the_model(page, client, forged, requests):  # noqa: F811
+def test_a_forge_prompt_without_the_model(page, client, forged, requests):
     from .test_plugins import KLEIN
 
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN]}})

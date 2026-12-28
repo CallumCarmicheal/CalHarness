@@ -13,6 +13,7 @@ test("tells chats from other JSON", () => {
 });
 
 const text = (t: string) => ({ type: "text", text: t });
+
 const CHAT: FileChat = {
     format: "calharness-chat",
     chat: { title: "A" },
@@ -34,20 +35,25 @@ const CHAT: FileChat = {
 
 test("leaves out messages and parts, and joins what is left", () => {
     expect([...shownIn(CHAT)].sort()).toEqual(["a", "b", "c", "e"]);
+
     expect(without(CHAT, new Set())).toEqual({
         ...CHAT,
         messages: CHAT.messages.map((m) => ({ ...m, selected_child_id: m.selected_child_id ?? null }))
     });
+
     const less = without(CHAT, new Set(["c", partKey("b", 1)]));
+
     expect(less.messages.map((m) => [m.id, m.parent_id, m.parts.length])).toEqual([
         ["a", null, 1],
         ["b", "a", 2],
         ["d", "b", 1],
         ["e", "b", 1]
     ]);
+
     expect(less.messages[1].selected_child_id).toBe("e");
     // A reply without anything left goes too, and the chat then ends above it.
     const end = without(CHAT, new Set([partKey("e", 0)]));
+
     expect(end.messages.map((m) => m.id)).toEqual(["a", "b", "c", "d"]);
     expect(end.active).toBe("c");
     expect(without(CHAT, new Set(["a", "b", "c", "d", "e"]))).toMatchObject({ messages: [], active: null });

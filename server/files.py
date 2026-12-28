@@ -30,11 +30,11 @@ import psutil
 import regex
 
 from . import patch, seen, store, undo, workspaces
-from .judge import LONGEST, risky
 from .asking import Ask, Call, Control
 from .attachments import decode
 from .db import Database
 from .images import TYPES, contains
+from .judge import LONGEST, risky
 from .library import SECONDS as SEARCH_SECONDS
 from .tools import Tool, ToolError, ToolResult, read_on
 

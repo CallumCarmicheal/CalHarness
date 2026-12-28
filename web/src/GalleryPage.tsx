@@ -15,10 +15,12 @@ import { Icon } from "./icons";
 import { Choice, IconButton, Slant, useMedia } from "./ui";
 
 export type Of = "chat" | "workspace" | "library";
-const STEP = 120,
-    OF = "pictures-of",
-    BY = "pictures-by",
-    SIZE = "pictures-size";
+
+const STEP = 120;
+const OF = "pictures-of";
+const BY = "pictures-by";
+const SIZE = "pictures-size";
+
 /** Which pictures the page opens with. */
 export const openWith = (of: Of) => localStorage.setItem(OF, of);
 
@@ -40,47 +42,65 @@ export function GalleryPage({
     onChat: (id: string, message?: string) => void;
     onLibrary: (id: string) => void;
 }) {
-    const openMenu = useContext(MenuContext),
-        phone = useMedia("(max-width: 720px)");
+    const openMenu = useContext(MenuContext);
+    const phone = useMedia("(max-width: 720px)");
+
     const can: Record<Of, boolean> = { chat: !!chat, workspace: !!workspace, library: !!workspace?.own };
     const [wanted, setWanted] = useState<Of>(() => (localStorage.getItem(OF) as Of | null) ?? "workspace");
     const of = can[wanted] ? wanted : can.workspace ? "workspace" : "chat";
-    const [by, setBy] = useState<By>(() => (localStorage.getItem(BY) as By | null) ?? "day"),
-        groups: By = of === "library" ? by : by === "folder" || of === "chat" ? "day" : by;
-    const [size, setSize] = useState(() => Number(localStorage.getItem(SIZE)) || 0),
-        tall = size || (phone ? 120 : 220);
-    const [query, setQuery] = useState(""),
-        [words, setWords] = useState(""),
-        [limit, setLimit] = useState(STEP);
-    const [got, setGot] = useState<(Page & { of: string }) | null>(null),
-        [problem, setProblem] = useState("");
+
+    const [by, setBy] = useState<By>(() => (localStorage.getItem(BY) as By | null) ?? "day");
+    const groups: By = of === "library" ? by : by === "folder" || of === "chat" ? "day" : by;
+
+    const [size, setSize] = useState(() => Number(localStorage.getItem(SIZE)) || 0);
+    const tall = size || (phone ? 120 : 220);
+
+    const [query, setQuery] = useState("");
+    const [words, setWords] = useState("");
+    const [limit, setLimit] = useState(STEP);
+
+    const [got, setGot] = useState<(Page & { of: string }) | null>(null);
+    const [problem, setProblem] = useState("");
+
     const base =
         of === "chat"
             ? `/chats/${chat?.id}/pictures?`
             : of === "workspace"
               ? `/workspaces/${workspace?.id}/pictures?`
               : `/library/pictures?workspace=${workspace?.id}&`;
-    const which = `${base}q=${encodeURIComponent(words)}`,
-        page = got?.of === which ? got : null,
-        sorted = useMemo(() => grouped(page?.items ?? [], groups), [page, groups]);
+
+    const which = `${base}q=${encodeURIComponent(words)}`;
+    const page = got?.of === which ? got : null;
+    const sorted = useMemo(() => grouped(page?.items ?? [], groups), [page, groups]);
+
     /** In the order of the page, which the viewer follows. */
     const items = useMemo(() => sorted.flatMap((g) => g.items), [sorted]);
+
     useEffect(() => {
-        if (items.length) showPictures({ items });
+        if (items.length) {
+            showPictures({ items });
+        }
     }, [items]);
-    const end = useRef<HTMLDivElement>(null),
-        asked = useRef(0);
+
+    const end = useRef<HTMLDivElement>(null);
+    const asked = useRef(0);
 
     useEffect(() => {
         const timer = setTimeout(() => {
             setWords(query.trim());
             setLimit(STEP);
         }, 200);
+
         return () => clearTimeout(timer);
     }, [query]);
+
     const load = useCallback(() => {
-        if (!can[of]) return;
+        if (!can[of]) {
+            return;
+        }
+
         const mine = ++asked.current;
+
         void api<Page>("GET", `${which}&limit=${limit}`).then(
             (p) => {
                 if (mine === asked.current) {
@@ -89,24 +109,36 @@ export function GalleryPage({
                 }
             },
             (e: Error) => {
-                if (mine === asked.current) setProblem(e.message);
+                if (mine === asked.current) {
+                    setProblem(e.message);
+                }
             }
         );
     }, [which, limit, can[of]]);
+
     useEffect(load, [load, stamp]);
+
     useEffect(() => {
-        const more = () => setLimit((n) => (page?.more && items.length >= n - STEP / 2 ? n + STEP : n)),
-            gone = () => load();
+        const more = () => setLimit((n) => (page?.more && items.length >= n - STEP / 2 ? n + STEP : n));
+        const gone = () => load();
+
         window.addEventListener(NEAR, more);
         window.addEventListener(GONE, gone);
         window.addEventListener("focus", gone);
+
         const watch = new IntersectionObserver(
             (seen) => {
-                if (seen.some((s) => s.isIntersecting)) more();
+                if (seen.some((s) => s.isIntersecting)) {
+                    more();
+                }
             },
             { rootMargin: "800px" }
         );
-        if (end.current) watch.observe(end.current);
+
+        if (end.current) {
+            watch.observe(end.current);
+        }
+
         return () => {
             window.removeEventListener(NEAR, more);
             window.removeEventListener(GONE, gone);
@@ -120,6 +152,7 @@ export function GalleryPage({
         setLimit(STEP);
         openWith(to);
     };
+
     const menu = (i: GalleryItem): MenuItem[] => [
         { label: "Open large", icon: "expand", onSelect: () => showPictures({ items, at: i.url }) },
         ...(i.chat
@@ -139,12 +172,14 @@ export function GalleryPage({
             icon: "save",
             onSelect: () => {
                 const a = document.createElement("a");
+
                 a.href = i.url;
                 a.download = `${i.name.replace(/\.\w+$/, "")}.${i.url.split(".").pop()}`;
                 a.click();
             }
         }
     ];
+
     return (
         <div className="stage gallery" style={{ "--tall": `${tall}px` } as React.CSSProperties}>
             <header>

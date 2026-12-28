@@ -26,18 +26,29 @@ export function usePresence({
 }) {
     const on = workspaces.some(locksItself);
     const now = useRef({ workspaces, place, reading, soon, onChange });
+
     now.current = { workspaces, place, reading, soon, onChange };
-    const seen = useRef(0),
-        told = useRef(0),
-        asked = useRef(0);
+
+    const seen = useRef(0);
+    const told = useRef(0);
+    const asked = useRef(0);
 
     const say = useCallback(async (more: { gone?: boolean } = {}) => {
         const { place, reading } = now.current;
-        if (reading && !document.hidden && document.hasFocus()) seen.current = Date.now();
-        const active = seen.current > told.current,
-            urgent = now.current.soon && active;
-        if (active) told.current = Date.now();
+
+        if (reading && !document.hidden && document.hasFocus()) {
+            seen.current = Date.now();
+        }
+
+        const active = seen.current > told.current;
+        const urgent = now.current.soon && active;
+
+        if (active) {
+            told.current = Date.now();
+        }
+
         asked.current = Date.now();
+
         try {
             const r = await fetch("/api/session/here", {
                 method: "POST",
@@ -45,10 +56,16 @@ export function usePresence({
                 body: JSON.stringify({ window: WINDOW, workspace: place, active, ...more }),
                 keepalive: !!more.gone
             });
-            if (!r.ok || more.gone) return;
+
+            if (!r.ok || more.gone) {
+                return;
+            }
+
             const { open } = (await r.json()) as { open: string[] };
-            if (urgent || now.current.workspaces.some((w) => w.has_password && !w.locked && !open.includes(w.id)))
+
+            if (urgent || now.current.workspaces.some((w) => w.has_password && !w.locked && !open.includes(w.id))) {
                 now.current.onChange();
+            }
         } catch {
             // It is told again in a minute, and the server counts on.
         }
@@ -58,16 +75,25 @@ export function usePresence({
         seen.current = Date.now();
         void say();
     }, [say]);
+
     useEffect(() => {
-        if (on) void say();
+        if (on) {
+            void say();
+        }
     }, [on, place, say]);
+
     useEffect(() => {
-        if (!on) return;
+        if (!on) {
+            return;
+        }
+
         let later: number | undefined;
+
         const sign = () => {
             seen.current = Date.now();
+
             // About to lock, it is told within a second. Otherwise once a minute is enough.
-            if (now.current.soon)
+            if (now.current.soon) {
                 later ??= window.setTimeout(
                     () => {
                         later = undefined;
@@ -75,30 +101,49 @@ export function usePresence({
                     },
                     Math.max(0, asked.current + 1000 - Date.now())
                 );
-            else if (Date.now() - told.current > MINUTE) void say();
+            } else if (Date.now() - told.current > MINUTE) {
+                void say();
+            }
         };
+
         const back = () => {
-                if (!document.hidden) void say();
-            },
-            gone = () => void say({ gone: true });
+            if (!document.hidden) {
+                void say();
+            }
+        };
+
+        const gone = () => void say({ gone: true });
+
         const timer = window.setInterval(() => void say(), MINUTE);
-        for (const s of SIGNS) window.addEventListener(s, sign, { passive: true, capture: true });
+
+        for (const s of SIGNS) {
+            window.addEventListener(s, sign, { passive: true, capture: true });
+        }
+
         document.addEventListener("visibilitychange", back);
         window.addEventListener("pageshow", back);
         window.addEventListener("pagehide", gone);
+
         return () => {
             clearInterval(timer);
             clearTimeout(later);
-            for (const s of SIGNS) window.removeEventListener(s, sign, { capture: true });
+
+            for (const s of SIGNS) {
+                window.removeEventListener(s, sign, { capture: true });
+            }
+
             document.removeEventListener("visibilitychange", back);
             window.removeEventListener("pageshow", back);
             window.removeEventListener("pagehide", gone);
         };
     }, [on, say]);
+
     useEffect(() => {
         const last = () => flushDrafts(true);
+
         window.addEventListener("pagehide", last);
         return () => window.removeEventListener("pagehide", last);
     }, []);
+
     return stay;
 }

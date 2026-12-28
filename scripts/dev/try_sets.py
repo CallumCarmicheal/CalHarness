@@ -3,8 +3,14 @@
 Call: python -X utf8 -u scripts/dev/try_sets.py plain <file for the calls>.jsonl [names of cases]      "think" in place of "plain" lets the model think first.
 It uses the user's model server, so ask them first. About 3 minutes."""
 
-import json, os, sys, time, asyncio, httpx2
+import asyncio
+import json
+import os
+import sys
+import time
 from pathlib import Path
+
+import httpx2
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -118,8 +124,14 @@ def near(big):
     )
 
 
-has = lambda o, w: [w in x["p"].lower() for x in o]
-n = lambda o, **k: sum(all((x[a] == v if a != "p" else v in x["p"].lower()) for a, v in k.items()) for x in o)
+def has(o, w):
+    return [w in x["p"].lower() for x in o]
+
+
+def n(o, **k):
+    return sum(all((x[a] == v if a != "p" else v in x["p"].lower()) for a, v in k.items()) for x in o)
+
+
 Q = [  # name, continues an image?, what is asked, check
     (
         "grid 2x2",
@@ -291,7 +303,7 @@ async def case(c, q, think, out):
     m = history(cont) + [{"role": "user", "content": text.replace("{L}", LONG)}]
     notes = []
     toks = secs = 0
-    for turn in range(5):
+    for turn in range(5):  # noqa: B007 - read after the loop
         msg, k, s = await ask(c, m, think)
         toks += k
         secs += s
@@ -329,7 +341,7 @@ async def case(c, q, think, out):
     j = json.dumps(notes, ensure_ascii=False)
     again = j.count("cobblestones")
     print(
-        f"{'think' if think else 'plain'} | {name:17} | {verdict:8} | pics {len(pics)} | turns {turn + 1} calls {len(calls)} | prompt written {again}x | {toks} tok {secs:.0f}s{f' | old words left in {left}' if left else str()}",
+        f"{'think' if think else 'plain'} | {name:17} | {verdict:8} | pics {len(pics)} | turns {turn + 1} calls {len(calls)} | prompt written {again}x | {toks} tok {secs:.0f}s{f' | old words left in {left}' if left else ''}",
         flush=True,
     )
     out.write(

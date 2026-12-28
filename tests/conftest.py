@@ -15,7 +15,6 @@ from server.config import Config
 
 from .fake_lmstudio import create_fake
 
-
 MAIL, PASSWORD = "me@example.com", "open sesame"
 users.ROUNDS = 4  # Hundreds of accounts are made here.
 

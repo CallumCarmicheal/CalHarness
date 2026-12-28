@@ -1708,11 +1708,14 @@ def _results(wish: Wish) -> list[tuple[dict, list[dict]]]:
 def _set_of(wish: Wish, last: dict, line: set | None = None) -> list[dict]:
     """All pictures of one prompt or edit: one click can make several, and its button can be pressed again. They are versions of the same, so none of them is newer than the others.
     So are those of all sets that were started together. With `line` only edits of the pictures in it."""
-    same = lambda e: (
-        e["press"]["id"]
-        if e.get("press")
-        else (e.get("message"), e.get("source"), e.get("label"), [f.get("tag") for f in e.get("from") or []])
-    )  # noqa: E731
+
+    def same(e):
+        return (
+            e["press"]["id"]
+            if e.get("press")
+            else (e.get("message"), e.get("source"), e.get("label"), [f.get("tag") for f in e.get("from") or []])
+        )
+
     return [
         p
         for e, its in _results(wish)
@@ -1973,9 +1976,12 @@ def _picture(wish: Wish) -> list[dict]:
     if wish.tool == "view_picture":
         return out
     free = picked or wish.args.get("older") is True
-    exact = lambda e: (
-        out[0]["tag"] in wish.named and not e.get("since")
-    )  # The user named the older one, knowing the newer. What this reply itself made of it is another matter.  # noqa: E731
+
+    def exact(e):
+        return out[0]["tag"] in wish.named and not e.get(
+            "since"
+        )  # The user named the older one, knowing the newer. What this reply itself made of it is another matter.
+
     if not free and (soon := _coming(wish, out[0]["tag"])) and not exact(soon):
         raise PluginError(_unfinished(soon))
     if (
@@ -2838,12 +2844,15 @@ def _start_sets(wish: Wish) -> Reply:
             *(f"<set>{json.dumps(s, ensure_ascii=False)}</set>" for s in sets),
         ]
     )
-    size = lambda run: _size_in(
-        dict(zip(("width", "height"), run["pixels"], strict=True))
-        if run["pixels"]
-        else _preset_in(wish, run["preset"]),
-        wish.settings,
-    )  # noqa: E731
+
+    def size(run):
+        return _size_in(
+            dict(zip(("width", "height"), run["pixels"], strict=True))
+            if run["pixels"]
+            else _preset_in(wish, run["preset"]),
+            wish.settings,
+        )
+
     source, tries = (
         f" The prompt is that of #{plan['from']}." if plan["from"] else "",
         lambda n: f", {plan['many'][n]} tries" if plan["many"][n] > 1 else "",
@@ -3057,9 +3066,10 @@ def _card_of(wish: Wish, tag: str) -> str:
     own = settled(next((p for p in wish.settings["presets"] if p["id"] == was["preset"]), {}))
     usual = tuple(int(own.get(k, wish.settings[k])) for k in ("width", "height"))
     scene = re.fullmatch(r"forge:(.+?)-\d+(?:\.\d+)?", was["tag"])
-    clean = lambda said: re.sub(
-        r"</?(id|title|positive|negative|ideas|preset|seed|size|quality|set)\b", "", said, flags=re.I
-    )  # noqa: E731
+
+    def clean(said):
+        return re.sub(r"</?(id|title|positive|negative|ideas|preset|seed|size|quality|set)\b", "", said, flags=re.I)
+
     return "\n".join(
         [
             *([f"<id>{scene[1]}</id>"] if scene else []),
@@ -3815,19 +3825,22 @@ def _image_fields(view: View, now: dict) -> tuple[list, dict[str, str], str]:
             )
         )
     last = _last_seed(view, title)
-    number = lambda name, label, value, usual_, most, whole=True, hint="": Field(
-        "number",
-        key(name),
-        label,
-        _typed(value),
-        usual=usual_,
-        min=0 if name in ("seed", "variation") else 1,
-        max=most,
-        whole=whole,
-        empty=True,
-        as_text=True,
-        hint=hint,
-    )  # noqa: E731
+
+    def number(name, label, value, usual_, most, whole=True, hint=""):
+        return Field(
+            "number",
+            key(name),
+            label,
+            _typed(value),
+            usual=usual_,
+            min=0 if name in ("seed", "variation") else 1,
+            max=most,
+            whole=whole,
+            empty=True,
+            as_text=True,
+            hint=hint,
+        )
+
     body += [
         number(
             "seed",
@@ -4506,8 +4519,9 @@ def _start(action: str, now: dict, more: dict | None = None) -> Start:
 
 def _ask_for(view: View, card: dict, now: dict) -> Pressed:
     """The same message as from the line below the prompt on the page."""
+    named = f" ({card['id']})" if card["id"] else ""
     text, negative = (
-        f"Change the image prompt “{now['title']}”{f' ({card['id']})' if card['id'] else ''}: {view.said.strip()}.",
+        f"Change the image prompt “{now['title']}”{named}: {view.said.strip()}.",
         now["negative"],
     )
     since = (

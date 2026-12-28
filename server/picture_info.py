@@ -187,7 +187,10 @@ def _parts(found: Any) -> dict[str, Any] | None:
     if found.loras:
         add(
             "LoRAs",
-            ", ".join(l.name + (f" ({l.weight:g})" if isinstance(l.weight, (int, float)) else "") for l in found.loras),
+            ", ".join(
+                lora.name + (f" ({lora.weight:g})" if isinstance(lora.weight, (int, float)) else "")
+                for lora in found.loras
+            ),
         )
     graph = found.generator == "ComfyUI"
     for key, value in found.metadata.items():

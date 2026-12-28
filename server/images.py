@@ -45,7 +45,7 @@ def find_image(path: str, folders: list[str]) -> tuple[Path, str]:
         if not any(contains(os.path.realpath(f), str(real)) for f in allowed):
             raise Refused(f"{path} leads to a file outside the allowed folders.")
     except (OSError, ValueError):
-        raise Refused(f"There is no file at {path}.")
+        raise Refused(f"There is no file at {path}.") from None
     if not real.is_file() or real.suffix.lower() not in TYPES:
         raise Refused(f"There is no image at {path}.")
     return real, kind

@@ -14,6 +14,7 @@ export const SETTINGS_OF = {
     Goals: ["goal_check", "goal_model", "goal_turns", "goal_minutes"],
     Limits: ["max_steps", "tool_timeout", "tool_result_limit"]
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
+
 export type UserKey = (typeof SETTINGS_OF)[keyof typeof SETTINGS_OF][number];
 
 /** Those that count for all chats of a user, so that no chat has its own. */
@@ -25,8 +26,10 @@ export const NOT_IN_CHATS = [
     "attention_sound",
     "library_shared"
 ] as const satisfies readonly UserKey[];
+
 export type AppKey = (typeof NOT_IN_CHATS)[number];
 export type ChatKey = Exclude<UserKey, AppKey>;
+
 export const sectionOf = new Map(
     Object.entries(SETTINGS_OF).flatMap(([section, keys]) => keys.map((key) => [key as UserKey, section] as const))
 );

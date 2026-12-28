@@ -9,7 +9,9 @@ const GREETINGS: [from: number, texts: string[]][] = [
 ];
 
 export const greetingsAt = (hour: number) => GREETINGS.findLast(([from]) => hour >= from)![1];
+
 export const greeting = (now = new Date(), pick = Math.random()) => {
     const texts = greetingsAt(now.getHours());
+
     return texts[Math.floor(pick * texts.length)];
 };

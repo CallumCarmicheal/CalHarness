@@ -2,7 +2,11 @@ import { api } from "./api";
 import type { Told } from "./PictureInfo";
 
 /** The file of a picture. `may`: whether this user can make a JPG of it. See server/compress.py. */
-export type FileBehind = { size: number; compressed: boolean; may: boolean };
+export interface FileBehind {
+    size: number;
+    compressed: boolean;
+    may: boolean;
+}
 
 export const weight = (bytes: number) =>
     bytes < 1024 * 1024
@@ -16,6 +20,7 @@ const pathOf = (src: string) => /\/api(\/media\/[0-9a-f]{32}\.\w+)$/.exec(src)?.
 
 export async function fileBehind(src: string): Promise<(FileBehind & { made?: Told | null }) | null> {
     const path = pathOf(src);
+
     return path ? api<FileBehind & { made?: Told | null }>("GET", `${path}/file`) : null;
 }
 

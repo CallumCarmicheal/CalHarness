@@ -2,6 +2,7 @@ import { noteRun } from "./restarts";
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     let response: Response;
+
     try {
         response = await fetch(`/api${path}`, {
             method,
@@ -13,10 +14,18 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
         signal?.throwIfAborted();
         throw new Error("CalHarness is not responding. Check that its window is still open.");
     }
+
     noteRun(response);
     const data = await response.json().catch(() => null);
-    if (response.status === 401) window.dispatchEvent(new Event("signed-out"));
-    if (!response.ok) throw new Error(data?.error ?? `The request failed (${response.status}).`);
+
+    if (response.status === 401) {
+        window.dispatchEvent(new Event("signed-out"));
+    }
+
+    if (!response.ok) {
+        throw new Error(data?.error ?? `The request failed (${response.status}).`);
+    }
+
     return data as T;
 }
 
@@ -33,16 +42,30 @@ export async function stream<T>(
         body: JSON.stringify(body),
         signal
     });
-    if (!response.ok || !response.body)
+
+    if (!response.ok || !response.body) {
         throw new Error((await response.json().catch(() => null))?.error ?? `The request failed (${response.status}).`);
+    }
+
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let rest = "";
+
     for (;;) {
         const { done, value } = await reader.read();
-        if (done) return;
+
+        if (done) {
+            return;
+        }
+
         const lines = (rest + value).split(/\r?\n/);
+
         rest = lines.pop()!;
-        for (const line of lines) if (line.startsWith("data:")) onEvent(JSON.parse(line.slice(5)) as T);
+
+        for (const line of lines) {
+            if (line.startsWith("data:")) {
+                onEvent(JSON.parse(line.slice(5)) as T);
+            }
+        }
     }
 }
 
@@ -53,7 +76,11 @@ export async function download(path: string, body: unknown, name: string): Promi
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
     });
-    if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "The file could not be made.");
+
+    if (!answer.ok) {
+        throw new Error((await answer.json().catch(() => ({}))).error ?? "The file could not be made.");
+    }
+
     saveBlob(
         await answer.blob(),
         decodeURIComponent(answer.headers.get("content-disposition")?.split("''")[1] ?? name)
@@ -62,6 +89,7 @@ export async function download(path: string, body: unknown, name: string): Promi
 
 function saveBlob(blob: Blob, name: string) {
     const link = document.createElement("a");
+
     link.href = URL.createObjectURL(blob);
     link.download = name;
     link.click();
@@ -73,11 +101,13 @@ export const saveText = (text: string, name: string) => saveBlob(new Blob([text]
 /** CalHarness was updated while this page was open: the server gives out another page than this one. */
 export async function outdated(): Promise<boolean> {
     const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute("src");
+
     const now =
         mine &&
         (await fetch(location.pathname, { cache: "no-store" }).then(
             (r) => (r.ok ? r.text() : ""),
             () => ""
         ));
+
     return !!now && now.includes('type="module"') && !now.includes(mine);
 }

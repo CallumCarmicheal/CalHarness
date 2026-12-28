@@ -17,8 +17,8 @@ from server import compress, media, picture_info
 
 from .conftest import path_of
 from .test_library import attach
-from .test_plugins import change, editing, forge, forged  # noqa: F401
 from .test_picture_info import GRAPH, TEXT, hide, right
+from .test_plugins import change, editing, forge, forged
 from .test_users import share, visitor
 
 
@@ -293,7 +293,7 @@ def test_closing_in_the_middle_loses_nothing(tmp_path):
     assert not png.exists() and media.find(tmp_path, png.name)[1] == "image/jpeg"
 
 
-def test_forge_edits_a_compressed_picture(editing, forge, tmp_path):  # noqa: F811
+def test_forge_edits_a_compressed_picture(editing, forge, tmp_path):
     client = editing[0]
     chat = client.new_chat()
     message = client.send(chat, "a car", attachments=[part := attach(client, "car.png", drawn((600, 400)))])

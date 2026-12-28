@@ -24,12 +24,17 @@ export function EditPicture({
     onClose: () => void;
 }) {
     const own = editorOf(plugins)?.ui?.picture;
+
     // Something goes into the message box, which is behind this.
     useEffect(() => {
         window.addEventListener(USE, onClose);
         return () => window.removeEventListener(USE, onClose);
     }, [onClose]);
-    if (!own) return null;
+
+    if (!own) {
+        return null;
+    }
+
     return (
         <Dialog wide title={own.label} onClose={onClose} className="edit-picture">
             <Suspense fallback={null}>

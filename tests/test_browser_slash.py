@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, finished, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, finished, page, say
 from .test_browser_look import too_wide
 
 

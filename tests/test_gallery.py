@@ -8,7 +8,7 @@ import io
 from PIL import Image
 
 from .test_compress import drawn
-from .test_plugins import forge, forged, press, reply_with  # noqa: F401
+from .test_plugins import forge, forged, press, reply_with
 from .test_users import share, visitor
 
 SAID = "a red car on a cliff\nNegative prompt: blurry\nSteps: 20, Sampler: Euler, CFG scale: 6, Seed: 42, Size: 360x480"
@@ -63,7 +63,7 @@ def test_a_small_one(client):
     assert bob.http.get(url).status_code == bob.http.get(f"{url}/small").status_code == 404
 
 
-def test_the_pictures_of_chats(client, forged):  # noqa: F811
+def test_the_pictures_of_chats(client, forged):
     chat, message = reply_with(client, "```imagegen.positive\na lighthouse at dusk\n```")
     made = press(client, chat, message)
     other = client.new_chat()

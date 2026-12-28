@@ -6,16 +6,29 @@ import { Dialog, Switch } from "./ui";
 import { useMe } from "./Users";
 import { unzip } from "./zip";
 
-export type ChatFile = { chat: FileChat; missing: string[]; from: string; pictures: Pictures };
+export interface ChatFile {
+    chat: FileChat;
+    missing: string[];
+    from: string;
+    pictures: Pictures;
+}
+
 /** What is sent: the chat, what stays behind, and the pictures that go along. */
-export type Ready = { chat: FileChat; left: string[]; pictures: Blob[]; anyway: boolean };
+export interface Ready {
+    chat: FileChat;
+    left: string[];
+    pictures: Blob[];
+    anyway: boolean;
+}
 
 /** The same as MAX_IMPORT on the server, which checks it again. */
 const LIMIT = 64_000_000;
-const TEXT_LIMIT = 400_000_000,
-    PICTURE_LIMIT = 25 * 1024 * 1024;
+
+const TEXT_LIMIT = 400_000_000;
+const PICTURE_LIMIT = 25 * 1024 * 1024;
 
 const isZip = async (file: Blob) => (await file.slice(0, 4).text()) === "PK\u0003\u0004";
+
 /** Whether a ZIP file holds a chat, so that it is opened and not attached. */
 export const isChatZip = async (file: File) =>
     /\.zip$/i.test(file.name) &&
@@ -26,29 +39,42 @@ export const isChatZip = async (file: File) =>
     );
 
 async function fromZip(file: Blob, neither: string): Promise<{ text: string; pictures: Pictures }> {
-    const all = await unzip(file),
-        main = all.find((e) => /(^|\/)chat\.json$/.test(e.name));
-    if (!main) throw new Error(neither);
-    const folder = `${main.name.slice(0, -"chat.json".length)}media/`,
-        pictures: Pictures = {};
+    const all = await unzip(file);
+    const main = all.find((e) => /(^|\/)chat\.json$/.test(e.name));
+
+    if (!main) {
+        throw new Error(neither);
+    }
+
+    const folder = `${main.name.slice(0, -"chat.json".length)}media/`;
+    const pictures: Pictures = {};
+
     for (const e of all) {
-        if (!e.name.startsWith(folder) || e.name.endsWith("/")) continue;
+        if (!e.name.startsWith(folder) || e.name.endsWith("/")) {
+            continue;
+        }
+
         const blob = await e.read(PICTURE_LIMIT);
+
         pictures[e.name.slice(folder.length)] = { size: blob.size, blob };
     }
+
     return { text: await (await main.read(TEXT_LIMIT)).text(), pictures };
 }
 
 function fromText(files: unknown): Pictures {
     const out: Pictures = {};
+
     for (const [name, encoded] of Object.entries(files ?? {})) {
         try {
             const blob = new Blob([Uint8Array.from(atob(encoded as string), (c) => c.charCodeAt(0))]);
+
             out[name] = { size: blob.size, blob };
         } catch {
             /* A damaged picture is said to be missing where it was. */
         }
     }
+
     return out;
 }
 
@@ -60,23 +86,31 @@ export async function readChatFile(
     const neither = `${name} is neither a chat exported from CalHarness nor a conversation of LM Studio.`;
     const zipped = source instanceof File && (await isZip(source)) ? await fromZip(source, neither) : null;
     let data;
+
     try {
         data = JSON.parse(zipped?.text ?? (source instanceof File ? await source.text() : (source as string)));
     } catch {
         /* handled below */
     }
-    if (!Array.isArray(data?.messages)) throw new Error(neither);
-    if (!("format" in data))
+
+    if (!Array.isArray(data?.messages)) {
+        throw new Error(neither);
+    }
+
+    if (!("format" in data)) {
         return {
             ...(await api<{ chat: FileChat; missing: string[] }>("POST", "/chats/convert", data)),
             from: "LM Studio",
             pictures: {}
         };
+    }
+
     const fine = (c: FileChat | null) =>
         Array.isArray(c?.messages) &&
         c.messages.every(
             (m: FileMessage | null) => typeof m?.id === "string" && Array.isArray(m.parts) && m.parts.every(Boolean)
         );
+
     if (
         !fine(data) ||
         (data.agents &&
@@ -84,15 +118,19 @@ export async function readChatFile(
                 Array.isArray(data.agents) &&
                 data.agents.every((a: FileChat) => typeof a?.id === "string" && a.chat && fine(a))
             ))
-    )
+    ) {
         throw new Error(`${name} is damaged.`);
+    }
+
     const { media, ...chat } = data;
+
     return { chat, missing: [], from: "CalHarness", pictures: zipped?.pictures ?? fromText(media) };
 }
 
 const encoded = (blob: Blob) =>
     new Promise<string>((done, failed) => {
         const reader = new FileReader();
+
         reader.onload = () => done((reader.result as string).split(",", 2)[1] ?? "");
         reader.onerror = () => failed(new Error("A picture could not be read."));
         reader.readAsDataURL(blob);
@@ -100,7 +138,10 @@ const encoded = (blob: Blob) =>
 
 /** The pictures go first and one by one, so a large file never has to be in one request. */
 export async function sendChat<T>(file: Ready): Promise<T> {
-    for (const picture of file.pictures) await api("POST", "/chats/import/picture", { data: await encoded(picture) });
+    for (const picture of file.pictures) {
+        await api("POST", "/chats/import/picture", { data: await encoded(picture) });
+    }
+
     return api<T>("POST", "/chats/import", { ...file.chat, left: file.left, anyway: file.anyway });
 }
 
@@ -126,17 +167,21 @@ export function ImportDialog({
     const [error, setError] = useState("");
     const done = useRef(new Set<number>()); // So that none comes twice after one of them failed.
     const go = useRef<HTMLButtonElement>(null);
+
     useEffect(() => go.current?.focus(), []); // After the dialog has opened, which gives it to the first button.
     useEffect(() => setAt(files.length - 1), [files.length]);
     const titleOf = (i: number) => titles[i] ?? files[i].chat.chat?.title ?? "";
+
     const chosen = useMemo(
         () =>
             files.map((f, i) => {
-                const gone = left[i] ?? NOTHING,
-                    less = without(f.chat, gone);
+                const gone = left[i] ?? NOTHING;
+                const less = without(f.chat, gone);
+
                 const pictures = picturesIn(less)
                     .filter((p) => !gone.has(p.name) && f.pictures[p.name]?.blob)
                     .map((p) => f.pictures[p.name].blob!);
+
                 return {
                     empty: !less.messages.length,
                     pictures,
@@ -146,34 +191,46 @@ export function ImportDialog({
             }),
         [files, left]
     );
-    const going = chosen.flatMap((c, i) => (c.empty ? [] : [i])),
-        large = going.filter((i) => chosen[i].size > LIMIT);
-    const many = files.length > 1,
-        i = Math.min(at, files.length - 1);
+
+    const going = chosen.flatMap((c, i) => (c.empty ? [] : [i]));
+    const large = going.filter((i) => chosen[i].size > LIMIT);
+
+    const many = files.length > 1;
+    const i = Math.min(at, files.length - 1);
+
     const run = async () => {
         setBusy(true);
         setError("");
+
         try {
             for (const n of going) {
-                if (done.current.has(n)) continue;
+                if (done.current.has(n)) {
+                    continue;
+                }
+
                 const { chat } = files[n];
+
                 // A title the user wrote is not replaced by one the model finds.
                 const named =
                     titles[n] === undefined
                         ? chat
                         : { ...chat, chat: { ...chat.chat, title: titles[n], unnamed: !titles[n].trim() } };
+
                 await onImport(
                     { chat: named, left: [...(left[n] ?? NOTHING)], pictures: chosen[n].pictures, anyway },
                     post
                 );
+
                 done.current.add(n);
             }
+
             onClose();
         } catch (e) {
             setError((e as Error).message);
             setBusy(false);
         }
     };
+
     return (
         <Dialog
             wide

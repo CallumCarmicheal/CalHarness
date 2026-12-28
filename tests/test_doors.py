@@ -12,7 +12,7 @@ from server.config import Config, listening
 from server.users import RULES
 
 from .conftest import MAIL, PASSWORD, Client, Served, free_port
-from .test_browser import SHOTS, browser, enter, expect  # noqa: F401
+from .test_browser import SHOTS, browser, enter, expect
 
 HERE, DESK, PHONE = "127.0.0.1", "192.168.1.5", "192.168.1.9"
 
@@ -183,7 +183,7 @@ def test_the_env_file(monkeypatch, tmp_path):
             config(**wrong)
 
 
-def test_the_pages_that_open_at_the_start(door, browser, tmp_path):  # noqa: F811
+def test_the_pages_that_open_at_the_start(door, browser, tmp_path):
     start, seen = door
     port, owner = start(auto_login="")
     base, accounts = f"http://127.0.0.1:{port}", seen["app"].state.api.users
@@ -250,7 +250,7 @@ def test_only_the_user_allows_the_auto_login(door, capsys):
     assert ask(port, "POST", "/api/session", body={"login": "sam@example.com", "password": PASSWORD}).status_code == 200
 
 
-def test_copying_without_https(browser, client):  # noqa: F811
+def test_copying_without_https(browser, client):
     """At an address of the network browsers give no clipboard. The page falls back to the old way."""
     context = browser.new_context()
     context.add_init_script("Object.defineProperty(navigator, 'clipboard', {value: undefined})")

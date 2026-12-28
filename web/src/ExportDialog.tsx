@@ -11,6 +11,7 @@ export function ExportDialog({ id, name, onClose }: { id: string; name: string; 
     const [pack, setPack] = useState<boolean | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+
     useEffect(() => {
         api<{ chat: FileChat; sizes: Record<string, number> }>("GET", `/chats/${id}/export`).then(
             (r) =>
@@ -21,10 +22,15 @@ export function ExportDialog({ id, name, onClose }: { id: string; name: string; 
             (e: Error) => setError(e.message)
         );
     }, [id]);
+
     const chosen = useMemo(() => {
-        if (!file) return null;
-        const less = without(file.chat, left),
-            pictures = picturesIn(less).filter((p) => !left.has(p.name) && p.name in file.pictures);
+        if (!file) {
+            return null;
+        }
+
+        const less = without(file.chat, left);
+        const pictures = picturesIn(less).filter((p) => !left.has(p.name) && p.name in file.pictures);
+
         return {
             empty: !less.messages.length,
             text: new Blob([JSON.stringify(less)]).size,
@@ -32,11 +38,14 @@ export function ExportDialog({ id, name, onClose }: { id: string; name: string; 
             bytes: pictures.reduce((n, p) => n + file.pictures[p.name].size, 0)
         };
     }, [file, left]);
+
     // On by itself as long as there are pictures, until the user decides.
     const packed = pack ?? !!chosen?.pictures;
+
     const save = async () => {
         setBusy(true);
         setError("");
+
         try {
             await download(`/chats/${id}/export`, { left: [...left], pack: packed }, `chat.${packed ? "zip" : "json"}`);
             onClose();
@@ -45,6 +54,7 @@ export function ExportDialog({ id, name, onClose }: { id: string; name: string; 
             setBusy(false);
         }
     };
+
     return (
         <Dialog wide title={`Export “${name}”`} onClose={onClose} className="import-dialog">
             {file ? (

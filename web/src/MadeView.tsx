@@ -12,7 +12,11 @@ import { ago } from "./unread";
 // What plugins made, such as pictures from Forge: all of this chat, or of the whole workspace.
 
 type Made = Extra & { message: string; chat_id: string; chat_title: string };
-type Page = { items: Made[]; more: boolean };
+
+interface Page {
+    items: Made[];
+    more: boolean;
+}
 
 export function MadeView({
     onAll,
@@ -34,41 +38,59 @@ export function MadeView({
     const [wanted, setWanted] = useState<"chat" | "all">(() =>
         localStorage.getItem("made-of") === "all" ? "all" : "chat"
     );
+
     const [limit, setLimit] = useState(60);
     const [got, setGot] = useState<(Page & { of: string }) | null>(null);
     const [problem, setProblem] = useState("");
+
     const of =
         chat && (wanted === "chat" || !workspace)
             ? `/chats/${chat}/made`
             : workspace
               ? `/workspaces/${workspace}/made`
               : "";
+
     const here = of.startsWith("/chats/");
+
     const stamp = path
         .flatMap((m) => m.extras ?? [])
         .map((e) => `${e.id}${e.status}`)
         .join();
+
     const page = got?.of === of ? got : null;
     const busy = page?.items.some((e) => e.status === "running") ?? false;
+
     useEffect(() => {
-        if (!of) return;
-        let live = true,
-            timer = 0;
+        if (!of) {
+            return;
+        }
+
+        let live = true;
+        let timer = 0;
+
         const ask = async () => {
             if (!document.hidden) {
                 try {
                     const next = await api<Page>("GET", `${of}?limit=${limit}`);
+
                     if (live) {
                         setGot({ ...next, of });
                         setProblem("");
                     }
                 } catch (error) {
-                    if (live) setProblem((error as Error).message);
+                    if (live) {
+                        setProblem((error as Error).message);
+                    }
                 }
             }
-            if (live) timer = window.setTimeout(() => void ask(), busy ? 2500 : 10_000); // Other chats tell nothing here.
+
+            if (live) {
+                timer = window.setTimeout(() => void ask(), busy ? 2500 : 10_000);
+            } // Other chats tell nothing here.
         };
+
         void ask();
+
         return () => {
             live = false;
             clearTimeout(timer);
@@ -82,12 +104,15 @@ export function MadeView({
         setLimit(60);
         localStorage.setItem("made-of", to);
     };
-    const items = page?.items ?? [],
-        running = items.filter((e) => e.status === "running").reverse(),
-        done = items.filter((e) => e.status !== "running");
+
+    const items = page?.items ?? [];
+    const running = items.filter((e) => e.status === "running").reverse();
+    const done = items.filter((e) => e.status !== "running");
+
     const pictures = done.reduce((n, e) => n + e.images.length, 0);
     const gone = (id: string) => setGot((g) => g && { ...g, items: g.items.filter((e) => e.id !== id) });
     const times = done.flatMap((e) => (e.seconds && e.images.length ? [e.seconds] : []));
+
     const where = (e: Made) => (
         <button
             type="button"
@@ -98,6 +123,7 @@ export function MadeView({
             {here ? "Go to the reply" : e.chat_title || "New chat"}
         </button>
     );
+
     return (
         <div className="page">
             <div
@@ -106,7 +132,7 @@ export function MadeView({
                 aria-label="Of which chats"
                 data-at={here ? "chat" : "recent"}
                 onKeyDown={(e) => {
-                    if (/^Arrow/.test(e.key) && chat) {
+                    if (e.key.startsWith("Arrow") && chat) {
                         e.preventDefault();
                         pick(here ? "all" : "chat");
                         (e.currentTarget.querySelector('[aria-checked="false"]') as HTMLElement).focus();

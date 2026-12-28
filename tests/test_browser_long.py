@@ -8,7 +8,7 @@ import uuid
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, finished, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, finished, page, say
 
 TEXT = "The lighthouse keeper counted the ships again and wrote each name in the *long* book. "
 CODE = "\n\n```python\n" + "\n".join(f"step({i})" for i in range(20)) + "\n```"

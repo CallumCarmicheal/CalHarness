@@ -9,7 +9,7 @@ from server.providers import LOAD, LOG, TIMINGS
 
 from .conftest import Served, free_port
 from .fake_strata import create_fake
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 
 
 @pytest.fixture
@@ -282,7 +282,7 @@ def test_loading_in_the_app_of_strata(client, strata):
     assert "Not enough memory" in client.call("POST", "/api/models/load", {"model": "broken"}, expect=502)["error"]
 
 
-def test_the_page_names_strata(page, client, strata):  # noqa: F811
+def test_the_page_names_strata(page, client, strata):
     use(client, strata())
     page.reload()
     page.get_by_role("button", name="Model:").click()
@@ -300,7 +300,7 @@ def test_the_page_names_strata(page, client, strata):  # noqa: F811
     expect(dialog.get_by_role("region", name="Loaded models")).to_contain_text("Hy4 Large", timeout=15000)
 
 
-def test_the_settings_say_what_the_server_adds(page, client, strata):  # noqa: F811
+def test_the_settings_say_what_the_server_adds(page, client, strata):
     from .test_browser_look import settings as opened
 
     dialog = opened(page, "Model server")
@@ -325,7 +325,7 @@ def test_the_settings_say_what_the_server_adds(page, client, strata):  # noqa: F
     expect(line).not_to_contain_text("Strata discovered")
 
 
-def test_the_monitor_only_has_speeds_of_the_model_in_use(page, client, strata):  # noqa: F811
+def test_the_monitor_only_has_speeds_of_the_model_in_use(page, client, strata):
     use(client, strata())
     chat = client.new_chat()
     monitor = client.served.app.state.api.monitor

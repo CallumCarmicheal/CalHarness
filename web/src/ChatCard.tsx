@@ -6,52 +6,74 @@ import type { Chat, ChatFolder, Model, Mount, Workspace } from "./types";
 import { ago } from "./unread";
 import { placeOf } from "./Workspaces";
 
-type Place = { id: string; top: number; left: number };
-type Card = {
+interface Place {
+    id: string;
+    top: number;
+    left: number;
+}
+
+interface Card {
     /** Written by the model after the last reply. */ recap: string | null;
     /** Else how the last message starts. */ text: string;
     model: string | null;
     tokens: number | null;
-};
+}
+
 const WAIT = 350;
 
 /** When to show the card: after resting on a chat, and at once when going on to the next one. */
 export function useChatCard() {
     const [card, setCard] = useState<Place | null>(null);
     const timer = useRef<number | undefined>(undefined);
+
     useEffect(() => () => clearTimeout(timer.current), []);
+
     const later = (next: Place | null, wait: number) => {
         clearTimeout(timer.current);
         timer.current = window.setTimeout(() => setCard(next), wait);
     };
+
     const hideCard = () => {
         clearTimeout(timer.current);
         setCard(null);
     };
+
     const at = (chat: { id: string }, el: Element) => {
         const box = el.getBoundingClientRect();
+
         return { id: chat.id, top: box.top, left: box.right + 8 };
     };
+
     useEffect(() => {
-        if (!card) return;
+        if (!card) {
+            return;
+        }
+
         window.addEventListener("scroll", hideCard, true);
         window.addEventListener("keydown", hideCard);
+
         return () => {
             window.removeEventListener("scroll", hideCard, true);
             window.removeEventListener("keydown", hideCard);
         };
     }, [card]);
+
     const cardOf = (chat: { id: string }) => ({
         onPointerEnter: (e: PointerEvent) => {
-            if (e.pointerType === "mouse") later(at(chat, e.currentTarget), card ? 60 : WAIT);
+            if (e.pointerType === "mouse") {
+                later(at(chat, e.currentTarget), card ? 60 : WAIT);
+            }
         },
         onPointerLeave: () => later(null, 120),
         onPointerDown: hideCard,
         onFocus: (e: FocusEvent) => {
-            if (e.target.matches(".chat-link:focus-visible")) later(at(chat, e.currentTarget), WAIT);
+            if (e.target.matches(".chat-link:focus-visible")) {
+                later(at(chat, e.currentTarget), WAIT);
+            }
         },
         onBlur: () => later(null, 0)
     });
+
     return { card, cardOf, hideCard };
 }
 
@@ -75,23 +97,31 @@ export function ChatCard({
     const box = useRef<HTMLDivElement>(null);
     const [card, setCard] = useState<Card | null>(null);
     const [top, setTop] = useState(place.top);
+
     useEffect(() => {
         let current = true;
+
         api<Card>("GET", `/chats/${chat.id}/card`).then(
             (found) => {
-                if (current) setCard(found);
+                if (current) {
+                    setCard(found);
+                }
             },
             () => {}
         );
+
         return () => {
             current = false;
         };
     }, [chat.id, chat.updated_at, chat.running]);
+
     useLayoutEffect(() => {
         setTop(Math.max(8, Math.min(place.top - 6, innerHeight - box.current!.offsetHeight - 8)));
     }, [card, place.top]);
+
     const model = models.find((m) => m.id === card?.model);
     const part = card?.tokens && model?.context_length ? card.tokens / model.context_length : null;
+
     return (
         <div
             ref={box}
@@ -160,9 +190,11 @@ export function PlaceCard({
 }) {
     const box = useRef<HTMLDivElement>(null);
     const [top, setTop] = useState(place.top);
+
     useLayoutEffect(() => {
         setTop(Math.max(8, Math.min(place.top - 6, innerHeight - box.current!.offsetHeight - 8)));
     }, [place.top]);
+
     return (
         <div
             ref={box}

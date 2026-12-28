@@ -5,6 +5,7 @@ import type { Plugin, PluginList } from "./types";
 import { Choice, Dialog } from "./ui";
 
 const HOW = { add: "Add to mine", replace: "Replace mine" };
+
 const HINTS = {
     add: "Your lists keep what they have. The same entry is replaced by the one in the file, and what you picked as default stays.",
     replace: "What is ticked becomes as it is in the file. Entries that are only here are lost."
@@ -15,6 +16,7 @@ export function PluginFile({ plugin: p, onList }: { plugin: Plugin; onList: (lis
     const file = useRef<HTMLInputElement>(null);
     const [given, setGiven] = useState<Record<string, unknown> | null>(null);
     const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+
     const read = (from: File) =>
         void from
             .text()
@@ -23,6 +25,7 @@ export function PluginFile({ plugin: p, onList }: { plugin: Plugin; onList: (lis
                 setNote(null);
             })
             .catch((e: Error) => setNote({ text: e.message, bad: true }));
+
     return (
         <div className="plugin-file">
             <div className="look-buttons">
@@ -49,7 +52,10 @@ export function PluginFile({ plugin: p, onList }: { plugin: Plugin; onList: (lis
                 hidden
                 aria-label={`Settings for ${p.name} to import`}
                 onChange={(e) => {
-                    if (e.target.files?.[0]) read(e.target.files[0]);
+                    if (e.target.files?.[0]) {
+                        read(e.target.files[0]);
+                    }
+
                     e.target.value = "";
                 }}
             />
@@ -80,16 +86,19 @@ function Bring({
     onClose: () => void;
     onDone: (list: PluginList, note: string) => void;
 }) {
-    const inside = p.settings.filter((s) => s.key in given),
-        groups = [...new Set(inside.map((s) => s.group ?? ""))];
+    const inside = p.settings.filter((s) => s.key in given);
+    const groups = [...new Set(inside.map((s) => s.group ?? ""))];
+
     const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(groups));
     const [how, setHow] = useState<keyof typeof HOW>("add");
     const [error, setError] = useState("");
+
     const about = (group: string) =>
         inside
             .filter((s) => (s.group ?? "") === group)
             .map((s) => {
                 const value = given[s.key];
+
                 return s.type === "list"
                     ? Array.isArray(value)
                         ? value
@@ -103,14 +112,18 @@ function Bring({
             })
             .filter(Boolean)
             .join(" · ");
+
     const run = () => {
         const settings = toSave(p.settings, p.values, given, chosen, how === "add");
+
         api<PluginList>("PATCH", `/plugins/${p.id}`, { settings, fit: true }).then(
             (list) => {
                 const now = list.plugins.find((x) => x.id === p.id)?.values ?? {};
+
                 const off = p.settings
                     .filter((s) => s.key in settings && JSON.stringify(now[s.key]) !== JSON.stringify(settings[s.key]))
                     .map((s) => s.label);
+
                 onDone(
                     list,
                     off.length
@@ -121,6 +134,7 @@ function Bring({
             (e: Error) => setError(e.message)
         );
     };
+
     return (
         <Dialog title={`Import settings for ${p.name}`} onClose={onClose}>
             <fieldset className="bring-parts">
@@ -132,8 +146,13 @@ function Bring({
                             checked={chosen.has(g)}
                             onChange={(e) => {
                                 const next = new Set(chosen);
-                                if (e.target.checked) next.add(g);
-                                else next.delete(g);
+
+                                if (e.target.checked) {
+                                    next.add(g);
+                                } else {
+                                    next.delete(g);
+                                }
+
                                 setChosen(next);
                             }}
                         />

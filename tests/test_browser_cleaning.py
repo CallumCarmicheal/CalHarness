@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 from .test_browser_look import view
 from .test_usage import names, two_chats
 

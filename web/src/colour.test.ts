@@ -13,10 +13,13 @@ test("colours survive the way to the wheel and back", () => {
         "#808080",
         "#123456",
         "#fe01fd"
-    ])
+    ]) {
         expect(toHex(toHsv(hex))).toBe(hex);
+    }
+
     expect(toHsv("#00ff00")).toEqual([120, 1, 1]);
 });
+
 test("typed colours", () => {
     expect([" #AbC ", "2FA084", "red", "#12", "#1234567"].map(readHex)).toEqual([
         "#aabbcc",

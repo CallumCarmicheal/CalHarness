@@ -17,7 +17,7 @@ import pytest
 from server import public, store
 
 from .fake_mcp import png
-from .test_links import change, chat, link  # noqa: F401
+from .test_links import change, chat, link
 from .test_users import PASSWORD, visitor
 
 HOST = "some-quiet-words.trycloudflare.com"
@@ -42,7 +42,7 @@ async def yes(host: str) -> bool:
     return True
 
 
-def test_a_name_that_is_not_known_yet(app, client, chat, cloudflared, monkeypatch):  # noqa: F811
+def test_a_name_that_is_not_known_yet(app, client, chat, cloudflared, monkeypatch):
     """The address is only given once the internet knows it, and it is said when this computer does not. A new tunnel keeps the links that are open."""
     door, asked = app.state.api.public, []
 
@@ -81,7 +81,7 @@ def outside(app, host=HOST) -> httpx2.Client:
     )
 
 
-def test_only_the_links_that_were_opened(app, client, chat, cloudflared):  # noqa: F811
+def test_only_the_links_that_were_opened(app, client, chat, cloudflared):
     one, two = link(client, chat), link(client, chat)
     shown = {l["token"]: l["public"] for l in publish(client, one)["links"]}
     assert shown == {one: f"https://{HOST}/s/{one}", two: None}
@@ -146,7 +146,7 @@ def test_only_the_links_that_were_opened(app, client, chat, cloudflared):  # noq
     assert not psutil.pid_exists(started[0]["pid"]) and client.http.get(f"/api/s/{two}").status_code == 200
 
 
-def test_a_password_counts_also_when_the_owner_opened_it(app, client, chat, cloudflared):  # noqa: F811
+def test_a_password_counts_also_when_the_owner_opened_it(app, client, chat, cloudflared):
     """The listener is started by a request of the owner, who would see it without the password."""
     token = link(client, chat, password="open sesame")
     publish(client, token)
@@ -163,7 +163,7 @@ def test_a_password_counts_also_when_the_owner_opened_it(app, client, chat, clou
         assert "copy" in web.get(f"/api/s/{token}", headers={"Cookie": cookie}).json()
 
 
-def test_who_may_and_what_cannot(app, client, chat, cloudflared):  # noqa: F811
+def test_who_may_and_what_cannot(app, client, chat, cloudflared):
     assert "Nobody can sign in" in publish(client, link(client, chat, access="login"), expect=400)["error"]
     token = link(client, chat)
     publish(client, token)
@@ -176,7 +176,7 @@ def test_who_may_and_what_cannot(app, client, chat, cloudflared):  # noqa: F811
     assert sam.http.post(f"/api/links/{token}/public", json={"on": True}).status_code == 403
 
 
-def test_it_ends_with_the_tunnel_and_the_link(app, client, chat, cloudflared, monkeypatch, tmp_path):  # noqa: F811
+def test_it_ends_with_the_tunnel_and_the_link(app, client, chat, cloudflared, monkeypatch, tmp_path):
     token = link(client, chat)
     monkeypatch.setenv("FAKE_CLOUDFLARED_MODE", "refused")
     assert "429 Too Many Requests" in publish(client, token, expect=502)["error"] and not app.state.api.public.door

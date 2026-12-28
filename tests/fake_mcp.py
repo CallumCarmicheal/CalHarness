@@ -72,7 +72,7 @@ def crash() -> str:
 
 
 @server.tool()
-def getSecret() -> str:  # noqa: N802
+def getSecret() -> str:
     """Shows one environment variable and the process id."""
     return f"{os.environ.get('FAKE_SECRET', 'unset')} {os.getpid()}"
 

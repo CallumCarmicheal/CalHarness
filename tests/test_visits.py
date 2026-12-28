@@ -10,9 +10,9 @@ import pytest
 
 from server import visits
 
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
-from .test_links import chat, link, opened  # noqa: F401
-from .test_public import HOST, app, cloudflared, outside, publish  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
+from .test_links import chat, link, opened
+from .test_public import HOST, app, cloudflared, outside, publish
 from .test_users import visitor
 
 PHONE = "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36"
@@ -31,7 +31,7 @@ def seen_by(client, token, ready):
     raise AssertionError(found)
 
 
-def test_what_counts(client, chat, tmp_path):  # noqa: F811
+def test_what_counts(client, chat, tmp_path):
     bob, stranger = visitor(client, "Bob"), visitor(client)
     token = link(client, chat, password="tell nobody")
     opened(client, token)  # The owner.
@@ -75,9 +75,12 @@ def test_what_counts(client, chat, tmp_path):  # noqa: F811
     assert db.execute("SELECT (SELECT count(*) FROM link_visits) + (SELECT count(*) FROM link_days)").fetchone()[0] == 0
 
 
-def test_being_told(client, chat):  # noqa: F811
+def test_being_told(client, chat):
     stranger, token = visitor(client), link(client, chat)
-    news = lambda: client.call("GET", "/api/links/news")["news"]
+
+    def news():
+        return client.call("GET", "/api/links/news")["news"]
+
     assert news() == []
     opened(stranger, token)
     seen_by(client, token, lambda f: f["sums"]["open"] == 1)
@@ -99,7 +102,7 @@ def test_being_told(client, chat):  # noqa: F811
     assert news() == []
 
 
-def test_a_file_and_from_outside(client, app, cloudflared, chat):  # noqa: F811
+def test_a_file_and_from_outside(client, app, cloudflared, chat):
     file = client.call("POST", "/api/library", {"name": "Plan.md", "text": "Plan"})["id"]
     one, two = link(client, file, kind="file"), link(client, chat)
     stranger = visitor(client)
@@ -116,7 +119,7 @@ def test_a_file_and_from_outside(client, app, cloudflared, chat):  # noqa: F811
     assert all(v["outside"] for v in found["visits"]) and "203.0" not in str(found)
 
 
-def test_old_entries_leave_their_sums(client, chat, tmp_path):  # noqa: F811
+def test_old_entries_leave_their_sums(client, chat, tmp_path):
     token = link(client, chat)
     opened(visitor(client), token)
     seen_by(client, token, lambda f: f["visits"])
@@ -127,7 +130,7 @@ def test_old_entries_leave_their_sums(client, chat, tmp_path):  # noqa: F811
     assert found["visits"] == [] and found["sums"]["open"] == 1
 
 
-def test_in_the_page(page, client, chat):  # noqa: F811
+def test_in_the_page(page, client, chat):
     bob, stranger, token = visitor(client, "Bob"), visitor(client), link(client, chat)
     page.goto(client.base)
     expect(page.get_by_role("button", name="Nothing waits for you")).to_be_visible()

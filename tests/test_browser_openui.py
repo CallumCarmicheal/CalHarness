@@ -9,7 +9,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import path_of
-from .test_browser import SHOTS, browser, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, finished, last, page, say
 
 
 @pytest.fixture(autouse=True)

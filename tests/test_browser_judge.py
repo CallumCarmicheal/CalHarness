@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
-from .test_workfiles import project  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
+from .test_workfiles import project
 
 
-def test_auto_approve(page, client, project):  # noqa: F811
+def test_auto_approve(page, client, project):
     page.set_viewport_size({"width": 1500, "height": 950})
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
     client.call(

@@ -8,7 +8,7 @@ import base64
 import html
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -258,7 +258,7 @@ def make(
     path: list[dict],
     o: dict,
     scrub: Callable[[str], str],
-    agents: list[tuple[dict, list[dict], list[dict]]] = [],
+    agents: Sequence[tuple[dict, list[dict], list[dict]]] = (),
 ) -> dict[str, Any]:
     """`media` and `pictures` are what it names. Whoever calls this keeps only those its owner may show."""
     within = {**o, "refs": {a["id"]: f"agent-{n}" for n, (a, _, _) in enumerate(agents, 1)}}

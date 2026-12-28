@@ -4,10 +4,11 @@ import { Icon } from "./icons";
 import type { FileChange } from "./types";
 import { Dialog, Switch } from "./ui";
 
-type Told = {
+interface Told {
     files: { path: string; what: "deleted" | "comes back" | "changed" }[];
     left: { path: string; why: string }[];
-};
+}
+
 const WHAT = { deleted: "is deleted", "comes back": "comes back", changed: "is changed back" };
 const AGAIN = { deleted: "is deleted", "comes back": "is made again", changed: "is changed again" };
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
@@ -26,8 +27,10 @@ export function FileChanges({
 }) {
     const [asking, setAsking] = useState<"undo" | "again" | null>(null);
     const count = (undone: boolean) => new Set(changes.filter((c) => c.undone === undone).map((c) => c.path)).size;
-    const done = count(false),
-        undone = count(true);
+
+    const done = count(false);
+    const undone = count(true);
+
     return (
         <div className="file-changes" role="group" aria-label="Changed files">
             <Icon name="edit" size={14} />
@@ -65,9 +68,12 @@ function Ask({
     const [done, setDone] = useState(false);
     const [failed, setFailed] = useState("");
     const send = (look: boolean) => api<Told>("POST", `/messages/${message}/files`, { below, again, look });
+
     useEffect(() => {
         let current = true;
+
         setTold(null);
+
         send(true).then(
             (t) => {
                 if (current) {
@@ -77,20 +83,25 @@ function Ask({
             },
             (e: Error) => current && setFailed(e.message)
         );
+
         return () => {
             current = false;
         };
-    }, [below]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [below]);
+
     const run = () =>
         void send(false).then(
             (t) => {
                 if (t.left.length) {
                     setTold(t);
                     setDone(true);
-                } else onClose();
+                } else {
+                    onClose();
+                }
             },
             (e: Error) => setFailed(e.message)
         );
+
     return (
         <Dialog title={again ? "Do these changes again?" : "Undo changes to files?"} onClose={onClose}>
             {!isLast && !done && <Switch label="Also those of the replies below" checked={below} onChange={setBelow} />}

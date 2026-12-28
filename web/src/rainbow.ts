@@ -5,6 +5,7 @@ import { themeOn, type Appearance } from "./appearance";
 
 /** Saturation and brightness of each kind, as on the colour wheel. */
 export const RAINBOWS = { classic: "Classic", pastel: "Pastel", vibrant: "Vibrant", deep: "Deep" };
+
 const STRENGTH: Record<keyof typeof RAINBOWS, [saturation: number, brightness: number]> = {
     classic: [0.72, 0.9],
     pastel: [0.38, 0.95],
@@ -27,6 +28,7 @@ export function rainbow(a: Appearance): (degrees: number) => Record<string, stri
     const stops = [false, true].map((dark) =>
         Array.from({ length: STOPS }, (_, i) => {
             const id = themeOn(a, dark);
+
             return colours(
                 id,
                 dark,
@@ -37,16 +39,19 @@ export function rainbow(a: Appearance): (degrees: number) => Record<string, stri
             );
         })
     );
+
     return (degrees) => {
-        const at = ((((degrees % 360) + 360) % 360) / 360) * STOPS,
-            i = Math.floor(at) % STOPS,
-            next = (i + 1) % STOPS,
-            share = at - Math.floor(at);
+        const at = ((((degrees % 360) + 360) % 360) / 360) * STOPS;
+        const i = Math.floor(at) % STOPS;
+        const next = (i + 1) % STOPS;
+        const share = at - Math.floor(at);
+
         // Dark or light text on the accent is one or the other, never something between.
         const [light, dark] = stops.map(
             (side) => (part: (typeof PARTS)[number]) =>
                 part === "on-accent" ? side[share < 0.5 ? i : next][part] : mix(side[i][part], side[next][part], share)
         );
+
         return Object.fromEntries(PARTS.map((part) => [`--${part}`, `light-dark(${light(part)}, ${dark(part)})`]));
     };
 }
@@ -59,38 +64,58 @@ let degrees = 0;
 export function runRainbow(a: Appearance) {
     stop();
     const style = document.documentElement.style;
+
     if (!a.rainbow) {
-        for (const part of PARTS) style.removeProperty(`--${part}`);
+        for (const part of PARTS) {
+            style.removeProperty(`--${part}`);
+        }
+
         stop = () => {};
+
         return;
     }
-    const at = rainbow(a),
-        round = roundOf(a.rainbowSpeed) * 1000,
-        calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+    const at = rainbow(a);
+    const round = roundOf(a.rainbowSpeed) * 1000;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
     const show = () => {
-        for (const [name, value] of Object.entries(at(degrees))) style.setProperty(name, value);
+        for (const [name, value] of Object.entries(at(degrees))) {
+            style.setProperty(name, value);
+        }
     };
+
     // About one degree at a time is smooth, and more often would only cost work: every element takes its colours from here.
     const every = Math.max(40, Math.min(250, round / 360));
-    let timer: number | undefined,
-        last = 0;
+
+    let timer: number | undefined;
+    let last = 0;
+
     const tick = () => {
         const now = performance.now();
+
         degrees = (degrees + (Math.min(now - last, 1000) / round) * 360) % 360;
         last = now;
         show();
         timer = window.setTimeout(tick, every);
     };
+
     const start = () => {
         clearTimeout(timer);
-        if (!a.motion || calm.matches || document.hidden) return;
+
+        if (!a.motion || calm.matches || document.hidden) {
+            return;
+        }
+
         last = performance.now();
         timer = window.setTimeout(tick, every);
     };
+
     show();
     start();
     document.addEventListener("visibilitychange", start);
     calm.addEventListener("change", start);
+
     stop = () => {
         clearTimeout(timer);
         document.removeEventListener("visibilitychange", start);

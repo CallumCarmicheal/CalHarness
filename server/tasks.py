@@ -394,7 +394,7 @@ class Tasks:
         def files(c):
             settings, held = store.get_settings(c), store.get_value(c, "library_held", [])
             if not settings["library_summaries"]:
-                return [i for i in self.describer.wanted]
+                return list(self.describer.wanted)
             return [i["id"] for shelf in self._shelves(c, who) for i in self._lacking(c, shelf) if i["id"] not in held]
 
         # The one asked for last comes last. The newest first, as when it goes by itself.
@@ -420,7 +420,7 @@ class Tasks:
                 with unsaved(await self.db.is_unsaved(message)):
                     await self._need("message", message, users.INTERACT)
                 self.plugins.stop(message, id)
-            return
+            return None
         if kind not in ("chat", "notes", "reply"):
             raise store.NotFound("There is no such work")
         with unsaved(await self.db.is_unsaved(id)):
@@ -439,6 +439,7 @@ class Tasks:
             else:
                 await work.give_up(id)
                 await self.db.run(lambda c: c.execute("DELETE FROM chat_work WHERE chat_id = ?", (id,)) and None)
+        return None
 
     def routes(self) -> list[Route]:
         return [Route("/api/tasks", self.view), Route("/api/tasks", self.act, methods=["POST"])]

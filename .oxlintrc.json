@@ -1,0 +1,90 @@
+{
+    // What Prettier (.prettierrc.json) does not decide. Run it with `python scripts/lint/run.py`, see docs/WORKING.md.
+    "$schema": "./web/node_modules/oxlint/configuration_schema.json",
+    "plugins": ["typescript", "react", "unicorn", "oxc"],
+    "jsPlugins": [
+        { "name": "stylistic", "specifier": "./web/node_modules/@stylistic/eslint-plugin/dist/index.js" },
+        "./scripts/lint/house.mjs"
+    ],
+    "categories": { "correctness": "error" },
+    "ignorePatterns": ["**/node_modules/**", "**/dist/**", "test-output/**", "release/**", "data/**"],
+    "rules": {
+        "curly": ["error", "all"],
+        "one-var": ["error", "never"],
+        "prefer-const": "error",
+        "eqeqeq": ["error", "always", { "null": "ignore" }],
+        "typescript/consistent-type-definitions": ["error", "interface"],
+        "typescript/explicit-member-accessibility": "error",
+        "typescript/no-explicit-any": "error",
+        "eslint/no-unused-vars": [
+            "error",
+            { "varsIgnorePattern": "^_", "argsIgnorePattern": "^_", "ignoreRestSiblings": true }
+        ],
+        "typescript/ban-ts-comment": "error",
+        "react/rules-of-hooks": "error",
+        // For the React Compiler, which the page is not built with.
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/purity": "off",
+        "react/use-memo": "off",
+        "react/immutability": "off",
+        "react/preserve-manual-memoization": "off",
+        // Each place has to be thought about by itself, see "An audit" in docs/TODO.md.
+        "react/exhaustive-deps": "off",
+        // camelCase, PascalCase for components, and UPPER_SNAKE_CASE for constants. `_` is for what is not used.
+        "id-match": [
+            "error",
+            "^(_\\d*|\\$?[A-Za-z][A-Za-z0-9]*|[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)$",
+            { "onlyDeclarations": true, "properties": false, "ignoreDestructuring": true }
+        ],
+        "house/type-names": "error",
+        "stylistic/spaced-comment": ["error", "always", { "block": { "balanced": true } }],
+        "stylistic/lines-between-class-members": ["error", "always", { "exceptAfterSingleLine": true }],
+        // A blank line after declarations, and around everything that has a body or takes several lines.
+        // The last entry that matches counts, so short declarations stay together.
+        "stylistic/padding-line-between-statements": [
+            "error",
+            { "blankLine": "always", "prev": ["const", "let", "var"], "next": "*" },
+            {
+                "blankLine": "always",
+                "prev": "*",
+                "next": [
+                    "block-like", "multiline-const", "multiline-let", "multiline-expression", "multiline-export",
+                    "function", "class", "interface", "type", "enum"
+                ]
+            },
+            {
+                "blankLine": "always",
+                "prev": [
+                    "block-like", "multiline-const", "multiline-let", "multiline-expression", "multiline-export",
+                    "function", "class", "interface", "type", "enum"
+                ],
+                "next": "*"
+            },
+            { "blankLine": "always", "prev": ["case", "default"], "next": "*" },
+            {
+                "blankLine": "any",
+                "prev": ["singleline-const", "singleline-let"],
+                "next": ["singleline-const", "singleline-let"]
+            },
+            {
+                "blankLine": "any",
+                "prev": ["singleline-type", "singleline-export"],
+                "next": ["singleline-type", "singleline-export"]
+            },
+            { "blankLine": "any", "prev": "function-overload", "next": ["function", "function-overload"] }
+        ]
+    },
+    "overrides": [
+        {
+            // Tests hand in half-filled objects on purpose.
+            "files": ["**/*.test.ts", "**/*.test.tsx"],
+            "rules": { "typescript/no-explicit-any": "off" }
+        },
+        {
+            // What a model wrote as OpenUI, and what a plugin hands over, has no types.
+            "files": ["web/src/openuiLibrary.tsx", "web/src/grid.ts", "web/src/dataMenu.ts", "web/src/pluginUi.ts"],
+            "rules": { "typescript/no-explicit-any": "off" }
+        }
+    ]
+}

@@ -29,16 +29,16 @@ from . import (
     whole,
     workspaces,
 )
-from .background import Background
 from .asking import BadAnswer, Call, checked, lasted, limit_for
+from .background import Background
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
 from .continuation import instruction, judge
 from .db import Database, look_in_memory, unsaved
 from .judge import GIVE_UP, Judge, Verdict, case, needs_user, said_by_user, shown
 from .library_tools import ID as LIBRARY
 from .llm import LLM, LLMError
-from .providers import AT_USE
 from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_images, sampling_params, since
+from .providers import AT_USE
 from .sources import Sources
 from .tools import Options, Source, Toolbox, ToolError, cut, parse_args, written_calls
 
@@ -1042,7 +1042,7 @@ class Agent:
                 # The time starts when it is this call's turn, not while the ones before it are still open.
                 part.update(until=round((time.time() + seconds) * 1000), limit=seconds)
                 run.timers[id] = asyncio.get_running_loop().call_later(
-                    seconds, lambda: waiting.done() or waiting.set_result("late")
+                    seconds, lambda asked=waiting: asked.done() or asked.set_result("late")
                 )
                 await self._show(run, part)
             since = time.monotonic()
@@ -1249,10 +1249,11 @@ class Agent:
             for tool in allowed:
                 if now.get(tool) != "deny":
                     store.set_permission(c, *tool, "allow")
+            return None
 
         await self.db.run(save)
         if waiting.done():
-            return
+            return None
         if decision == "deny":
             if reason:
                 part["result"] = f"The user did not allow this call. Their reason: {reason}"
@@ -1271,6 +1272,7 @@ class Agent:
                 and not other.get("ask")
             ):
                 future.set_result("yes")
+        return None
 
     # --- continue ---------------------------------------------------------
 

@@ -108,8 +108,8 @@ def test_a_prompt_of_its_own(client, requests):
 
 
 def test_a_workspace_is_the_border_between_chats(client):
-    from .test_asking import call
     from .conftest import path_of
+    from .test_asking import call
 
     client.call("PATCH", "/api/servers/chats", {"enabled": True})
     for tool in ("find", "ask", "send"):

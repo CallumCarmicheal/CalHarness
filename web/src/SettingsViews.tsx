@@ -22,8 +22,9 @@ const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: 
 
 /** Null goes back to what counts for everyone. */
 export type Changes = { [K in keyof Settings]?: Settings[K] | null };
+
 /** Whose settings are shown: those for every chat, or those of the open chat. */
-export type Level = {
+export interface Level {
     settings: Settings;
     /** The open chat, if there is one. */
     chat: Chat | null;
@@ -37,7 +38,7 @@ export type Level = {
     usualModel?: { value: string; from: string } | null;
     onSave: (changes: Changes) => void;
     onSaveChat: (changes: Partial<Chat>) => void;
-};
+}
 
 /** These are older than the other settings of a chat, and have their own place in it. */
 const COLUMNS = {
@@ -46,16 +47,24 @@ const COLUMNS = {
     default_model: "model",
     sampling: "sampling"
 } as const;
+
 const isColumn = (key: ChatKey): key is keyof typeof COLUMNS => key in COLUMNS;
 
 /** What a chat sets for itself, or undefined where it follows the general setting. */
 function ownValue<K extends ChatKey>(chat: Chat, key: K): Settings[K] | undefined {
-    if (!isColumn(key)) return chat.overrides[key] as Settings[K] | undefined;
+    if (!isColumn(key)) {
+        return chat.overrides[key] as Settings[K] | undefined;
+    }
+
     const value = chat[COLUMNS[key]];
-    if (value === null || (key === "sampling" && !Object.keys(value).length) || (key === "default_model" && !value))
+
+    if (value === null || (key === "sampling" && !Object.keys(value).length) || (key === "default_model" && !value)) {
         return undefined;
+    }
+
     return value as Settings[K];
 }
+
 const chatChange = (key: ChatKey, value: unknown): Partial<Chat> =>
     isColumn(key) ? { [COLUMNS[key]]: key === "sampling" ? (value ?? {}) : value } : { overrides: { [key]: value } };
 
@@ -63,20 +72,39 @@ const THOUGHTS = { all: "All", reply: "Within one reply", none: "None" };
 
 /** How many things the open chat does its own way, by the section they are in. */
 export function ownSections(chat: Chat, plugins: PluginList | null): Map<string, number> {
-    const found = new Map<string, number>(),
-        add = (section: string, n = 1) => {
-            if (n) found.set(section, (found.get(section) ?? 0) + n);
-        };
-    for (const [key, section] of sectionOf)
-        if (!(NOT_IN_CHATS as readonly string[]).includes(key) && ownValue(chat, key as ChatKey) !== undefined)
+    const found = new Map<string, number>();
+
+    const add = (section: string, n = 1) => {
+        if (n) {
+            found.set(section, (found.get(section) ?? 0) + n);
+        }
+    };
+
+    for (const [key, section] of sectionOf) {
+        if (!(NOT_IN_CHATS as readonly string[]).includes(key) && ownValue(chat, key as ChatKey) !== undefined) {
             add(section);
-    if (chat.servers || chat.overrides.tool_policy) add("Tools");
-    if (chat.overrides.knowledge_off?.length) add("Tools");
+        }
+    }
+
+    if (chat.servers || chat.overrides.tool_policy) {
+        add("Tools");
+    }
+
+    if (chat.overrides.knowledge_off?.length) {
+        add("Tools");
+    }
+
     // A plugin that is off shows no settings, so they do not count either.
     for (const p of plugins?.plugins ?? []) {
-        if (p.own.enabled !== undefined) add("Plugins");
-        if (p.enabled) add(pluginSection(p), Object.keys(p.own.settings ?? {}).length);
+        if (p.own.enabled !== undefined) {
+            add("Plugins");
+        }
+
+        if (p.enabled) {
+            add(pluginSection(p), Object.keys(p.own.settings ?? {}).length);
+        }
     }
+
     return found;
 }
 
@@ -106,6 +134,7 @@ function Everyone<K extends ChatKey | AppKey>({
     onSave: Level["onSave"];
 }) {
     const usual = settings.usual[key] as Settings[K] | undefined;
+
     return usual === undefined ? null : (
         <p className="level">
             For everyone: <b>{show(usual)}</b>
@@ -131,7 +160,11 @@ function Mine<K extends AppKey>({
     children: ReactNode;
 }) {
     const how = settings.fixed[key];
-    if (how) return how === "hidden" ? null : <Kept>{children}</Kept>;
+
+    if (how) {
+        return how === "hidden" ? null : <Kept>{children}</Kept>;
+    }
+
     return (
         <div className="own">
             {children}
@@ -154,20 +187,32 @@ function PerChat<K extends ChatKey>({
 }) {
     const { settings, chat, here } = level;
     const own = chat ? ownValue(chat, key) : undefined;
-    const changed = own !== undefined,
-        home = !here
-            ? null
-            : key === "system_prompt"
-              ? level.home
-              : key === "default_model"
-                ? (level.usualModel ?? null)
-                : null;
+
+    const changed = own !== undefined;
+
+    const home = !here
+        ? null
+        : key === "system_prompt"
+          ? level.home
+          : key === "default_model"
+            ? (level.usualModel ?? null)
+            : null;
+
     const usual = (home ? home.value : settings[key]) as Settings[K];
+
     const set = (value: Settings[K]) =>
         here ? level.onSaveChat(chatChange(key, value)) : level.onSave({ [key]: value });
+
     const how = settings.fixed[key];
-    if (level.side === "general" || how === "hidden") return null;
-    if (how) return <Kept>{children(settings[key], () => {})}</Kept>;
+
+    if (level.side === "general" || how === "hidden") {
+        return null;
+    }
+
+    if (how) {
+        return <Kept>{children(settings[key], () => {})}</Kept>;
+    }
+
     return (
         <div className={`own ${here ? "here" : level.side ? "defaults" : "general"} ${changed ? "changed" : ""}`}>
             {children(here && changed ? own : usual, set)}
@@ -200,6 +245,7 @@ const GOAL_CHECK: Record<Settings["goal_check"], string> = {
     checked: "The model, and then it is checked",
     always: "Checked after every turn"
 };
+
 export const APPROVAL: Record<Settings["approval"], string> = { ask: "Ask me", auto: "Auto-approve" };
 
 /** Who looks at a call in place of the user. */
@@ -213,10 +259,12 @@ function JudgeSettings({
     onSave: (changes: Partial<Settings>) => void;
 }) {
     const [tried, setTried] = useState("");
+
     const saved = (changes: Partial<Settings>) => {
         setTried("");
         onSave(changes);
     };
+
     return (
         <>
             <Field
@@ -265,6 +313,7 @@ function JudgeSettings({
                             type="button"
                             onClick={() => {
                                 setTried("Asking…");
+
                                 api<{ sure: number }>("POST", "/judge/try").then(
                                     (r) =>
                                         setTried(
@@ -302,12 +351,15 @@ function JudgeSettings({
 }
 
 const CONTINUE: Record<string, string> = { auto: "Auto", prefill: "Prefill only", instruction: "Instruction only" };
+
 const SHARED: Record<string, string> = {
     ask: "Asks before it changes something",
     allow: "May change it",
     never: "Only reads"
 };
+
 const SIZES: Record<string, string> = { compact: "Compact", full: "Full" };
+
 /** The server checks the same ranges. `rest` is where the bar stands while nothing is set. */
 const SAMPLING: { key: string; label: string; range: NumberRange; bar?: boolean; rest?: number }[] = [
     { key: "temperature", label: "Temperature", range: { min: 0, max: 2, step: 0.05 }, bar: true, rest: 0.8 },
@@ -317,10 +369,12 @@ const SAMPLING: { key: string; label: string; range: NumberRange; bar?: boolean;
     { key: "max_tokens", label: "Max tokens", range: { min: 1, max: 1_000_000, whole: true } },
     { key: "seed", label: "Seed", range: { min: 0, max: 2_147_483_647, whole: true } }
 ];
+
 const samplingText = (s: Sampling) =>
     SAMPLING.filter(({ key }) => s[key] !== undefined)
         .map(({ key, label }) => `${label} ${s[key]}`)
         .join(", ") || "The model server's values";
+
 const Options = ({ of }: { of: Record<string, string> }) =>
     Object.entries(of).map(([id, name]) => (
         <option key={id} value={id}>
@@ -330,17 +384,33 @@ const Options = ({ of }: { of: Record<string, string> }) =>
 
 /** How much is kept to undo changes of files. */
 function Compressing({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
-    type State = { count: number; size: number; running: boolean; done: number; saved: number };
-    const [now, setNow] = useState<State | null>(null),
-        running = now?.running;
+    interface State {
+        count: number;
+        size: number;
+        running: boolean;
+        done: number;
+        saved: number;
+    }
+
+    const [now, setNow] = useState<State | null>(null);
+    const running = now?.running;
+
     const ask = (method: "GET" | "POST" | "DELETE") => void api<State>(method, "/compress").then(setNow, () => {});
+
     useEffect(() => ask("GET"), []);
+
     useEffect(() => {
-        if (!running) return;
+        if (!running) {
+            return;
+        }
+
         const timer = setInterval(() => ask("GET"), 1000);
+
         return () => clearInterval(timer);
     }, [running]);
+
     const pictures = (n: number) => `${n.toLocaleString()} ${n === 1 ? "picture" : "pictures"}`;
+
     return (
         <>
             <Switch
@@ -406,10 +476,15 @@ function Compressing({ settings, onSave }: { settings: Settings; onSave: (change
 
 function UndoSpace({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
     const [used, setUsed] = useState<{ changes: number; bytes: number } | null>(null);
+
     useEffect(() => {
         api<typeof used>("GET", "/file-changes").then(setUsed, () => {});
     }, [settings.undo_mb]);
-    if (!settings.undo_files && !used?.changes) return null;
+
+    if (!settings.undo_files && !used?.changes) {
+        return null;
+    }
+
     return (
         <>
             <Field
@@ -448,9 +523,16 @@ function UndoSpace({ settings, onSave }: { settings: Settings; onSave: (changes:
 
 /** Which instructions this chat has, and whether the file says something else by now. */
 function ProjectNotes({ chat }: { chat: Chat }) {
-    type Notes = { on: boolean; used: string | null; there: string | null; changed: boolean };
+    interface Notes {
+        on: boolean;
+        used: string | null;
+        there: string | null;
+        changed: boolean;
+    }
+
     const [notes, setNotes] = useState<Notes | null>(null);
     const [failed, setFailed] = useState("");
+
     const look = (method: "GET" | "POST") =>
         void api<Notes>(method, `/chats/${chat.id}/project`).then(
             (n) => {
@@ -459,8 +541,13 @@ function ProjectNotes({ chat }: { chat: Chat }) {
             },
             (e: Error) => setFailed(e.message)
         );
-    useEffect(() => look("GET"), [chat.id, chat.updated_at, chat.mount_id]); // eslint-disable-line react-hooks/exhaustive-deps
-    if (!notes?.on) return null;
+
+    useEffect(() => look("GET"), [chat.id, chat.updated_at, chat.mount_id]);
+
+    if (!notes?.on) {
+        return null;
+    }
+
     return (
         <p className="level">
             {notes.used ? (
@@ -492,6 +579,7 @@ function ProjectNotes({ chat }: { chat: Chat }) {
 
 /** These have something of the look or of the browser too, on the general side. */
 const OF_THE_LOOK = ["Thinking and tool calls", "When it needs you"];
+
 /** Whether a section has something for a user who is no administrator, who only finds what is their own. */
 export const hasOwn = (settings: Settings, section: string, side?: Level["side"]) =>
     (side !== "defaults" && OF_THE_LOOK.includes(section)) ||
@@ -517,15 +605,19 @@ export function SettingsGroups({
     onLook: (next: Appearance) => void;
 }) {
     const { settings, here, side, onSave } = level;
+
     /** What belongs to the app, and what is only about chats. */
-    const app = !here && side !== "defaults",
-        chats = side !== "general";
+    const app = !here && side !== "defaults";
+    const chats = side !== "general";
+
     const set =
         <K extends keyof Settings>(key: K) =>
         (value: Settings[K]) =>
             onSave({ [key]: value });
+
     const [notices, setNotices] = useState(wantsNotice);
     const [noticeRefused, setNoticeRefused] = useState(false);
+
     const number = (
         key:
             | "max_steps"
@@ -549,11 +641,14 @@ export function SettingsGroups({
             )}
         </PerChat>
     );
-    const called = useNames(),
-        { admin } = useMe();
+
+    const called = useNames();
+    const { admin } = useMe();
+
     const modelName = (empty: string) => (id: string) => models.find((m) => m.id === id)?.name ?? (called(id) || empty);
     /** Whether there is anything in a section. */
     const has = (title: string) => admin || here || hasOwn(settings, title, side);
+
     return (
         <>
             {app && admin && (
@@ -633,8 +728,10 @@ export function SettingsGroups({
                     <PerChat of="sampling" level={level} show={samplingText}>
                         {(_, save) => {
                             const mine = here ? level.chat!.sampling : settings.sampling;
+
                             const change = (key: string, value: number | undefined) => {
                                 const next = { ...mine, [key]: value };
+
                                 // Older values may be outside the range.
                                 save(
                                     Object.fromEntries(
@@ -644,10 +741,12 @@ export function SettingsGroups({
                                     )
                                 );
                             };
+
                             return (
                                 <div className="dials">
                                     {SAMPLING.map(({ key, label, range, bar, rest }) => {
                                         const general = here ? settings.sampling[key] : undefined;
+
                                         return (
                                             <Dial
                                                 key={key}
@@ -920,11 +1019,13 @@ export function SettingsGroups({
                                     void setNotice(on).then((ok) => {
                                         setNotices(ok);
                                         setNoticeRefused(on && !ok);
-                                        if (ok)
+
+                                        if (ok) {
                                             new Notification("CalHarness", {
                                                 body: "This is how it looks when something needs your answer.",
                                                 icon: "/icon.svg"
                                             });
+                                        }
                                     })
                                 }
                             />
@@ -934,7 +1035,10 @@ export function SettingsGroups({
                                     hint="Two soft notes at the same moment. A browser stays silent until you have clicked in the page once."
                                     checked={settings.attention_sound}
                                     onChange={(on) => {
-                                        if (on) void chime();
+                                        if (on) {
+                                            void chime();
+                                        }
+
                                         onSave({ attention_sound: on });
                                     }}
                                 />
@@ -1101,13 +1205,18 @@ export const CURRENCIES = [
     "MXN",
     "ZAR"
 ];
+
 const currencyName = (code: string) => new Intl.DisplayNames(undefined, { type: "currency" }).of(code);
 
 /** Which program answers at the address, and what it adds to chatting. */
 function ServerExtras({ log }: { log: boolean }) {
     const status = useAnswer();
-    if (!status) return null;
-    if (!status.connected || !status.server)
+
+    if (!status) {
+        return null;
+    }
+
+    if (!status.connected || !status.server) {
         return (
             <div className="server-extras" role="status">
                 <Icon name="warning" size={16} />
@@ -1116,9 +1225,12 @@ function ServerExtras({ log }: { log: boolean }) {
                 </p>
             </div>
         );
-    const { there, missing } = extrasOf(status),
-        { id, name } = status.server,
-        known = id !== "standard";
+    }
+
+    const { there, missing } = extrasOf(status);
+    const { id, name } = status.server;
+    const known = id !== "standard";
+
     return (
         <div className={`server-extras ${known ? "on" : ""}`} role="status">
             <Icon name={known ? "check" : "info"} size={16} />
@@ -1155,6 +1267,7 @@ export function MonitorSettings({
     onSave: (changes: Partial<Settings>) => void;
 }) {
     const server = useServer();
+
     return (
         <Group title="Monitor">
             {(!server.known || server.can("log")) && (
@@ -1204,13 +1317,16 @@ export function MonitorSettings({
 /** Which tool servers the open chat uses. */
 export function ChatTools({ level }: { level: Level }) {
     const [servers, setServers] = useState<Server[] | null>(null);
+
     useEffect(() => {
         api<ServerList>("GET", "/servers").then(
             (l) => setServers(l.servers.filter((s) => s.enabled)),
             () => {}
         );
     }, []);
+
     const chosen = level.chat!.servers;
+
     return (
         <Group title="Tools">
             {servers && <ChatServers chat={level.chat} servers={servers} onSave={level.onSaveChat} />}

@@ -31,22 +31,32 @@ export const Reply = memo(function Reply({
     /** The reader saw this many characters before they went away. */ newAt?: number;
 }) {
     const segments = useMemo(() => splitReply(text), [text]);
+
     // The segment where the new text starts, and where in it. Segments are found again by their text, in order.
     const news = useMemo(() => {
-        let from = 0,
-            at = -1,
-            start = 0;
-        if (newAt !== undefined)
+        let from = 0;
+        let at = -1;
+        let start = 0;
+
+        if (newAt !== undefined) {
             segments.forEach((s, i) => {
                 const begin = Math.max(from, text.indexOf(s.text, from));
+
                 from = begin + s.text.length;
-                if (begin <= newAt) [at, start] = [i, begin];
+
+                if (begin <= newAt) {
+                    [at, start] = [i, begin];
+                }
             });
+        }
+
         return at < 0
             ? null
             : { at, cut: segments[at].kind === "markdown" ? cutAt(segments[at].text, newAt! - start) : null };
     }, [segments, newAt]);
+
     const live = message.status === "streaming";
+
     const place = useMemo(
         () => ({
             live,
@@ -63,6 +73,7 @@ export const Reply = memo(function Reply({
         }),
         [live, plugins, actions, message]
     );
+
     return (
         <PlaceContext.Provider value={place}>
             {segments.map((s, i) =>

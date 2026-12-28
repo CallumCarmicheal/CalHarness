@@ -17,7 +17,7 @@ import type { MenuItem } from "./ContextMenu";
 import { ago } from "./unread";
 import { fileData } from "./upload";
 
-export type LibraryItem = {
+export interface LibraryItem {
     id: string;
     workspace_id: string;
     path: string;
@@ -52,26 +52,45 @@ export type LibraryItem = {
         /** Found in the file, not made here. */ read?: boolean;
         /** Worked out from the nodes of ComfyUI. */ graph?: boolean;
     } | null;
-};
+}
+
 type Shown = LibraryItem & {
     text: string | null;
     history: { id: string; size: number; by: "user" | "model"; created_at: number }[];
 };
-type Base = { path: string; about: string; listed: boolean };
-type All = {
+
+interface Base {
+    path: string;
+    about: string;
+    listed: boolean;
+}
+
+interface All {
     items: LibraryItem[];
     folders: string[];
     knowledge: Base[];
     /** Whether "All workspaces" is on here. */ shared: boolean;
-};
-type Describing = { on: boolean; left: number; now: string; minutes: number };
-type Hit = { id: string; places: number; lines: { line: number; hit: boolean; text: string }[] };
+}
+
+interface Describing {
+    on: boolean;
+    left: number;
+    now: string;
+    minutes: number;
+}
+
+interface Hit {
+    id: string;
+    places: number;
+    lines: { line: number; hit: boolean; text: string }[];
+}
 
 /** Opens an item in the Library, from anywhere in the page. */
 export const LibraryContext = createContext<(id: string) => void>(() => {});
 export const ATTACH = "calharness:attach";
 const FOLDER = "calharness:folder";
 let wantedFolder: string | null = null;
+
 /** Shows a folder, also when the Library is only about to open. */
 export const showFolder = (path: string) => {
     wantedFolder = path;
@@ -84,13 +103,16 @@ export const inShared = (path: string) => `${path}/`.toLowerCase().startsWith(`$
 const nameOf = (path: string) => path.split("/").pop()!;
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const below = (path: string, folder: string) => !folder || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+
 const sizeOf = (i: { kind: string; size: number }) =>
     i.kind === "image"
         ? `${Math.ceil(i.size / 1024).toLocaleString()} KB`
         : `${i.size.toLocaleString()} character${i.size === 1 ? "" : "s"}`;
+
 /** What reading all of it takes, against the context of the model in use. */
 function Tokens({ tokens, length }: { tokens: number; length?: number | null }) {
     const share = shareOf(tokens, length);
+
     return (
         <span
             className={length && tokens > length / 4 ? "much" : undefined}
@@ -100,9 +122,10 @@ function Tokens({ tokens, length }: { tokens: number; length?: number | null }) 
         </span>
     );
 }
+
 const plural = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
-type Props = {
+interface Props {
     /** Shows only the pictures, over the whole page. */ onPictures: () => void;
     /** The context of the model in use. */ length?: number | null;
     /** Changes a picture with a plugin: in its chat, or with the message being written where there is none. */ onEdit?: (
@@ -120,7 +143,7 @@ type Props = {
     onError: (text: string) => void;
     onConfirm: (request: ConfirmRequest) => void;
     onChat: (id: string) => void;
-};
+}
 
 /** Asks about the Library of one workspace. */
 const about =
@@ -147,6 +170,7 @@ export function LibraryView({
     const api = useMemo(() => about(workspace.id), [workspace.id]);
     const [all, setAll] = useState<All | null>(null);
     const [folder, setFolder] = useState("");
+
     useEffect(() => {
         const take = () => {
             if (wantedFolder !== null) {
@@ -155,14 +179,18 @@ export function LibraryView({
                 wantedFolder = null;
             }
         };
+
         take();
         window.addEventListener(FOLDER, take);
         return () => window.removeEventListener(FOLDER, take);
     }, []);
-    const [query, setQuery] = useState(""),
-        [searching, setSearching] = useState(false);
-    const [fresh, setFresh] = useState(false),
-        [again, setAgain] = useState(0); // The list is asked for again.
+
+    const [query, setQuery] = useState("");
+    const [searching, setSearching] = useState(false);
+
+    const [fresh, setFresh] = useState(false);
+    const [again, setAgain] = useState(0); // The list is asked for again.
+
     const [found, setFound] = useState<{ query: string; hits: Hit[]; more: boolean } | null>(null);
     const [cleaning, setCleaning] = useState<"unused" | "disk" | null>(null);
     const [uses, setUses] = useState<Uses | null>(null);
@@ -173,23 +201,31 @@ export function LibraryView({
     const words = query.trim();
     const order = useRef<string[]>([]);
     const { chosen, pick, set } = useChosen(order);
+
     // Escape chooses nothing. Before anything else that Escape does on the page, such as stopping a reply, but a menu, a window or a field has it first.
     useEffect(() => {
-        if (!chosen.size) return;
+        if (!chosen.size) {
+            return;
+        }
+
         const key = (e: KeyboardEvent) => {
             if (
                 e.key !== "Escape" ||
                 document.querySelector("dialog[open], [role=menu]") ||
                 (e.target as Element).matches?.("textarea, select, input:not([type=checkbox]), [contenteditable]")
-            )
+            ) {
                 return;
+            }
+
             e.preventDefault();
             e.stopImmediatePropagation();
             set([]);
         };
+
         window.addEventListener("keydown", key, true);
         return () => window.removeEventListener("keydown", key, true);
     }, [chosen, set]);
+
     const [describing, setDescribing] = useState<Describing | null>(null);
     const [held, setHeld] = useState<{ path: string; folder: boolean } | null>(null);
     const [aim, setAim] = useState<{ path: string; where: "before" | "after" | "in" } | null>(null);
@@ -208,52 +244,74 @@ export function LibraryView({
             ),
         [api, onError]
     );
+
     useEffect(() => {
         void load();
     }, [load, stamp]);
+
     const refresh = () => {
         setFresh(true);
         setAgain((n) => n + 1);
         void Promise.all([load(), new Promise((done) => setTimeout(done, 500))]).then(() => setFresh(false));
     }; // Long enough to see that something happened.
+
     // Descriptions come in one by one, also while nobody does anything.
     const left = useRef(-1);
+
     useEffect(() => {
         let gone = false;
+
         const look = () =>
             void api<Describing>("GET", "/library/describing").then(
                 (d) => {
-                    if (gone) return;
-                    if (left.current >= 0 && d.left !== left.current) void load();
+                    if (gone) {
+                        return;
+                    }
+
+                    if (left.current >= 0 && d.left !== left.current) {
+                        void load();
+                    }
+
                     left.current = d.left;
                     setDescribing(d);
                 },
                 () => {}
             );
+
         look();
         const timer = setInterval(look, 5000);
+
         return () => {
             gone = true;
             clearInterval(timer);
         };
     }, [api, load, stamp]);
+
     useEffect(() => {
         window.addEventListener("focus", load);
         return () => window.removeEventListener("focus", load);
     }, [load]);
+
     useEffect(() => {
-        if (!words) return setFound(null);
+        if (!words) {
+            return setFound(null);
+        }
+
         let late = false;
+
         const timer = setTimeout(
             () =>
                 void api<{ found: Hit[]; more: boolean }>("GET", `/library/search?q=${encodeURIComponent(words)}`).then(
                     (r) => {
-                        if (!late) setFound({ query: words, hits: r.found, more: r.more });
+                        if (!late) {
+                            setFound({ query: words, hits: r.found, more: r.more });
+                        }
                     },
                     (e: Error) => onError(e.message)
                 ),
             180
         );
+
         return () => {
             late = true;
             clearTimeout(timer);
@@ -271,39 +329,49 @@ export function LibraryView({
             return false;
         }
     };
+
     const add = async (files: File[]) => {
         setBusy((n) => n + files.length);
+
         for (const file of files) {
             try {
                 await api("POST", "/library", { name: file.name, folder, data: await fileData(file) });
             } catch (e) {
                 onError((e as Error).message);
             }
+
             setBusy((n) => n - 1);
         }
+
         void load();
     };
+
     const attach = (id: string) =>
         void api<Attachment>("POST", `/library/${id}/attach`).then(
             (part) => window.dispatchEvent(new CustomEvent(ATTACH, { detail: part })),
             (e: Error) => onError(e.message)
         );
+
     const usedIn = (id: string) => ({
         chats: (uses?.uses[id] ?? []).map((c): [string, string] => [c, uses!.chats[c]]),
         hidden: uses?.hidden[id] ?? 0
     });
+
     /** What to know before these go. */
     const warning = (ids: string[]) => {
-        const names = [...new Set(ids.flatMap((id) => usedIn(id).chats.map(([, title]) => title)))],
-            more = Math.max(0, names.length - 3),
-            hidden = ids.some((id) => usedIn(id).hidden);
+        const names = [...new Set(ids.flatMap((id) => usedIn(id).chats.map(([, title]) => title)))];
+        const more = Math.max(0, names.length - 3);
+        const hidden = ids.some((id) => usedIn(id).hidden);
+
         const where = [
             ...names.slice(0, 3).map((n) => `“${n}”`),
             ...(more ? [plural(more, "other chat")] : []),
             ...(hidden ? ["chats that you cannot open now"] : [])
         ].join(", ");
+
         return `${ids.length === 1 ? "It is" : "They are"} deleted from the Library and from the disk, with all older versions. This cannot be undone.${where ? ` Still used in ${where}: what was sent there stays there until that is deleted too.` : ""}`;
     };
+
     const removeAll = (gone: LibraryItem[]) =>
         onConfirm({
             title: gone.length === 1 ? `Delete ${nameOf(gone[0].path)}?` : `Delete ${plural(gone.length, "file")}?`,
@@ -313,16 +381,26 @@ export function LibraryView({
                 void act(api("POST", "/library/remove", { ids: gone.map((i) => i.id) })).then((ok) => {
                     if (ok) {
                         set([]);
-                        if (gone.some((i) => i.id === open)) onOpen(null);
+
+                        if (gone.some((i) => i.id === open)) {
+                            onOpen(null);
+                        }
                     }
                 })
         });
+
     const remove = (i: LibraryItem) => removeAll([i]);
+
     const removeFolder = (path: string) => {
-        const inIt = all!.items.filter((i) => below(i.path, path)),
-            count = inIt.length;
+        const inIt = all!.items.filter((i) => below(i.path, path));
+        const count = inIt.length;
+
         const run = () => void act(api("DELETE", "/library/folders", { path }));
-        if (!count) return run();
+
+        if (!count) {
+            return run();
+        }
+
         onConfirm({
             title: `Delete the folder ${nameOf(path)}?`,
             text: `It holds ${plural(count, "file")}. ${warning(inIt.map((i) => i.id))}`,
@@ -342,8 +420,13 @@ export function LibraryView({
         const taken = (folder ? among.folders : among.items.map((i) => i.path)).some(
             (p) => p.toLowerCase() === to.toLowerCase()
         );
-        if (!taken) return run();
+
+        if (!taken) {
+            return run();
+        }
+
         const name = nameOf(to);
+
         onConfirm(
             folder
                 ? {
@@ -363,8 +446,10 @@ export function LibraryView({
                   }
         );
     };
+
     /** The place of something in "All workspaces", without that. */
     const outside = (path: string) => folderOf(path.slice(ROOT.length + 1));
+
     const toShared = (path: string, folder: boolean): MenuItem[] =>
         !all?.shared
             ? []
@@ -384,6 +469,7 @@ export function LibraryView({
                         onSelect: () => moveInto(path, ROOT, folder, true)
                     }
                 ];
+
     const elsewhere = (what: { id: string } | { folder: string }, path: string): MenuItem[] => [
         ...(inShared(path)
             ? [
@@ -399,7 +485,11 @@ export function LibraryView({
             icon: "layers" as const,
             onSelect: () => {
                 const move = (how?: string) => act(api("POST", "/library/move", { ...what, to: w.id, clash: how }));
-                if ("id" in what) return void move();
+
+                if ("id" in what) {
+                    return void move();
+                }
+
                 void about(w.id)<All>("GET", "/library").then(
                     (there) =>
                         clash(
@@ -420,17 +510,22 @@ export function LibraryView({
         [...all!.folders, ...all!.items.map((i) => i.path)]
             .filter((p) => folderOf(p).toLowerCase() === parent.toLowerCase())
             .map(nameOf);
+
     const arrange = (parent: string, items: string[]) =>
         void act(api("PUT", "/library/order", { folder: parent, items }));
+
     const shift = (path: string, by: number, among: string[]) => {
-        const names = namesIn(folderOf(path)),
-            peers = among.map(nameOf),
-            to = peers[peers.indexOf(nameOf(path)) + by];
-        const a = names.indexOf(nameOf(path)),
-            b = names.indexOf(to);
+        const names = namesIn(folderOf(path));
+        const peers = among.map(nameOf);
+        const to = peers[peers.indexOf(nameOf(path)) + by];
+
+        const a = names.indexOf(nameOf(path));
+        const b = names.indexOf(to);
+
         [names[a], names[b]] = [names[b], names[a]];
         arrange(folderOf(path), names);
     };
+
     const moveMenu = (path: string, among: string[]): MenuItem[] =>
         words
             ? []
@@ -453,12 +548,17 @@ export function LibraryView({
                       : []),
                   "line"
               ];
+
     const moveInto = (path: string, parent: string, folder: boolean, copy = false, sure = false) => {
-        const to = [parent, nameOf(path)].filter(Boolean).join("/"),
-            what = copy ? "copy" : "move",
-            What = copy ? "Copy" : "Move";
-        if (to.toLowerCase() === path.toLowerCase()) return;
-        if (workspace.has_password && inShared(to) && !inShared(path) && !sure)
+        const to = [parent, nameOf(path)].filter(Boolean).join("/");
+        const what = copy ? "copy" : "move";
+        const What = copy ? "Copy" : "Move";
+
+        if (to.toLowerCase() === path.toLowerCase()) {
+            return;
+        }
+
+        if (workspace.has_password && inShared(to) && !inShared(path) && !sure) {
             return onConfirm({
                 title: `${What} ${nameOf(path)} to ${ROOT}?`,
                 text: "This workspace has a password. What is there can be seen in your other workspaces without it.",
@@ -466,7 +566,10 @@ export function LibraryView({
                 safe: true,
                 run: () => moveInto(path, parent, folder, copy, true)
             });
+        }
+
         const id = folder ? "" : all!.items.find((i) => i.path === path)!.id;
+
         clash(
             all!,
             to,
@@ -482,17 +585,20 @@ export function LibraryView({
                 )
         );
     };
+
     /** Dropped on the edge of a row it goes there. Dropped on a folder it goes into it. */
     const idOf = (path: string, folder: boolean) =>
         (folder ? namesNow() : all!.items).find(
             (i) => i.path.toLowerCase() === path.toLowerCase() && (!folder || (i as Named).kind === "folder")
         )?.id ?? "";
+
     /** To the message box it takes its id, from everywhere. */
     const lift = (path: string, folder: boolean) => (e: React.DragEvent) => {
         e.dataTransfer.effectAllowed = "copyMove";
         e.dataTransfer.setData("text/plain", path);
         e.dataTransfer.setData(CARRIED, idOf(path, folder));
     };
+
     const carry = (path: string, folder: boolean) =>
         words
             ? { draggable: true, onDragStart: lift(path, folder) }
@@ -508,9 +614,13 @@ export function LibraryView({
                       setAim(null);
                   },
                   onDragOver: (e: React.DragEvent) => {
-                      if (!held || held.path === path) return;
-                      const box = e.currentTarget.getBoundingClientRect(),
-                          at = (e.clientY - box.top) / box.height;
+                      if (!held || held.path === path) {
+                          return;
+                      }
+
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const at = (e.clientY - box.top) / box.height;
+
                       // Folders stay above files, so only those of a kind have an order among them.
                       const where =
                           folder && (!held.folder || (at > 0.25 && at < 0.75))
@@ -520,44 +630,61 @@ export function LibraryView({
                                 : at < 0.5
                                   ? "before"
                                   : "after";
-                      if (!where) return setAim(null);
+
+                      if (!where) {
+                          return setAim(null);
+                      }
+
                       e.preventDefault();
                       e.stopPropagation();
                       setAim({ path, where });
                   },
                   onDrop: (e: React.DragEvent) => {
-                      if (!held || !aim) return;
+                      if (!held || !aim) {
+                          return;
+                      }
+
                       e.preventDefault();
                       e.stopPropagation();
-                      if (aim.where === "in") moveInto(held.path, path, held.folder);
-                      else {
+
+                      if (aim.where === "in") {
+                          moveInto(held.path, path, held.folder);
+                      } else {
                           const names = namesIn(folderOf(path)).filter((n) => n !== nameOf(held.path));
+
                           names.splice(
                               names.indexOf(nameOf(path)) + (aim.where === "after" ? 1 : 0),
                               0,
                               nameOf(held.path)
                           );
+
                           arrange(folderOf(path), names);
                       }
+
                       setHeld(null);
                       setAim(null);
                   }
               };
+
     /** Several at once. A name that is taken there gets a number. */
     const moveAll = (items: LibraryItem[], to: string) => {
         const run = () =>
             void act(
                 (async () => {
-                    for (const i of items)
-                        if (folderOf(i.path) !== to)
+                    for (const i of items) {
+                        if (folderOf(i.path) !== to) {
                             await api("PATCH", `/library/${i.id}`, {
                                 path: [to, nameOf(i.path)].filter(Boolean).join("/"),
                                 clash: "number"
                             });
+                        }
+                    }
+
                     set([]);
                 })()
             );
-        if (workspace.has_password && inShared(to) && items.some((i) => !inShared(i.path)))
+
+        if (workspace.has_password && inShared(to) && items.some((i) => !inShared(i.path))) {
             onConfirm({
                 title: `Move ${plural(items.length, "file")} to ${ROOT}?`,
                 text: "This workspace has a password. What is there can be seen in your other workspaces without it.",
@@ -565,20 +692,27 @@ export function LibraryView({
                 safe: true,
                 run
             });
-        else run();
+        } else {
+            run();
+        }
     };
+
     const typed = useRef<{ path: string; about: string } | null>(null); // What was just written there may not be in `base` yet.
+
     const describeBase = async (base: Base) => {
         setWriting(true);
         const before = typed.current?.path === base.path ? typed.current.about : base.about;
+
         try {
             const { about } = await api<{ about: string }>("POST", "/library/knowledge/suggest", { path: base.path });
+
             setOldAbout(before ? { path: base.path, about: before } : null);
             typed.current = null;
             await act(api("PUT", "/library/knowledge", { path: base.path, about }));
         } catch (e) {
             onError((e as Error).message);
         }
+
         setWriting(false);
     };
 
@@ -608,6 +742,7 @@ export function LibraryView({
         "line",
         { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(i) }
     ];
+
     const drop = {
         onDragOver: (e: React.DragEvent) => {
             if (e.dataTransfer.types.includes("Files")) {
@@ -627,7 +762,7 @@ export function LibraryView({
         }
     };
 
-    if (open)
+    if (open) {
         return (
             <ItemPage
                 used={uses ? usedIn(open) : undefined}
@@ -643,8 +778,9 @@ export function LibraryView({
                 onEdit={
                     onEdit &&
                     ((item) => {
-                        if (item.chat_id && item.chat_title !== null) onEdit(item.chat_id, item.url!);
-                        else {
+                        if (item.chat_id && item.chat_title !== null) {
+                            onEdit(item.chat_id, item.url!);
+                        } else {
                             attach(item.id);
                             onEdit(null, item.url!);
                         }
@@ -654,37 +790,48 @@ export function LibraryView({
                 onDelete={remove}
             />
         );
-    if (!all)
+    }
+
+    if (!all) {
         return (
             <div className="page">
                 <p className="hint">Loading…</p>
             </div>
         );
+    }
 
     // A folder that is gone meanwhile leads back to the one above it.
     const here = !folder || all.folders.some((f) => f.toLowerCase() === folder.toLowerCase()) ? folder : "";
     const inside = all.folders.filter((f) => folderOf(f).toLowerCase() === here.toLowerCase());
+
     const items = words
         ? (found?.hits ?? []).flatMap((h) => {
               const i = all.items.find((x) => x.id === h.id);
+
               return i ? [{ i, h }] : [];
           })
         : all.items.filter((i) => folderOf(i.path).toLowerCase() === here.toLowerCase()).map((i) => ({ i, h: null }));
+
     order.current = items.map((x) => x.i.id);
     const picked = items.filter((x) => chosen.has(x.i.id)).map((x) => x.i);
     const trail = here ? here.split("/") : [];
     const same = (path: string) => path.toLowerCase() === here.toLowerCase();
-    const base = all.knowledge.find((b) => same(b.path)),
-        above = !base && all.knowledge.find((b) => below(here, b.path));
+
+    const base = all.knowledge.find((b) => same(b.path));
+    const above = !base && all.knowledge.find((b) => below(here, b.path));
+
     const mark = (changes: object) => void act(api("PUT", "/library/knowledge", { path: here, ...changes }));
-    const off = chat?.overrides.knowledge_off ?? [],
-        offHere = workspace.knowledge_off ?? [];
+
+    const off = chat?.overrides.knowledge_off ?? [];
+    const offHere = workspace.knowledge_off ?? [];
+
     const useHere = (on: boolean) =>
         void act(
             everywhere<{ workspaces: Workspace[] }>("PATCH", `/workspaces/${workspace.id}`, {
                 knowledge_off: on ? offHere.filter((p) => !same(p)) : [...offHere, base!.path]
             }).then((r) => onWorkspaces(r.workspaces))
         );
+
     return (
         <div className={`page library-page ${over ? "over" : ""}`} {...drop}>
             <div className="library-top">
@@ -853,12 +1000,19 @@ export function LibraryView({
                     className="library-new"
                     onSubmit={(e) => {
                         e.preventDefault();
-                        const name = String(new FormData(e.currentTarget).get("name") ?? "").trim(),
-                            path = [here, name].filter(Boolean).join("/");
-                        if (!name) return;
+
+                        const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
+                        const path = [here, name].filter(Boolean).join("/");
+
+                        if (!name) {
+                            return;
+                        }
+
                         setAsking(null);
-                        if (asking === "folder") void act(api("POST", "/library/folders", { path }));
-                        else
+
+                        if (asking === "folder") {
+                            void act(api("POST", "/library/folders", { path }));
+                        } else {
                             void api<LibraryItem>("POST", "/library", {
                                 name: /\.\w+$/.test(name) ? name : `${name}.md`,
                                 folder: here,
@@ -870,6 +1024,7 @@ export function LibraryView({
                                 },
                                 (x: Error) => onError(x.message)
                             );
+                        }
                     }}
                 >
                     <input
@@ -878,7 +1033,9 @@ export function LibraryView({
                         aria-label={asking === "folder" ? "Name of the folder" : "Name of the text"}
                         placeholder={asking === "folder" ? "Name of the folder" : "Name, such as notes.md"}
                         onKeyDown={(e) => {
-                            if (e.key === "Escape") setAsking(null);
+                            if (e.key === "Escape") {
+                                setAsking(null);
+                            }
                         }}
                     />
                     <button type="submit" className="primary">
@@ -973,6 +1130,7 @@ export function LibraryView({
                                         checked={!off.some(same)}
                                         onChange={(on) => {
                                             const next = on ? off.filter((p) => !same(p)) : [...off, base.path];
+
                                             onSaveChat({
                                                 overrides: {
                                                     knowledge_off: next.length ? next : null
@@ -988,9 +1146,10 @@ export function LibraryView({
             <ul className="library-list" aria-label={words ? "Found in the Library" : "Library"}>
                 {!words &&
                     inside.map((path) => {
-                        const within = all.items.filter((i) => below(i.path, path)),
-                            count = within.length,
-                            marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
+                        const within = all.items.filter((i) => below(i.path, path));
+                        const count = within.length;
+                        const marked = all.knowledge.some((b) => b.path.toLowerCase() === path.toLowerCase());
+
                         return (
                             <li key={path} className="folder" {...carry(path, true)}>
                                 <button type="button" className="library-row" onClick={() => setFolder(path)}>
@@ -1066,8 +1225,11 @@ export function LibraryView({
                             length={length}
                             item={i}
                             onOpen={(e) => {
-                                if (e.ctrlKey || e.metaKey || e.shiftKey || picked.length) pick(i.id, e.shiftKey);
-                                else onOpen(i.id);
+                                if (e.ctrlKey || e.metaKey || e.shiftKey || picked.length) {
+                                    pick(i.id, e.shiftKey);
+                                } else {
+                                    onOpen(i.id);
+                                }
                             }}
                             note={[h && folderOf(i.path), chatsOf(usedIn(i.id))].filter(Boolean).join(" · ")}
                         >
@@ -1134,6 +1296,7 @@ export function LibraryView({
 
 function Marked({ text, words }: { text: string; words: string }) {
     const at = text.toLowerCase().indexOf(words.toLowerCase());
+
     return at < 0 ? (
         <>{text}</>
     ) : (
@@ -1147,6 +1310,7 @@ function Marked({ text, words }: { text: string; words: string }) {
 
 const download = (id: string, version?: string) => {
     const a = document.createElement("a");
+
     a.href = `/api/library/${id}/file${version ? `?version=${version}` : ""}`;
     a.download = "";
     a.click();
@@ -1166,6 +1330,7 @@ function Row({
     children?: ReactNode;
 }) {
     const text = item.about || item.summary || item.start;
+
     const inner = (
         <>
             {item.url ? <img src={item.url} alt="" loading="lazy" /> : <Icon name="text" size={18} />}
@@ -1197,6 +1362,7 @@ function Row({
             </span>
         </>
     );
+
     return onOpen ? (
         <button type="button" className="library-row" title={item.path} onClick={onOpen}>
             {inner}
@@ -1240,11 +1406,14 @@ function ItemPage({
     const [missing, setMissing] = useState("");
     const [version, setVersion] = useState("");
     const [draft, setDraft] = useState<string | null>(null);
+
     useUnsaved(draft !== null && draft !== item?.text);
     const [sharing, setSharing] = useState(false);
     const path = `/library/${id}`;
+
     useEffect(() => {
         let late = false;
+
         void api<Shown>("GET", `${path}${version ? `?version=${version}` : ""}`).then(
             (i) => {
                 if (!late) {
@@ -1253,13 +1422,17 @@ function ItemPage({
                 }
             },
             (e: Error) => {
-                if (!late) setMissing(e.message);
+                if (!late) {
+                    setMissing(e.message);
+                }
             }
         );
+
         return () => {
             late = true;
         };
     }, [path, version, stamp]);
+
     const change = (changes: object) =>
         api<Shown>("PATCH", path, changes).then(
             (i) => {
@@ -1274,7 +1447,7 @@ function ItemPage({
             }
         );
 
-    if (!item)
+    if (!item) {
         return (
             <div className="page library-page">
                 <div className="library-bar">
@@ -1286,10 +1459,13 @@ function ItemPage({
                 <p className="hint">{missing || "Loading…"}</p>
             </div>
         );
+    }
+
     const base = bases.find((b) => below(item.path, b.path));
     const old = !!version && version !== item.version;
     const shown = old ? { kind: "text", size: item.history.find((v) => v.id === version)!.size } : item;
     const ending = item.path.includes(".") ? item.path.split(".").pop()!.toLowerCase() : "";
+
     return (
         <div className="page library-page">
             <div className="library-bar">
@@ -1351,7 +1527,9 @@ function ItemPage({
                     value={item.path}
                     onSave={(to) =>
                         void change({ path: to }).then((ok) => {
-                            if (!ok) setItem({ ...item });
+                            if (!ok) {
+                                setItem({ ...item });
+                            }
                         })
                     }
                 />
@@ -1501,12 +1679,14 @@ function ItemPage({
 /** The prompt, the seed and the rest, which stay here when the chat is gone. */
 function HowMade({ made }: { made: NonNullable<LibraryItem["made"]> }) {
     const negative = String(made.data?.["Negative prompt"] ?? "");
+
     const facts = [
         ...Object.entries(made.data ?? {}).filter(([name]) => !made.read || name !== "Negative prompt"),
         ...(made.seconds ? [["Time", `${made.seconds} s`]] : []),
         ...(made.tag ? [["Id in its chat", `#${made.tag}`]] : []),
         ...(made.from?.length ? [["Edited from", made.from.map((p) => `#${p.tag}`).join(", ")]] : [])
     ];
+
     return (
         <Fold id="how-made" title="How it was made" className="how-made" note={made.prompt || made.label}>
             {made.partial && (

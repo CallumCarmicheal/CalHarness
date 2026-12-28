@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from server.version import from_git, number  # noqa: E402
+from server.version import from_git, number
 
 SINGLE = [".env.example", "start.bat", "start.sh", "requirements.txt", "docs/PLUGINS.md"]
 README = """CalHarness {version}

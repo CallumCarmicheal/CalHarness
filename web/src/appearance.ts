@@ -16,12 +16,15 @@ import {
 
 const pick = <T extends string>(value: unknown, options: Record<T, unknown>, fallback: T): T =>
     typeof value === "string" && Object.hasOwn(options, value) ? (value as T) : fallback;
+
 const number = (value: unknown, min: number, max: number, fallback: number) =>
     typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+
 const text = (value: unknown, limit: number) => (typeof value === "string" ? value.slice(0, limit) : "");
 
 export const FULL_WIDTH = 1800;
 export const WIDTHS = { 820: "Default", 1100: "Wide", 1400: "Wider", [FULL_WIDTH]: "Full" } as Record<string, string>;
+
 export const COMPOSER_WIDTHS: Record<string, string> = {
     chat: "Same as the chat",
     820: "Default",
@@ -29,9 +32,11 @@ export const COMPOSER_WIDTHS: Record<string, string> = {
     1400: "Wider",
     [FULL_WIDTH]: "Full"
 };
+
 export const COMPOSERS = { box: "Box", line: "Minimal" };
 
 export const MODES = { system: "Match system", light: "Light", dark: "Dark" };
+
 export const ACCENTS = {
     Teal: "#2fa084",
     Blue: "#3f86d9",
@@ -42,6 +47,7 @@ export const ACCENTS = {
     Yellow: "#c9a227",
     Grey: "#8b8f8d"
 };
+
 export const FONTS = {
     system: { name: "System", css: '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' },
     humanist: { name: "Humanist", css: 'Candara, Optima, "Noto Sans", sans-serif' },
@@ -49,6 +55,7 @@ export const FONTS = {
     mono: { name: "Monospace", css: '"Cascadia Code", Consolas, monospace' },
     custom: { name: "Another installed font", css: "" }
 };
+
 /** Behind the chat. */
 export const BACKDROPS = {
     none: "Empty",
@@ -60,7 +67,9 @@ export const BACKDROPS = {
     rings: "Rings",
     scales: "Scales"
 };
+
 const ANY = { ...THEMES, own: true };
+
 export const CONTRASTS = { soft: "Soft", normal: "Normal", high: "High" };
 export const DENSITIES = { compact: "Compact", normal: "Normal", roomy: "Roomy" };
 export const MESSAGES = { bubbles: "Bubbles", plain: "Plain" };
@@ -72,7 +81,7 @@ export const STEPS_SHOWN = { grouped: "On one line", shown: "One by one" };
 export const JUMP_LIMITS = { count: "A fixed number", window: "As many as fit" };
 export const SEND_KEYS = { enter: "Enter", ctrl: "Ctrl+Enter" };
 
-export type Appearance = {
+export interface Appearance {
     mode: keyof typeof MODES;
     theme: AnyTheme;
     /** Used when it is dark. Empty: the same one. */ darkTheme: AnyTheme | "";
@@ -113,9 +122,10 @@ export type Appearance = {
     jumpLimit: keyof typeof JUMP_LIMITS;
     jumpCount: number;
     css: string;
-};
+}
 
 const HEX = /^#[0-9a-f]{6}$/i;
+
 const readSide = (value: unknown, dark: boolean): OwnSide =>
     sideOf("ember", dark).map((c, i) =>
         Array.isArray(value) && HEX.test(String(value[i])) ? String(value[i]) : c
@@ -125,6 +135,7 @@ const readSide = (value: unknown, dark: boolean): OwnSide =>
 export function readAppearance(saved: unknown): Appearance {
     const s = (typeof saved === "object" && saved ? saved : {}) as Record<string, unknown>;
     const on = (key: string, fallback = true) => (typeof s[key] === "boolean" ? (s[key] as boolean) : fallback);
+
     return {
         mode: pick(s.mode, MODES, "system"),
         theme: pick(s.theme ?? OLD[String(s.palette)] ?? s.palette, ANY, "ember") as AnyTheme,
@@ -235,15 +246,19 @@ export const SECTION_KEYS = {
     ],
     "Custom styles": ["css"]
 } satisfies Record<string, (keyof Appearance)[]>;
+
 export type LookSection = keyof typeof SECTION_KEYS;
 
 export function restored(look: Appearance, section: LookSection): Appearance {
     const original = readAppearance(null);
+
     return { ...look, ...Object.fromEntries(SECTION_KEYS[section].map((key) => [key, original[key]])) };
 }
 
+// oxlint-disable-next-line no-control-regex -- control characters are what it takes out
 export const quoted = (name: string) => `"${name.replace(/["\\;{}\x00-\x1f\x7f]/g, "")}"`;
 const TOKEN = /^--openui-text-/;
+
 const STEPS: Record<string, number> = {
     "3xs": 0.1,
     "2xs": 0.2,
@@ -259,21 +274,31 @@ const STEPS: Record<string, number> = {
 /** OpenUI writes the font and size into every text style, so each one is rewritten from its own stylesheet. */
 function openuiText(size: number): string {
     const found = new Map<string, string>();
+
     for (const sheet of document.styleSheets) {
         let rules: CSSRuleList;
+
         try {
             rules = sheet.cssRules;
         } catch {
             continue;
         }
+
         for (const rule of rules) {
-            if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes(":root")) continue;
+            if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes(":root")) {
+                continue;
+            }
+
             for (const name of rule.style) {
                 const value = TOKEN.test(name) ? rule.style.getPropertyValue(name) : "";
-                if (/\d+px\//.test(value) && value.includes("Inter")) found.set(name, value);
+
+                if (/\d+px\//.test(value) && value.includes("Inter")) {
+                    found.set(name, value);
+                }
             }
         }
     }
+
     return [...found]
         .map(
             ([name, value]) =>
@@ -284,11 +309,13 @@ function openuiText(size: number): string {
 
 function sheet(id: string): HTMLStyleElement {
     let el = document.getElementById(id) as HTMLStyleElement | null;
+
     if (!el) {
         el = document.createElement("style");
         el.id = id;
         document.head.append(el);
     }
+
     return el;
 }
 
@@ -297,8 +324,13 @@ const safe = typeof location !== "undefined" && new URLSearchParams(location.sea
 
 export function applyAppearance(a: Appearance) {
     const root = document.documentElement;
-    if (a.mode === "system") delete root.dataset.openuiTheme;
-    else root.dataset.openuiTheme = a.mode;
+
+    if (a.mode === "system") {
+        delete root.dataset.openuiTheme;
+    } else {
+        root.dataset.openuiTheme = a.mode;
+    }
+
     Object.assign(root.dataset, {
         messages: a.messages,
         backdrop: a.backdrop,
@@ -309,11 +341,14 @@ export function applyAppearance(a: Appearance) {
         motion: a.motion ? "on" : "off",
         stats: a.showStats ? "on" : "off"
     });
+
     const font =
         a.font === "custom" && a.fontName.trim()
             ? `${quoted(a.fontName)}, ${FONTS.system.css}`
             : FONTS[a.font].css || FONTS.system.css;
+
     const wide = (width: number) => (width >= FULL_WIDTH ? "100%" : `${width}px`);
+
     const values: Record<string, string> = {
         ...themeValues(a),
         "--font": font,
@@ -326,18 +361,22 @@ export function applyAppearance(a: Appearance) {
         "--plain-space": `${a.plainSpace}px`,
         "--sidebar": `${a.sidebar}px`
     };
+
     const radii = Object.entries(STEPS)
         .map(([step, share]) => `--openui-radius-${step}:${Math.round(a.radius * share)}px`)
         .join(";");
+
     sheet("appearance").textContent = `:root:root:root{${Object.entries(values)
         .map(([k, v]) => `${k}:${v}`)
         .join(";")};${radii};${openuiText(a.size)}}`;
+
     sheet("own-css").textContent = safe ? "" : a.css;
     runRainbow(a);
 }
 
 /** The colour for what is drawn once, such as charts. */
 const drawn = (a: Appearance) => (a.rainbow ? hue(a.rainbow, 210) : a.accent);
+
 export const themeOn = (a: Pick<Appearance, "theme" | "darkTheme">, dark: boolean) => (dark && a.darkTheme) || a.theme;
 
 /** Both sides of the theme at once, so the page follows the system without any script. */
@@ -346,8 +385,10 @@ export function themeValues(
 ): Record<string, string> {
     const [light, dark] = [false, true].map((side) => {
         const id = themeOn(a, side);
+
         return colours(id, side, a.contrast, a.accent, a.codeTheme || id, a.own);
     });
+
     return Object.fromEntries(
         Object.entries(light).map(([k, v]) => [`--${k}`, `light-dark(${v}, ${dark[k as keyof typeof dark]})`])
     );
@@ -355,8 +396,10 @@ export function themeValues(
 
 /** Whether nothing may move, by this app's setting or the one of the system. */
 export const still = (a: Appearance) => !a.motion || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export const isDark = (a: Appearance) =>
     a.mode === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : a.mode === "dark";
+
 export const charts = (a: Appearance) => chartColours(themeOn(a, isDark(a)), isDark(a), drawn(a), a.own);
 
 /** The last look is kept in the browser, so the page does not flash while the settings load. */

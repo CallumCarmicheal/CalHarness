@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { IconButton } from "./ui";
 
-type Cut = { message: string; id: string; chat_id: string; chat_title: string; label: string };
+interface Cut {
+    message: string;
+    id: string;
+    chat_id: string;
+    chat_title: string;
+    label: string;
+}
 
 /** Pictures that were still to be made when CalHarness closed: make them now, or leave them. Asked once after a start, also when a workspace opens later. */
 export function Unfinished({
@@ -16,52 +22,77 @@ export function Unfinished({
     onOpen: (chat: string) => void;
     onNotice: (text: string) => void;
 }) {
-    const [cut, setCut] = useState<Cut[]>([]),
-        [busy, setBusy] = useState(false),
-        [away, setAway] = useState(false);
+    const [cut, setCut] = useState<Cut[]>([]);
+    const [busy, setBusy] = useState(false);
+    const [away, setAway] = useState(false);
+
     const going = useRef(false);
+
     const answer = useCallback(
         async (run: boolean) => {
-            if (going.current) return;
+            if (going.current) {
+                return;
+            }
+
             going.current = true;
             setBusy(true);
+
             try {
                 const { begun, problem } = await api<{ begun: number; problem: string }>("POST", "/unfinished", {
                     run
                 });
-                if (problem) onNotice(problem);
-                else if (run && begun)
+
+                if (problem) {
+                    onNotice(problem);
+                } else if (run && begun) {
                     onNotice(
                         begun === 1
                             ? "The picture that was cut off is being made"
                             : `${begun} pictures that were cut off are being made, one after another`
                     );
+                }
+
                 setCut(problem ? (await api<{ items: Cut[] }>("GET", "/unfinished")).items : []);
             } catch (e) {
                 onNotice((e as Error).message);
             }
+
             going.current = false;
             setBusy(false);
         },
         [onNotice]
     );
+
     useEffect(() => {
         let off = false;
+
         api<{ items: Cut[] }>("GET", "/unfinished").then(
             ({ items }) => {
-                if (off) return;
+                if (off) {
+                    return;
+                }
+
                 setCut(items);
-                if (items.length && byItself) void answer(true);
+
+                if (items.length && byItself) {
+                    void answer(true);
+                }
             },
             () => {}
         );
+
         return () => {
             off = true;
         };
     }, [stamp, byItself, answer]);
-    if (!cut.length || away || (byItself && busy)) return null;
-    const chats = new Map(cut.map((c) => [c.chat_id, c.chat_title])),
-        [first] = chats;
+
+    if (!cut.length || away || (byItself && busy)) {
+        return null;
+    }
+
+    const chats = new Map(cut.map((c) => [c.chat_id, c.chat_title]));
+    const [first] = chats;
+
     return (
         <div className="toast unfinished" role="status">
             <span>

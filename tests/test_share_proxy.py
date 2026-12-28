@@ -14,7 +14,7 @@ from server.config import Config
 
 from .conftest import Client, Served, free_port
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, expect  # noqa: F401
+from .test_browser import SHOTS, browser, expect
 from .test_links import link
 from .test_users import visitor
 
@@ -245,7 +245,7 @@ def test_how_it_is_written(monkeypatch):
             read(**bad)
 
 
-def test_in_the_page(browser, proxied, monkeypatch):  # noqa: F811
+def test_in_the_page(browser, proxied, monkeypatch):
     port = free_port()
     client = proxied(
         share_port=port, share_domain=f"share.localhost:{port}", share_https=False

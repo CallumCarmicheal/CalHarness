@@ -461,7 +461,7 @@ class Monitor:
                 "data": {str(k): v for k, v in found.data.items() if isinstance(v, (str, int, float))},
                 "note": str(found.note),
             }
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - any code can be in a plugin
             log.warning("Plugin %s could not measure: %r", id, error)
             return name, {**nothing, "note": f"The plugin could not measure: {type(error).__name__}"}
 

@@ -6,7 +6,7 @@ import { LookContext } from "./look";
 import { CopyButton, IconButton } from "./ui";
 
 /** Where a code block stands, so a plugin can offer its buttons there. */
-export type BlockPlace = {
+export interface BlockPlace {
     live: boolean;
     plugins: Plugin[];
     run?: (plugin: string, action: string, label: string, text: string) => Promise<boolean>;
@@ -15,7 +15,8 @@ export type BlockPlace = {
         code: string,
         plain: ReactNode
     ) => ReactNode;
-};
+}
+
 export const PlaceContext = createContext<BlockPlace>({ live: false, plugins: [] });
 
 export const draw = (nodes: Node[]): ReactNode[] =>
@@ -35,15 +36,20 @@ export function Code({ code, label }: { code: string; label: string }) {
     const { live, plugins, run, view } = useContext(PlaceContext);
     const [sending, setSending] = useState(false);
     const lower = label.toLowerCase();
+
     const plugin = plugins.find(
         (p) => p.ready && p.blocks.some((b) => b.labels.some((l) => l.toLowerCase() === lower))
     );
+
     const block = plugin?.blocks.find((b) => b.labels.some((l) => l.toLowerCase() === lower));
+
     const shown = useMemo(
         () => (block ? null : (highlight?.(code, lower, !live) ?? null)),
         [highlight, code, lower, live, block]
     );
+
     const own = run && !live ? placeIn(label) : null;
+
     const plain = (
         <div className={`code-block ${wrapCode ? "wraps" : ""} ${block ? "claimed" : ""}`}>
             <div className="code-title">
@@ -97,6 +103,7 @@ export function Code({ code, label }: { code: string; label: string }) {
             </pre>
         </div>
     );
+
     return view && plugins.some((p) => p.ready && p.ui?.script && p.ui.views.includes(lower))
         ? view(lower, code, plain)
         : plain;

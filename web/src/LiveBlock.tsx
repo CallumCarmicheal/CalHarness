@@ -10,6 +10,7 @@ import { CopyButton, IconButton, useShowCode } from "./ui";
 
 /** Where the empty page of the frame comes from. A file that was exported brings its own. */
 let page: { src: string } | { srcDoc: string } = { src: "/live" };
+
 export const liveFrom = (where: typeof page) => {
     page = where;
 };
@@ -29,6 +30,7 @@ const PASSED = [
     "code-font",
     "size"
 ];
+
 const TALLEST = 4000;
 /** Content as high as its window grows for ever, so after this many equal steps in a row the frame stops following. */
 const STEPS = 6;
@@ -39,14 +41,19 @@ const DRAW_EVERY = 200;
 /** Browsers remember for five seconds that the user did something, but not where. Clicks in a frame do not reach this page, so what does was not in the frame. */
 const REMEMBERED = 5000;
 let here = -Infinity;
-for (const kind of ["pointerdown", "pointerup", "keydown", "touchend"])
+
+for (const kind of ["pointerdown", "pointerup", "keydown", "touchend"]) {
     window.addEventListener(
         kind,
         (e) => {
-            if (e.isTrusted) here = performance.now();
+            if (e.isTrusted) {
+                here = performance.now();
+            }
         },
         true
     );
+}
+
 const clickedInside = () => navigator.userActivation?.isActive && performance.now() - here > REMEMBERED;
 
 type FromFrame = { live: true } & (
@@ -86,54 +93,83 @@ export function LiveView({
     const frame = useRef<HTMLIFrameElement>(null);
     const [ready, setReady] = useState(false);
     const [height, setHeight] = useState(0);
-    const [grown, setTall] = useState(false),
-        tall = grown || fill;
+
+    const [grown, setTall] = useState(false);
+    const tall = grown || fill;
+
     const scheme = look.dark ? "dark" : "light";
     const post = (message: object) => frame.current?.contentWindow?.postMessage(message, "*"); // It has no origin to name.
     const handlers = useRef({ onSend, onCompose, onLink, onError });
+
     handlers.current = { onSend, onCompose, onLink, onError };
 
     // Before anything else runs: a frame whose page is already here is ready at once, and says so only once.
     useLayoutEffect(() => {
-        let last = 0,
-            step = 0,
-            same = 0,
-            asked = 0;
+        let last = 0;
+        let step = 0;
+        let same = 0;
+        let asked = 0;
+
         /** The frame may load nothing itself. It gets pictures only, and only from where replies may show them too. */
         const picture = async (src: string) => {
             const url = ++asked <= PICTURES ? shownPicture(src) : null;
+
             try {
-                if (!url) throw new Error("Only pictures from folders of this computer can be shown.");
+                if (!url) {
+                    throw new Error("Only pictures from folders of this computer can be shown.");
+                }
+
                 const blob = await fileOf(url);
-                if (!blob.type.startsWith("image/")) throw new Error("It is not a picture.");
+
+                if (!blob.type.startsWith("image/")) {
+                    throw new Error("It is not a picture.");
+                }
+
                 post({ picture: src, blob });
             } catch (error) {
                 post({ picture: src });
+
                 handlers.current.onError?.(
                     `The picture ${src} was not shown. ${(error as Error).message}`.slice(0, 500)
                 );
             }
         };
+
         const listen = (e: MessageEvent<FromFrame>) => {
-            if (!frame.current || e.source !== frame.current.contentWindow || !e.data?.live) return;
+            if (!frame.current || e.source !== frame.current.contentWindow || !e.data?.live) {
+                return;
+            }
+
             const m = e.data;
-            if (m.type === "ready") setReady(true);
-            else if (m.type === "height" && Number.isFinite(m.height)) {
+
+            if (m.type === "ready") {
+                setReady(true);
+            } else if (m.type === "height" && Number.isFinite(m.height)) {
                 same = m.height > last && m.height - last === step ? same + 1 : 0;
                 step = m.height - last;
                 last = m.height;
-                if (same >= STEPS) return setTall(true);
+
+                if (same >= STEPS) {
+                    return setTall(true);
+                }
+
                 setHeight(Math.min(TALLEST, Math.max(0, m.height)));
                 setTall(m.height > TALLEST);
-            } else if (m.type === "error") handlers.current.onError?.(String(m.text).slice(0, 500));
-            else if (m.type === "mouse") {
-                const box = frame.current.getBoundingClientRect(),
-                    x = box.left + Number(m.x),
-                    y = box.top + Number(m.y);
-                if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
+            } else if (m.type === "error") {
+                handlers.current.onError?.(String(m.text).slice(0, 500));
+            } else if (m.type === "mouse") {
+                const box = frame.current.getBoundingClientRect();
+                const x = box.left + Number(m.x);
+                const y = box.top + Number(m.y);
+
+                if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
                     frame.current.dispatchEvent(new CustomEvent("mouse-in-frame", { bubbles: true, detail: { x, y } }));
-            } else if (m.type === "picture") void picture(String(m.src));
-            else if (m.type === "link") handlers.current.onLink(String(m.url));
+                }
+            } else if (m.type === "picture") {
+                void picture(String(m.src));
+            } else if (m.type === "link") {
+                handlers.current.onLink(String(m.url));
+            }
             // Only as the answer to a click or a key in the frame, never by itself. When that is not certain, the user sends it.
             else if (m.type === "send" && String(m.text).trim() && document.activeElement === frame.current) {
                 (clickedInside() ? handlers.current.onSend : handlers.current.onCompose)(
@@ -141,7 +177,7 @@ export function LiveView({
                 );
             }
             // The app's own shortcuts work in there too.
-            else if (m.type === "key")
+            else if (m.type === "key") {
                 window.dispatchEvent(
                     new KeyboardEvent("keydown", {
                         key: m.key,
@@ -152,14 +188,20 @@ export function LiveView({
                         bubbles: true
                     })
                 );
+            }
         };
+
         window.addEventListener("message", listen);
         return () => window.removeEventListener("message", listen);
     }, []);
 
     useEffect(() => {
-        if (!ready) return;
+        if (!ready) {
+            return;
+        }
+
         const style = getComputedStyle(document.documentElement);
+
         const values = PASSED.map(
             (name) =>
                 `--${name}:${style
@@ -167,19 +209,29 @@ export function LiveView({
                     .trim()
                     .replace(/[<{};]/g, "")}`
         );
+
         look.chartColours.forEach((c, i) => values.push(`--chart-${i + 1}:${c}`));
         post({ look: `:root{${values.join(";")}}`, scheme, tall });
     }, [ready, look, scheme, tall]);
 
     const drawn = useRef(0);
+
     useEffect(() => {
-        if (!ready) return;
+        if (!ready) {
+            return;
+        }
+
         const draw = () => {
             drawn.current = Date.now();
             post({ code: drawable(code, done), done, tall });
         };
-        if (done) return draw();
+
+        if (done) {
+            return draw();
+        }
+
         const timer = setTimeout(draw, Math.max(0, drawn.current + DRAW_EVERY - Date.now()));
+
         return () => clearTimeout(timer);
     }, [ready, code, done]);
 
@@ -217,6 +269,7 @@ export function LiveBlock({
     const [error, setError] = useState("");
     const name = svg ? "Drawing" : "Live view";
     const [turn, setTurn] = useState(0);
+
     const view = useMemo(
         () => (
             <LiveView
@@ -233,6 +286,7 @@ export function LiveBlock({
         ),
         [turn, code, writing, name, actions, inPanel, svg]
     );
+
     return (
         <section
             ref={frame}

@@ -16,23 +16,30 @@ test("a look goes out and comes back", () => {
         backdrop: "dots",
         own: { light: ["#ffffff", "#eeeeee", "#111111", "#aa0000"] }
     });
-    const mine = readAppearance({ colours: ["#222222"] }),
-        text = lookText(theirs);
+
+    const mine = readAppearance({ colours: ["#222222"] });
+    const text = lookText(theirs);
+
     expect(text).not.toContain("sendKey");
     const got = readLook("```json\n" + text + "\n```", mine);
+
     expect(got.look).toEqual({ ...theirs, css: "", sendKey: "enter", colours: ["#222222", "#111111"] });
+
     expect(got).toMatchObject({
         css: ".x{}",
         changes: ["Colours and theme", "Fonts and text", "Thinking and tool calls", "Saved colours"]
     });
+
     expect(readLook(lookText(mine), mine).changes).toEqual([]);
 });
 
 test("what is broken or unknown changes nothing", () => {
     const mine = readAppearance({ theme: "tokyo", size: 18 });
+
     expect(
         readLook(file({ theme: "nope", size: "big", evil: 1, sendKey: "ctrl", motion: false, radius: 900 }), mine).look
     ).toEqual({ ...mine, radius: 24 });
+
     for (const text of [
         "",
         "x",
@@ -41,6 +48,7 @@ test("what is broken or unknown changes nothing", () => {
         '{"format":"calharness-chat"}',
         file({}, { version: 2 }),
         file({}, { look: 5 })
-    ])
+    ]) {
         expect(() => readLook(text, mine)).toThrow();
+    }
 });

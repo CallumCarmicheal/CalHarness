@@ -10,7 +10,7 @@ import pytest
 from server import suggestions, summaries, titles
 
 from .conftest import path_of, text_of
-from .tool_helpers import allow, fake_server  # noqa: F401
+from .tool_helpers import allow, fake_server
 
 WORK = 'call pondering fake__echo {"text": "a"} >> fake__echo {"text": "b"}'
 
@@ -24,7 +24,7 @@ def parts_when(client, chat, ready):
 
 
 @pytest.fixture
-def summing(fake_server):  # noqa: F811
+def summing(fake_server):
     allow(fake_server, "echo")
     fake_server.call("PATCH", "/api/settings", {"summaries": True})
     return fake_server

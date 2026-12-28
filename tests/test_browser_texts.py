@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .test_browser import SHOTS, browser, choose_model, expect, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, choose_model, expect, last, page, say
 from .test_browser_look import settings
 from .test_texts import plugin, rows, save
 

@@ -116,7 +116,7 @@ import {
     MadeContext,
     madeIn,
     PictureToolsContext,
-    usePicture,
+    bringPicture,
     type OfPicture,
     type PictureTool
 } from "./tags";
@@ -140,23 +140,33 @@ const coverInUrl = () =>
               : textsInUrl()
                 ? "texts"
                 : null;
+
 /** The plugin or server whose texts are shown. */
 const textsInUrl = () => {
     const found = location.hash.match(/^#\/texts\/([^/]+)$/)?.[1];
+
     try {
         return found ? decodeURIComponent(found) : null;
     } catch {
         return null;
     }
 };
+
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
 const NO_VERSIONS: string[] = [];
 const NO_PLUGINS: Plugin[] = [];
 
 function savedView(): View | null {
-    if (innerWidth <= 1100) return null; // There it would lie over the chat.
+    if (innerWidth <= 1100) {
+        return null;
+    } // There it would lie over the chat.
+
     const saved = localStorage.getItem("view");
-    if (saved !== null) return saved in VIEWS ? (saved as View) : null;
+
+    if (saved !== null) {
+        return saved in VIEWS ? (saved as View) : null;
+    }
+
     return innerWidth >= 1400 ? "session" : null;
 }
 
@@ -167,6 +177,7 @@ const narrow = () => innerWidth <= 720;
 /** Goes through the box's own input event, so its state and saved draft follow. */
 function composerText(text: string) {
     const box = document.getElementById("composer") as HTMLTextAreaElement;
+
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
     box.dispatchEvent(new Event("input", { bubbles: true }));
     box.focus();
@@ -186,22 +197,33 @@ export function App() {
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [workspaceId, setWorkspaceId] = useState(() => localStorage.getItem(workspaceKey) ?? FIRST);
     const workspace = workspaces.find((w) => w.id === workspaceId) ?? workspaces.find((w) => !w.owner) ?? workspaces[0];
+
     useEffect(() => localStorage.setItem(workspaceKey, workspaceId), [workspaceKey, workspaceId]);
     /** The look of this user everywhere, and those of single workspaces as they were changed here. The list of workspaces has the saved ones. */
     const [shared, setShared] = useState(() => rememberedAppearance("appearance-shared"));
     const [placeLooks, setPlaceLooks] = useState<Record<string, Appearance | null>>({});
     const [first] = useState(() => rememberedAppearance());
+
     const placeLook = useMemo(() => {
-        if (!workspace || workspace.locked) return null;
+        if (!workspace || workspace.locked) {
+            return null;
+        }
+
         const here = placeLooks[workspace.id];
+
         return here !== undefined ? here : workspace.look ? readAppearance(workspace.look) : null;
     }, [workspace, placeLooks]);
+
     // Until the workspaces are there, it stays as it was last. A page that just opened does not change its colours twice.
     /** One for this browser counts more than either. Only the own CSS and the kept colours are always those of the account, see deviceLook.ts. */
     const [device, setDevice] = useState(() => deviceLook(me.id));
+
     useEffect(() => {
-        if (device) keepDeviceLook(me.id, device);
+        if (device) {
+            keepDeviceLook(me.id, device);
+        }
     }, []); // So that it is kept for as long again.
+
     const base = workspace ? (placeLook ?? shared) : first;
     const look = useMemo(() => (device ? { ...device, css: base.css, colours: base.colours } : base), [device, base]);
     /** Where the next new chat goes. */
@@ -209,6 +231,7 @@ export function App() {
     /** What the next new chat may do in the mounts, where that differs from them. */
     const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
     const [newAccess, setNewAccess] = useState<Record<string, string>>({});
+
     const [placing, setPlacing] = useState<
         | { title: string; start?: string; action: string; save: (name: string) => void }
         | "settings"
@@ -218,11 +241,13 @@ export function App() {
         | { share: "workspace" | "folder" | "chat" | "file"; id: string; name: string; visits?: string }
         | null
     >(null);
+
     const [status, setStatus] = useState<Status | null>(null);
     const server = useServer();
     const [newModel, setNewModel] = useState("");
     /** The next new chat is not saved. */
     const [temporary, setTemporary] = useState(false);
+
     /** The question on the side of each chat, for as long as this tab is open. */
     const [asides, setAsides] = useState<Record<string, string>>(() => {
         try {
@@ -231,42 +256,54 @@ export function App() {
             return {};
         }
     });
+
     useEffect(() => sessionStorage.setItem("asides", JSON.stringify(asides)), [asides]);
     const aside = chatId ? asides[chatId] : undefined;
     const [notice, setNotice] = useState<string | null>(null);
     const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
     const [deleting, setDeleting] = useState<Chat | null>(null);
     const [allSettings, setAllSettings] = useState<Place | null>(null);
-    const [managing, setManaging] = useState(false),
-        mayLoad = me.admin || settings?.load_by === "everyone";
+
+    const [managing, setManaging] = useState(false);
+    const mayLoad = me.admin || settings?.load_by === "everyone";
+
     const [retitling, setRetitling] = useState<Chat | null>(null);
     const [dialog, setDialog] = useState<"context" | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
     const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("sidebar") !== "closed" && !narrow());
     const [view, setView] = useState<View | "visual" | null>(savedView);
-    const [agentsPeek, setAgentsPeek] = useState(false),
-        peeking = useRef(0);
+
+    const [agentsPeek, setAgentsPeek] = useState(false);
+    const peeking = useRef(0);
+
     /** With a moment on the way to it, and one to get from the button onto it. */
     const peekAgents = (over: boolean) => {
         clearTimeout(peeking.current);
+
         peeking.current = window.setTimeout(
             () => {
-                if (over || !document.querySelector("dialog[open]")) setAgentsPeek(over);
+                if (over || !document.querySelector("dialog[open]")) {
+                    setAgentsPeek(over);
+                }
             },
             over ? 150 : 400
         );
     };
+
     const showAgents = () => {
         clearTimeout(peeking.current);
         setAgentsPeek(false);
         setView("agents");
     };
+
     const [plugins, setPlugins] = useState<PluginList | null>(null);
     const [chatPlugins, setChatPlugins] = useState<PluginList | null>(null);
     const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
     const [following, setFollowing] = useState(true);
-    const end = useRef(newEnd()).current,
-        followed = useRef(true);
+
+    const end = useRef(newEnd()).current;
+    const followed = useRef(true);
+
     const [panel, setPanel] = useState<{ message: string; id: string } | null>(null);
     const [target, setTarget] = useState<string | null>(null);
     /** Notes the user opened in the sidebar. Otherwise it shows the newest. */
@@ -282,12 +319,18 @@ export function App() {
     const [mark, setMark] = useState<Mark | null>(null);
     const [seenAt, setSeenAt] = useState<number | undefined>();
     const [libraryItem, setLibraryItem] = useState<string | null>(null);
+
     const openInLibrary = useCallback((id: string) => {
         const folder = namesNow().find((i) => i.id === id && i.kind === "folder");
-        if (folder) showFolder(folder.path);
+
+        if (folder) {
+            showFolder(folder.path);
+        }
+
         setLibraryItem(folder ? null : id);
         setView("library");
     }, []);
+
     const pathNow = useRef<Message[]>([]);
     const scroller = useRef<HTMLDivElement>(null);
 
@@ -295,8 +338,10 @@ export function App() {
 
     const [ownTexts, setOwnTexts] = useState<Wanted | null>(() => {
         const source = textsInUrl();
+
         return source ? { source } : null;
     });
+
     const open = useCallback((id: string | null) => {
         location.hash = id ? `/chat/${id}` : "/";
         setChatId(id);
@@ -309,17 +354,26 @@ export function App() {
         setEditing(null);
         setFollowing(true);
     }, []);
+
     useEffect(() => {
         const onHash = () => {
             setCover(coverInUrl());
             const source = textsInUrl();
-            if (source) setOwnTexts((now) => (now?.source === source ? now : { source }));
-            if (coverInUrl()) return;
+
+            if (source) {
+                setOwnTexts((now) => (now?.source === source ? now : { source }));
+            }
+
+            if (coverInUrl()) {
+                return;
+            }
+
             setChatId(chatInUrl());
             setPanel(null);
             setEditing(null);
             setFollowing(true);
         };
+
         window.addEventListener("hashchange", onHash);
         return () => window.removeEventListener("hashchange", onHash);
     }, []);
@@ -328,32 +382,41 @@ export function App() {
         setNotice(error instanceof Error ? error.message : String(error));
         return false;
     }, []);
+
     const attempt = useCallback((work: Promise<unknown>) => work.then(() => true, fail), [fail]);
     const newest = useRef(0);
+
     const loadChats = useCallback(() => {
         // Answers can arrive out of order, and an old one would bring back a finished state.
         const mine = ++newest.current;
+
         api<Chat[]>("GET", "/chats").then(
             (list) => {
-                if (mine === newest.current) setChats(list);
+                if (mine === newest.current) {
+                    setChats(list);
+                }
             },
             () => {}
         );
     }, []);
+
     const loadWorkspaces = useCallback(() => {
         api<{ workspaces: Workspace[] }>("GET", "/workspaces").then(
             (r) => setWorkspaces(r.workspaces),
             () => {}
         );
     }, []);
+
     useEffect(() => {
         const told = () =>
             setNotice(
                 "CalHarness was restarted. This page loads anew when you have saved or closed what you are editing."
             );
+
         window.addEventListener("restarted", told);
         return () => window.removeEventListener("restarted", told);
     }, []);
+
     const loadStatus = useCallback(() => {
         api<Status>("GET", "/status").then(
             (s) => {
@@ -376,27 +439,41 @@ export function App() {
         },
         onLocked: () => shut(chatId!)
     });
+
     // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.
     const waiting = useRef<string | null>(null);
+
     const shut = (id: string) => {
         if (cover === "workspaces") {
             setChatId(null);
             setPanel(null);
-        } else open(null); // On the page with all of them, one stays there.
+        } else {
+            open(null);
+        } // On the page with all of them, one stays there.
+
         waiting.current = id;
         loadWorkspaces();
         loadChats();
     };
+
     const inLocked = state && workspaces.find((w) => w.id === state.chat.workspace_id)?.locked ? state.chat.id : null;
+
     useEffect(() => {
-        if (inLocked) shut(inLocked);
-    }, [inLocked]); // eslint-disable-line react-hooks/exhaustive-deps
+        if (inLocked) {
+            shut(inLocked);
+        }
+    }, [inLocked]);
+
     useEffect(() => {
         // A minute before, there is a notice.
         const left = workspaces.flatMap((w) =>
             w.locks_in === null ? [] : [w.locks_in > 60 ? w.locks_in - 60 : w.locks_in]
         );
-        if (!left.length) return;
+
+        if (!left.length) {
+            return;
+        }
+
         // A browser counts no further than 24 days.
         const timer = window.setTimeout(
             () => {
@@ -405,17 +482,25 @@ export function App() {
             },
             Math.min(Math.min(...left) + 1, 86_400) * 1000
         );
+
         return () => clearTimeout(timer);
     }, [workspaces, loadChats, loadWorkspaces]);
+
     useEffect(() => {
-        for (const w of workspaces) if (w.locked) dropDrafts(w.id);
+        for (const w of workspaces) {
+            if (w.locked) {
+                dropDrafts(w.id);
+            }
+        }
     }, [workspaces]);
+
     const soon =
         !!workspace &&
         !workspace.locked &&
         workspace.locks_in !== null &&
         workspace.locks_in <= 60 &&
         cover !== "workspaces";
+
     const stay = usePresence({
         workspaces: me.looking ? [] : workspaces,
         place: cover === "workspaces" ? null : (workspace?.id ?? null),
@@ -426,7 +511,9 @@ export function App() {
             loadChats();
         }
     });
+
     const chatPlace = chats.find((c) => c.id === chatId)?.workspace_id ?? state?.chat.workspace_id;
+
     const guard = workspaces.find((w) => w.id === (chatId ? (chatPlace ?? workspace?.id) : workspace?.id))?.has_password
         ? chatId
             ? (chatPlace ?? workspace!.id)
@@ -435,30 +522,43 @@ export function App() {
 
     // The list shows the workspace of the chat that is open.
     const inWorkspace = state?.chat.workspace_id;
+
     useEffect(() => {
-        if (inWorkspace) setWorkspaceId(inWorkspace);
+        if (inWorkspace) {
+            setWorkspaceId(inWorkspace);
+        }
     }, [inWorkspace, state?.chat.id]);
+
     const chatsForLinks = useMemo(
         () => ({ chats, open: (id: string) => open(id), reload: loadChats }),
         [chats, loadChats]
     );
+
     // Only the reply that is being written can have a question.
     const changes = useMemo(() => {
         const byMessage = new Map<string, FileChange[]>();
-        for (const c of state?.changes ?? []) byMessage.set(c.message_id, [...(byMessage.get(c.message_id) ?? []), c]);
+
+        for (const c of state?.changes ?? []) {
+            byMessage.set(c.message_id, [...(byMessage.get(c.message_id) ?? []), c]);
+        }
+
         return byMessage;
     }, [state?.changes]);
+
     const asks = state?.running
         ? state.messages
               .find((m) => m.id === state.running)
               ?.parts.find((p) => p.type === "tool" && p.status === "approval" && !p.checking)
         : undefined;
+
     const showVisits = (n: LinkNews) => setPlacing({ share: n.kind, id: n.target, name: n.name, visits: n.token });
     const { news: linkNews, reload: lookAtLinks } = useLinkNews(settings?.attention_sound ?? false, showVisits);
+
     useEffect(() => {
         window.addEventListener("visits-seen", lookAtLinks);
         return () => window.removeEventListener("visits-seen", lookAtLinks);
     }, [lookAtLinks]);
+
     useAttention(
         chats,
         chatId,
@@ -469,26 +569,37 @@ export function App() {
 
     useEffect(() => {
         loadChats();
+
         api<Settings>("GET", "/settings").then((s) => {
             setSettings(s);
-            if (Object.keys(s.appearance).length) setShared(readAppearance(s.appearance));
+
+            if (Object.keys(s.appearance).length) {
+                setShared(readAppearance(s.appearance));
+            }
         }, fail);
     }, [loadChats, fail]);
+
     useEffect(() => {
         loadStatus();
         const timer = setInterval(() => !document.hidden && loadStatus(), status?.connected ? 15000 : 5000);
+
         return () => clearInterval(timer);
     }, [loadStatus, status?.connected]);
+
     useEffect(() => {
         api<PluginList>("GET", "/plugins").then(setPlugins, () => {});
         loadWorkspaces();
     }, [loadWorkspaces]);
+
     // A window made narrow puts away what would lie over the chat, and a wider one brings it back.
     const putAway = useRef({ sidebar: false, view: null as View | "visual" | null });
     const isOpen = useRef({ sidebarOpen, view });
+
     isOpen.current = { sidebarOpen, view };
+
     useEffect(() => {
         const [list, side] = [matchMedia("(max-width: 720px)"), matchMedia("(max-width: 1100px)")];
+
         const onList = () => {
             if (list.matches) {
                 putAway.current.sidebar = isOpen.current.sidebarOpen;
@@ -498,46 +609,62 @@ export function App() {
                 setSidebarOpen(true);
             }
         };
+
         const onSide = () => {
             if (side.matches) {
                 putAway.current.view = isOpen.current.view;
                 setView(null);
             } else if (putAway.current.view) {
                 const before = putAway.current.view;
+
                 putAway.current.view = null;
                 setView((now) => now ?? before);
             }
         };
+
         list.addEventListener("change", onList);
         side.addEventListener("change", onSide);
+
         return () => {
             list.removeEventListener("change", onList);
             side.removeEventListener("change", onSide);
         };
     }, []);
+
     useEffect(() => {
-        if (view !== "visual" && !putAway.current.view) localStorage.setItem("view", view ?? "");
+        if (view !== "visual" && !putAway.current.view) {
+            localStorage.setItem("view", view ?? "");
+        }
     }, [view]);
+
     useEffect(() => {
         const system = matchMedia("(prefers-color-scheme: dark)");
         const onChange = () => setSystemDark(system.matches);
+
         system.addEventListener("change", onChange);
         return () => system.removeEventListener("change", onChange);
     }, []);
+
     const wrapRef = useRef((_: boolean) => {});
+
     wrapRef.current = (wrapCode) => changeLook({ ...look, wrapCode });
     const [lineLeaving, setLineLeaving] = useState(false);
+
     const seenLine = useMemo(
         () => ({
             at: seenAt,
             leaving: lineLeaving,
             onDismiss: () => {
                 setMark(null);
-                if (chatId) saveSeen(chatId, seenIn(pathNow.current));
+
+                if (chatId) {
+                    saveSeen(chatId, seenIn(pathNow.current));
+                }
             }
         }),
         [seenAt, chatId, lineLeaving]
     );
+
     const lookForScripts = useMemo(
         () => ({
             chartColours: charts(look),
@@ -547,19 +674,25 @@ export function App() {
         }),
         [look, systemDark]
     );
+
     // A reply in another chat finishes without an event here.
     const mother = chats.find((c) => c.id === state?.chat.parent_id);
     /** The chat whose sub-agents belong here: this one, or the one this agent works for. */
     const family = mother ?? (state ? chats.find((c) => c.id === state.chat.id) : undefined);
     const agents = family ? chats.filter((c) => c.parent_id === family.id) : [];
+
     /** With `onAll` only the last ones. */
     const agentsList =
         family &&
         ((onAll?: () => void) => {
             const away = () => {
                 setAgentsPeek(false);
-                if (narrow()) setView(null);
+
+                if (narrow()) {
+                    setView(null);
+                }
             };
+
             return (
                 <AgentsView
                     key={family.id}
@@ -579,6 +712,7 @@ export function App() {
                             state.messages.find((m) =>
                                 m.parts.some((p) => p.type === "tool" && p.data?.chat?.id === id)
                             );
+
                         return at
                             ? () => {
                                   away();
@@ -589,11 +723,17 @@ export function App() {
                 />
             );
         });
+
     const work = useWork();
     const othersRunning = chats.some((c) => c.running && c.id !== chatId);
+
     useEffect(() => {
-        if (!othersRunning) return;
+        if (!othersRunning) {
+            return;
+        }
+
         const timer = setInterval(loadChats, 2000);
+
         return () => clearInterval(timer);
     }, [othersRunning, loadChats]);
 
@@ -601,36 +741,57 @@ export function App() {
         applyAppearance(look);
         localStorage.setItem("appearance", JSON.stringify(look));
     }, [look]);
+
     useEffect(() => localStorage.setItem("appearance-shared", JSON.stringify(shared)), [shared]);
     /** What is about to be saved, and for which workspace ("" for the shared look). */
     const saving = useRef<{ of: string; timer: number; now: () => void } | null>(null);
+
     const saveLook = (of: string, next: Appearance | null, wait = 400) => {
         clearTimeout(saving.current?.timer);
-        if (saving.current && saving.current.of !== of) saving.current.now();
+
+        if (saving.current && saving.current.of !== of) {
+            saving.current.now();
+        }
+
         const now = () => {
             saving.current = null;
+
             void attempt(
                 of
                     ? api("PUT", `/workspaces/${of}/look`, { look: next })
                     : api("PATCH", "/settings", { appearance: next })
             );
         };
+
         saving.current = { of, now, timer: window.setTimeout(now, wait) };
     };
+
     const changeLook = (next: Appearance) => {
         if (device) {
             setDevice(next);
-            if (!keepDeviceLook(me.id, next))
+
+            if (!keepDeviceLook(me.id, next)) {
                 setNotice(
                     "This browser does not keep cookies, so the appearance for this device is gone when you reload."
                 );
-            if (next.css === look.css && next.colours === look.colours) return;
+            }
+
+            if (next.css === look.css && next.colours === look.colours) {
+                return;
+            }
+
             next = { ...base, css: next.css, colours: next.colours };
         }
-        if (placeLook && workspace) setPlaceLooks((all) => ({ ...all, [workspace.id]: next }));
-        else setShared(next);
+
+        if (placeLook && workspace) {
+            setPlaceLooks((all) => ({ ...all, [workspace.id]: next }));
+        } else {
+            setShared(next);
+        }
+
         saveLook(placeLook && workspace ? workspace.id : "", next);
     };
+
     const lookPlace: LookPlace =
         workspace && workspace.level && !workspace.locked
             ? {
@@ -639,22 +800,30 @@ export function App() {
                   device: !!device,
                   onDevice: (on) => {
                       const next = on ? look : null;
+
                       setDevice(next);
-                      if (!keepDeviceLook(me.id, next))
+
+                      if (!keepDeviceLook(me.id, next)) {
                           setNotice(
                               "This browser does not keep cookies, so the appearance for this device is gone when you reload."
                           );
+                      }
                   },
                   onOwn: (own) => {
                       const next = own ? look : null;
+
                       setPlaceLooks((all) => ({ ...all, [workspace.id]: next }));
                       saveLook(workspace.id, next, 0);
                   }
               }
             : null;
+
     useEffect(() => {
-        if (!putAway.current.sidebar) localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed");
+        if (!putAway.current.sidebar) {
+            localStorage.setItem("sidebar", sidebarOpen ? "open" : "closed");
+        }
     }, [sidebarOpen]);
+
     useEffect(() => {
         document.title = cover
             ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · CalHarness`
@@ -662,9 +831,14 @@ export function App() {
               ? `${state.chat.title} · CalHarness`
               : "CalHarness";
     }, [state?.chat.title, state === null, cover]);
+
     useEffect(() => {
-        if (!notice) return;
+        if (!notice) {
+            return;
+        }
+
         const timer = setTimeout(() => setNotice(null), 8000);
+
         return () => clearTimeout(timer);
     }, [notice]);
 
@@ -673,11 +847,14 @@ export function App() {
     const models = status?.models ?? NO_MODELS;
 
     const messages = state?.messages;
+
     const path = useMemo(
         () => activePath(messages ?? [], state?.chat.active_leaf_id ?? null),
         [messages, state?.chat.active_leaf_id]
     );
+
     const notesAt = path.findLast((m) => m.compact)?.id;
+
     /** Only offered when there is something that can be shortened. */
     const compact =
         chatId && !state?.running && !state?.compacting && path.length - path.findIndex((m) => m.id === notesAt) > 3
@@ -685,23 +862,32 @@ export function App() {
                   void attempt(api("POST", `/chats/${chatId}/compact`)).then((ok) => {
                       if (ok) {
                           setShownNotes(null);
-                          if (!matchMedia("(max-width: 1100px)").matches) setView((now) => now ?? "notes");
+
+                          if (!matchMedia("(max-width: 1100px)").matches) {
+                              setView((now) => now ?? "notes");
+                          }
                       }
                   })
             : undefined;
+
     const stopNotes = () => void attempt(api("DELETE", `/chats/${chatId}/compact`));
+
     const goTo = (id: string) => {
         setFollowing(false);
         setTarget(id);
     };
+
     // Versions depend on the shape of the tree, not on text that changes with every token.
     const shape = messages?.map((m) => m.id).join() ?? "";
+
     pathNow.current = path;
+
     const libraryStamp = useMemo(
         () =>
             `${chatId} ${path.length} ${path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool" && p.server === "library" && p.status === "done").length + (m.extras ?? []).reduce((all, e) => all + e.images.length, 0), 0)}`,
         [path, chatId]
     );
+
     const plan = useMemo(() => planOf(path), [path]);
     /** The chat whose plan the user is changing. */
     const [planning, setPlanning] = useState<string | null>(null);
@@ -710,10 +896,13 @@ export function App() {
     const goal = state?.chat.goal ?? null;
     /** "Fork with edits": the chat it is asked for with what was typed after the command, and the fork whose changes are looked at. */
     const [rewriting, setRewriting] = useState<{ chat: string; text: string } | null>(null);
+
     useEffect(() => {
-        if (visible && chatId && goal && !goal.seen && ["done", "blocked", "limit"].includes(goal.state))
+        if (visible && chatId && goal && !goal.seen && ["done", "blocked", "limit"].includes(goal.state)) {
             void api("PATCH", `/chats/${chatId}/goal`, { seen: true }).then(loadChats, () => {});
-    }, [visible, chatId, goal?.id, goal?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+        }
+    }, [visible, chatId, goal?.id, goal?.state]);
+
     const versions = useMemo(() => versionsOf(messages ?? []), [shape]);
     const running = !!state?.running;
 
@@ -721,26 +910,33 @@ export function App() {
     // What the workspace of the open chat gives its chats. The list knows of a change first, but not for everyone.
     const itsPlace = state && workspaces.find((w) => w.id === state.chat.workspace_id);
     const usual = itsPlace && atLeast(itsPlace.level, "full") ? itsPlace.defaults : state?.chat.usual;
+
     const wantedModel =
         (state ? state.chat.model || usual?.model : newModel || workspace?.defaults.model) ||
         settings?.default_model ||
         "";
+
     const loaded = models.filter((m) => m.loaded !== false);
     const lastModel = path.findLast((m) => m.model)?.model;
+
     const activeModel =
         models.find((m) => m.id === wantedModel) ??
         (wantedModel && (server.can("at_use") || !models.length)
             ? undefined
             : (loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined)));
+
     // Until the settings are here, only the server knows the usual model.
     const mustChoose = !!settings && !wantedModel && !activeModel && loaded.length > 1;
     const loading = !!chatId && !state;
     const noneLoaded = status?.connected && models.length > 0 && models.every((m) => m.loaded === false);
 
     const pathRef = useRef(path);
+
     pathRef.current = path;
     const messagesRef = useRef(messages);
+
     messagesRef.current = messages;
+
     const actions = useMemo<MessageActions>(
         () => ({
             history: () => pathRef.current,
@@ -757,11 +953,14 @@ export function App() {
             activate: (id) => void attempt(api("POST", `/messages/${id}/activate`)),
             branch: (m) => void attempt(api<Chat>("POST", `/messages/${m.id}/branch`).then((c) => open(c.id))),
             remove: (m) => {
-                const at = pathRef.current.findIndex((p) => p.id === m.id),
-                    after = at < 0 ? 0 : pathRef.current.length - 1 - at;
-                const { versions, all } = goesWith(messagesRef.current, m),
-                    others = versions - 1;
+                const at = pathRef.current.findIndex((p) => p.id === m.id);
+                const after = at < 0 ? 0 : pathRef.current.length - 1 - at;
+
+                const { versions, all } = goesWith(messagesRef.current, m);
+                const others = versions - 1;
+
                 const what = `this message${others ? `, its ${others} other version${others > 1 ? "s" : ""}` : ""} and everything after ${others ? "them" : "it"}`;
+
                 setConfirm({
                     title: "Delete this message?",
                     action: "Delete",
@@ -792,7 +991,10 @@ export function App() {
                 goToCard(about, () => void openHitRef.current(about.message));
             },
             openPanel: (block) => {
-                if (block) setPanel(block);
+                if (block) {
+                    setPanel(block);
+                }
+
                 setView((now) => (block ? "visual" : now === "visual" ? null : now));
             },
             asGoal: (m) => composerText(`/goal ${plainText(m).trim()}`),
@@ -805,27 +1007,33 @@ export function App() {
                         `/messages/${id}/plugin`,
                         body
                     ).then((begun) => {
-                        if (begun.attach)
-                            usePicture({
+                        if (begun.attach) {
+                            bringPicture({
                                 message: id,
                                 extra: begun.extra,
                                 tag: begun.tag,
                                 as: begun.attach === "reference" ? "reference" : "image"
                             });
+                        }
                     })
                 ),
             share: (id, extra, shared) => void attempt(api("PATCH", `/messages/${id}/extras/${extra}`, { shared })),
             compose: composerText,
             openLink: (url) => {
                 let target: URL | null = null;
+
                 try {
                     target = new URL(url);
                 } catch {
                     /* handled below */
                 }
-                if (!target || !["http:", "https:"].includes(target.protocol))
+
+                if (!target || !["http:", "https:"].includes(target.protocol)) {
                     return setNotice(`This link was not opened. Only web addresses are allowed: ${url || "(empty)"}`);
+                }
+
                 const { href, host } = target;
+
                 setConfirm({
                     title: `Open ${host}?`,
                     text: href,
@@ -849,21 +1057,29 @@ export function App() {
             ...(me.computer ? { access: newAccess } : {}),
             ...(newApproval ? { overrides: { approval: newApproval } } : {})
         });
+
     const setGoal = async (text: string) => {
         if (mustChoose) {
             setAskModel((n) => n + 1);
             return fail(new Error("Several models are loaded. Choose the one that should answer."));
         }
+
         try {
             const id = chatId ?? (await begin()).id;
+
             await api("PUT", `/chats/${id}/goal`, { text });
-            if (!chatId) open(id);
+
+            if (!chatId) {
+                open(id);
+            }
+
             setFollowing(true);
             return true;
         } catch (error) {
             return fail(error);
         }
     };
+
     const send = async (
         text: string,
         attachments: (Attachment | MadePart | MarkPart)[],
@@ -876,11 +1092,17 @@ export function App() {
             setAskModel((n) => n + 1);
             return fail(new Error("Several models are loaded. Choose the one that should answer."));
         }
+
         setFollowing(true);
         setMark(null);
+
         try {
             let id = chatId;
-            if (!id) id = (await begin()).id;
+
+            if (!id) {
+                id = (await begin()).id;
+            }
+
             await api("POST", `/chats/${id}/send`, {
                 text,
                 context,
@@ -889,17 +1111,27 @@ export function App() {
                 queue,
                 ...(command ? { command } : {})
             });
-            if (!chatId) open(id);
+
+            if (!chatId) {
+                open(id);
+            }
+
             return true;
         } catch (error) {
             return fail(error);
         }
     };
+
     const sendRef = useRef(send);
+
     sendRef.current = send;
+
     const stop = useCallback(() => {
-        if (chatId) void attempt(api("POST", `/chats/${chatId}/stop`));
+        if (chatId) {
+            void attempt(api("POST", `/chats/${chatId}/stop`));
+        }
     }, [chatId, attempt]);
+
     const newChat = useCallback(() => {
         open(null);
         requestAnimationFrame(() => document.getElementById("composer")?.focus());
@@ -907,53 +1139,71 @@ export function App() {
 
     /** Own words for what plugins and servers tell the model: the page for them, and those whose original has changed. */
     const [newTexts, setNewTexts] = useState<ChangedTexts[]>([]);
+
     const showTexts = useCallback((wanted: Wanted) => {
         setOwnTexts(wanted);
         setAllSettings(null);
         location.hash = `/texts/${encodeURIComponent(wanted.source)}`;
         setCover("texts");
+
         if (narrow()) {
             setSidebarOpen(false);
             setView(null);
         }
     }, []);
+
     useEffect(() => onOwnTexts(showTexts), []);
+
     const lookAtTexts = useCallback(() => {
-        if (me.admin)
+        if (me.admin) {
             api<{ changed: ChangedTexts[] }>("GET", "/texts").then(
                 (r) => setNewTexts(r.changed),
                 () => {}
             );
+        }
     }, [me.admin]);
+
     useEffect(() => {
         lookAtTexts();
-        const timer = setInterval(lookAtTexts, 10 * 60_000),
-            early = setTimeout(lookAtTexts, 20_000); // Servers say their texts once they have started.
+
+        const timer = setInterval(lookAtTexts, 10 * 60_000);
+        const early = setTimeout(lookAtTexts, 20_000); // Servers say their texts once they have started.
+
         return () => {
             clearInterval(timer);
             clearTimeout(early);
         };
     }, [lookAtTexts]);
+
     const mergeInChat = (request: string) => {
         setAllSettings(null);
         newChat();
+
         setTimeout(() => {
             const box = document.getElementById("composer") as HTMLTextAreaElement | null;
-            if (!box) return;
+
+            if (!box) {
+                return;
+            }
+
             box.focus();
             box.setSelectionRange(box.value.length, box.value.length);
             const put = box.value.trim() ? `\n\n${request}` : request;
+
             if (!document.execCommand("insertText", false, put)) {
                 box.setRangeText(put);
                 box.dispatchEvent(new Event("input", { bubbles: true }));
             }
+
             box.scrollTop = 0;
         }, 150);
     };
+
     const newTemporary = useCallback(() => {
         newChat();
         setTemporary(true);
     }, [newChat]);
+
     const keepChat = (id: string) => attempt(api("POST", `/chats/${id}/keep`).then(loadChats));
 
     // --- questions on the side ---
@@ -962,23 +1212,31 @@ export function App() {
         setAsides(({ [chat]: _, ...rest }) => rest);
         setView((now) => (now === "aside" ? null : now));
     };
+
     const askAside = (question: string, files: Attachment[] = []) => {
-        const chat = chatId!,
-            before = asides[chat];
+        const chat = chatId!;
+        const before = asides[chat];
+
         void attempt(
             api<Chat>("POST", `/chats/${chat}/aside`, { text: question, attachments: files }).then((made) => {
                 setAsides((old) => ({ ...old, [chat]: made.id }));
                 setView("aside");
-                if (before) void api("DELETE", `/chats/${before}`).catch(() => {}); // One at a time. The older one can be gone already.
+
+                if (before) {
+                    void api("DELETE", `/chats/${before}`).catch(() => {});
+                } // One at a time. The older one can be gone already.
             })
         );
     };
+
     const endAside = (keep: boolean) => {
-        const chat = chatId!,
-            id = asides[chat];
+        const chat = chatId!;
+        const id = asides[chat];
+
         void attempt(
             api(keep ? "POST" : "DELETE", `/chats/${id}${keep ? "/keep" : ""}`).then(() => {
                 forgetAside(chat);
+
                 if (keep) {
                     open(id);
                     loadChats();
@@ -990,58 +1248,93 @@ export function App() {
     // --- size, search and files ---
 
     const model = state?.chat.model ?? "";
+
     useEffect(() => {
-        if (!chatId || running) return;
+        if (!chatId || running) {
+            return;
+        }
+
         let current = true;
+
         api<ChatSize>("GET", `/chats/${chatId}/size`).then(
             (s) => {
-                if (current) setSize(s);
+                if (current) {
+                    setSize(s);
+                }
             },
             () => {}
         );
+
         return () => {
             current = false;
         };
     }, [chatId, running, path, state?.chat, settings, model, plugins]);
+
     useEffect(() => setSize(null), [chatId]);
     const live = running ? path.at(-1)?.size : undefined;
     const sizeNow = useMemo(() => (chatId ? (live ? liveSize(size, live) : size) : null), [chatId, size, live]);
     // The buttons on code blocks follow the settings of the chat.
     const ownPlugins = JSON.stringify([state?.chat.overrides.plugins, usual?.plugins]);
+
     useEffect(() => {
-        if (!chatId) return setChatPlugins(null);
+        if (!chatId) {
+            return setChatPlugins(null);
+        }
+
         let current = true;
+
         api<PluginList>("GET", `/plugins?chat=${chatId}`).then(
             (list) => {
-                if (current) setChatPlugins(list);
+                if (current) {
+                    setChatPlugins(list);
+                }
             },
             () => {}
         );
+
         return () => {
             current = false;
         };
     }, [chatId, plugins, ownPlugins]);
 
     useEffect(() => {
-        if (!found) return;
+        if (!found) {
+            return;
+        }
+
         const timer = setTimeout(() => setFound(null), 2500);
+
         return () => clearTimeout(timer);
     }, [found]);
+
     const openHit = async (chat: string, message?: string) => {
         // The match can be in a version that is not in view.
-        if (message && !(await attempt(api("POST", `/messages/${message}/activate`)))) return;
-        if (chat !== chatId || cover) open(chat);
-        if (message) setFollowing(false);
+        if (message && !(await attempt(api("POST", `/messages/${message}/activate`)))) {
+            return;
+        }
+
+        if (chat !== chatId || cover) {
+            open(chat);
+        }
+
+        if (message) {
+            setFollowing(false);
+        }
+
         setTarget(message ?? null);
     };
+
     const madeAll = useMemo(() => {
         rememberTitles(messages ?? []);
         return madeIn(messages ?? []);
     }, [messages]);
+
     const shelf = workspace?.owner === null && !workspace.locked ? workspace.id : null;
+
     useEffect(() => {
         void loadNames(shelf);
     }, [shelf, libraryStamp]);
+
     const madeHere = useMemo(
         () => ({
             all: madeAll,
@@ -1052,12 +1345,19 @@ export function App() {
         }),
         [madeAll]
     );
+
     /** To a message of this chat, also one in a version that is not in view. */
     const openHitRef = useRef<(id: string) => unknown>(() => {});
+
     openHitRef.current = (id) => (path.some((m) => m.id === id) ? goTo(id) : openHit(chatId!, id));
+
     useEffect(() => {
         const el = target && document.querySelector(`[data-message-id="${target}"]`);
-        if (!el) return;
+
+        if (!el) {
+            return;
+        }
+
         setFollowing(false);
         el.scrollIntoView({ block: "start" });
         setTarget(null);
@@ -1066,22 +1366,34 @@ export function App() {
 
     /** Everything that is dropped together is asked about together. */
     const [importing, setImporting] = useState<ChatFile[]>([]);
+
     const importChat = (source: string | File) =>
         void readChatFile(source).then((file) => setImporting((old) => [...old, file]), fail);
+
     const runImport = async (file: Ready, postProcess: boolean) => {
         const chat = await sendChat<Chat>(file);
+
         open(chat.id);
-        if (postProcess) void attempt(api("POST", `/chats/${chat.id}/post-process`));
+
+        if (postProcess) {
+            void attempt(api("POST", `/chats/${chat.id}/post-process`));
+        }
     };
+
     const [exporting, setExporting] = useState<{ id: string; name: string } | null>(null);
+
     const exportChat = (id: string, kind: string) => {
-        if (kind === "json")
+        if (kind === "json") {
             return setExporting({ id, name: chats.find((c) => c.id === id)?.title ?? state?.chat.title ?? "Chat" });
+        }
+
         const link = document.createElement("a");
+
         link.href = `/api/chats/${id}/export.${kind}`;
         link.download = "";
         link.click();
     };
+
     const panelMessage = panel ? path.find((m) => m.id === panel.message) : undefined;
     const anyBlock = panel && findBlock(panelMessage, panel.id) ? panel : null;
 
@@ -1090,44 +1402,71 @@ export function App() {
 
     /** Where the settings are open, for the way between window and sidebar. */
     const place = useRef<Place>({ start: null, scope: "general" });
+
     const onPlace = useCallback((next: Place) => {
         place.current = next;
     }, []);
+
     const docked = view === "settings" && !cover;
+
     const openSettings = (start: string | null = null, scope: Place["scope"] = "general") => {
-        if (view === "settings") setView(null);
+        if (view === "settings") {
+            setView(null);
+        }
+
         setAllSettings({ start, scope });
     };
+
     // The answer to a question can change settings of a plugin, see `lasting` in server/plugins.py.
     const settingsShown = !!allSettings || docked;
+
     // After it was away, it can have come back as another version.
-    const [newer, setNewer] = useState(false),
-        away = useRef(false);
+    const [newer, setNewer] = useState(false);
+    const away = useRef(false);
+
     useEffect(() => {
-        if (!online) away.current = true;
-        else if (away.current) {
+        if (!online) {
+            away.current = true;
+        } else if (away.current) {
             away.current = false;
             void outdated().then(setNewer);
         }
     }, [online]);
+
     useEffect(() => {
         const again = () => {
             api<PluginList>("GET", "/plugins").then(setPlugins, () => {});
-            if (chatId) api<PluginList>("GET", `/plugins?chat=${chatId}`).then(setChatPlugins, () => {});
+
+            if (chatId) {
+                api<PluginList>("GET", `/plugins?chat=${chatId}`).then(setChatPlugins, () => {});
+            }
         };
+
         window.addEventListener("plugins-changed", again); // See `save` in pluginUi.ts, which is only loaded with a visual reply.
         return () => window.removeEventListener("plugins-changed", again);
     }, [chatId]);
+
     useEffect(() => {
-        if (settingsShown) api<PluginList>("GET", "/plugins").then(setPlugins, () => {});
+        if (settingsShown) {
+            api<PluginList>("GET", "/plugins").then(setPlugins, () => {});
+        }
     }, [settingsShown]);
+
     // The image rule is part of the page's security policy, so a change needs a fresh page once the settings are closed.
     const remoteImages = useRef<boolean | null>(null);
+
     useEffect(() => {
-        if (!settings) return;
+        if (!settings) {
+            return;
+        }
+
         remoteImages.current ??= settings.load_remote_images;
-        if (!allSettings && !docked && settings.load_remote_images !== remoteImages.current) location.reload();
+
+        if (!allSettings && !docked && settings.load_remote_images !== remoteImages.current) {
+            location.reload();
+        }
     }, [settings, allSettings, docked]);
+
     const home =
         state &&
         inherited(
@@ -1135,8 +1474,10 @@ export function App() {
             state.chat,
             "system_prompt"
         );
+
     const usualModel = usual?.model ? { value: usual.model, from: itsPlace?.name ?? "its workspace" } : null;
     const pluginsThere = useMemo(() => usualPlugins(plugins, usual), [plugins, usual]);
+
     const allProps = settings && {
         usualModel,
         usual: pluginsThere,
@@ -1159,6 +1500,7 @@ export function App() {
             loadStatus();
         }
     };
+
     const rename = (chat: Chat, title: string) =>
         void attempt(api("PATCH", `/chats/${chat.id}`, { title }).then(loadChats));
 
@@ -1168,83 +1510,129 @@ export function App() {
 
     useLayoutEffect(() => {
         const el = scroller.current;
-        if (!el) return;
-        if (following && (!followed.current || end.el !== el))
-            toEnd(el, end); // Asked for, or a chat that comes into view.
-        else if (following) stayAtEnd(el, end);
-        else end.on = false;
+
+        if (!el) {
+            return;
+        }
+
+        if (following && (!followed.current || end.el !== el)) {
+            toEnd(el, end);
+        } // Asked for, or a chat that comes into view.
+        else if (following) {
+            stayAtEnd(el, end);
+        } else {
+            end.on = false;
+        }
+
         followed.current = following;
     }, [path, following, cover]);
+
     // Coming back to a chat, the line goes where the reader stopped. After that, all they have in view counts as read.
     const reading = useRef<string | null>(null);
+
     useLayoutEffect(() => {
         const id = visible && !cover ? (state?.chat.id ?? null) : null;
+
         if (id && id !== reading.current) {
             const seen = readSeen(id);
+
             // Someone who only looked elsewhere for a moment knows where they were.
             setMark(seen?.at && Date.now() - seen.at < AWAY ? null : markFor(path, seen));
             setSeenAt(seen?.at);
         }
+
         reading.current = id;
-        if (id) saveSeen(id, following ? seenIn(path) : null);
+
+        if (id) {
+            saveSeen(id, following ? seenIn(path) : null);
+        }
     }, [visible, cover, state?.chat.id, path, following]);
+
     // Notes the time for as long as the chat is in view, and once more when it goes out of view.
     const inView = visible && !cover ? state?.chat.id : undefined;
+
     useEffect(() => {
-        if (!inView) return;
+        if (!inView) {
+            return;
+        }
+
         const note = () => saveSeen(inView);
         const timer = setInterval(note, 20_000);
+
         window.addEventListener("pagehide", note);
+
         return () => {
             clearInterval(timer);
             window.removeEventListener("pagehide", note);
             note();
         };
     }, [inView]);
+
     // Read to the end, the line has done its work: it goes a while later, as long as the chat stays in view.
     useEffect(() => {
-        if (!mark || !inView || !following) return;
+        if (!mark || !inView || !following) {
+            return;
+        }
+
         const timers = [
             setTimeout(() => setLineLeaving(true), LINE_STAYS),
             setTimeout(() => setMark(null), LINE_STAYS + 400)
         ];
+
         return () => {
             timers.forEach(clearTimeout);
             setLineLeaving(false);
         };
     }, [mark, inView, following]);
+
     useLayoutEffect(() => {
         const el = scroller.current;
         const line = mark && el?.querySelector(".new-line");
-        if (!el || !line) return;
+
+        if (!el || !line) {
+            return;
+        }
+
         // Start at the line when there is more below it than fits.
         const above = line.getBoundingClientRect().top - el.getBoundingClientRect().top;
+
         if (above < 0) {
             setFollowing(false);
             el.scrollTop += above - 24;
         }
     }, [mark]);
+
     const onScroll = () => {
         const el = scroller.current!;
+
         setFollowing(lookAt(el, end));
     };
 
     const openPalette = (start: string) => {
         const field = document.activeElement;
+
         const marked =
             field instanceof HTMLTextAreaElement
                 ? field.value.slice(field.selectionStart, field.selectionEnd)
                 : (getSelection()?.toString() ?? "");
+
         setPalette({ start, marked: marked.trim().slice(0, 4000) });
     };
 
     useEffect(() => {
-        if (workspace) workspaceUsed(workspace.id);
+        if (workspace) {
+            workspaceUsed(workspace.id);
+        }
     }, [workspace?.id]);
+
     const goToWorkspace = (id: string) => {
-        if (id === workspace?.id && cover) open(null);
-        else chooseWorkspace(id);
+        if (id === workspace?.id && cover) {
+            open(null);
+        } else {
+            chooseWorkspace(id);
+        }
     };
+
     const chooseWorkspace = (id: string) => {
         if (id !== workspace?.id) {
             waiting.current = null;
@@ -1252,6 +1640,7 @@ export function App() {
             setWorkspaceId(id);
         }
     };
+
     /** As in the menu: first those of this user. Alt and a number goes there. */
     const inOrder = [...workspaces.filter((w) => !w.owner), ...workspaces.filter((w) => w.owner)];
 
@@ -1261,25 +1650,49 @@ export function App() {
         const onKey = (e: KeyboardEvent) => {
             const commands =
                 e.key === "F1" || (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === "Space"); // Not Ctrl+Shift+P, which browsers take for a private window.
+
             if (commands || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p")) {
                 e.preventDefault(); // Not the print window.
                 const start = commands ? ">" : "";
-                if (palette) setPalette(palette.start === start ? null : { ...palette, start });
-                else if (!document.querySelector("dialog[open]:not(.settings-dialog)")) openPalette(start);
+
+                if (palette) {
+                    setPalette(palette.start === start ? null : { ...palette, start });
+                } else if (!document.querySelector("dialog[open]:not(.settings-dialog)")) {
+                    openPalette(start);
+                }
+
                 return;
             }
-            if (document.querySelector("dialog[open]")) return;
-            if (e.key === "Escape" && running && !cover) return stop();
-            if (!e.altKey || e.ctrlKey || e.metaKey) return;
+
+            if (document.querySelector("dialog[open]")) {
+                return;
+            }
+
+            if (e.key === "Escape" && running && !cover) {
+                return stop();
+            }
+
+            if (!e.altKey || e.ctrlKey || e.metaKey) {
+                return;
+            }
+
             const last = cover ? undefined : path.at(-1);
-            if (e.key.toLowerCase() === "n") newChat();
-            else if (e.key.toLowerCase() === "r" && last && !running) actions.regenerate(last);
-            else if (/^Digit[1-9]$/.test(e.code) && inOrder[+e.code[5] - 1])
+
+            if (e.key.toLowerCase() === "n") {
+                newChat();
+            } else if (e.key.toLowerCase() === "r" && last && !running) {
+                actions.regenerate(last);
+            } else if (/^Digit[1-9]$/.test(e.code) && inOrder[+e.code[5] - 1]) {
                 chooseWorkspace(inOrder[+e.code[5] - 1].id);
-            else if (e.key === "ArrowUp" && !running) setEditing(path.findLast((m) => m.role === "user")?.id ?? null);
-            else return;
+            } else if (e.key === "ArrowUp" && !running) {
+                setEditing(path.findLast((m) => m.role === "user")?.id ?? null);
+            } else {
+                return;
+            }
+
             e.preventDefault();
         };
+
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [running, path, actions, stop, newChat, cover, palette, workspaces, workspaceId]);
@@ -1289,15 +1702,20 @@ export function App() {
             setWorkspaces(r.workspaces);
             return r.id;
         });
+
     /** Another mount means other rights, so that is said. */
     const arrived = (from: string | null, to: string | null | undefined) => {
-        const mounts = workspaces.flatMap((w) => w.mounts),
-            there = mounts.find((m) => m.id === to),
-            left = mounts.find((m) => m.id === from);
-        if (there && to !== from)
+        const mounts = workspaces.flatMap((w) => w.mounts);
+        const there = mounts.find((m) => m.id === to);
+        const left = mounts.find((m) => m.id === from);
+
+        if (there && to !== from) {
             setNotice(`Moved to ${there.name}. What it may do there: ${accessName(there.access)}`);
-        else if (left && !to) setNotice(`Moved out of ${left.name}. It has no access there any more.`);
+        } else if (left && !to) {
+            setNotice(`Moved out of ${left.name}. It has no access there any more.`);
+        }
     };
+
     const moveChat = (c: Chat, where: Where) =>
         void attempt(
             api("PATCH", `/chats/${c.id}`, where).then(() => {
@@ -1305,6 +1723,7 @@ export function App() {
                 arrived(c.mount_id, where.mount_id);
             })
         );
+
     const moveFolder = (f: ChatFolder, where: Where) =>
         void attempt(
             placed("PATCH", `/folders/${f.id}`, {
@@ -1315,16 +1734,20 @@ export function App() {
                 arrived(f.mount_id, where.mount_id);
             })
         );
+
     /** What this user may do here: with the open chat, or in the place where a new one would go. */
     const levelHere = chatId
         ? chats.find((c) => c.id === chatId)?.level
         : newPlace?.folder_id
           ? workspace?.folders.find((f) => f.id === newPlace.folder_id)?.level
           : workspace?.level;
-    const mayWrite = atLeast(levelHere, chatId ? "interact" : "full"),
-        mayChange = atLeast(levelHere, "full");
-    const attachLimit = state?.chat.overrides.attach_limit ?? settings?.attach_limit ?? 60_000,
-        contextLength = size?.context_length ?? activeModel?.context_length;
+
+    const mayWrite = atLeast(levelHere, chatId ? "interact" : "full");
+    const mayChange = atLeast(levelHere, "full");
+
+    const attachLimit = state?.chat.overrides.attach_limit ?? settings?.attach_limit ?? 60_000;
+    const contextLength = size?.context_length ?? activeModel?.context_length;
+
     const wholeFiles = useMemo(
         () => ({
             limit: attachLimit,
@@ -1336,30 +1759,39 @@ export function App() {
         }),
         [attachLimit, contextLength, mayWrite, attempt]
     );
+
     const [changing, setChanging] = useState<{ tag: string; message: string } | null>(null);
     const stopChanging = useCallback(() => setChanging(null), []);
+
     useEffect(stopChanging, [chatId]);
     const editor = mayWrite ? editorOf((chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS)?.ui?.picture : null;
+
     const edits = useMemo(
         () =>
             editor && {
                 label: editor.label,
                 hint: editor.hint,
                 edit: (tag: string) => {
-                    const from = findMade(madeAll, tag)?.message,
-                        at = path.findIndex((m) => m.id === from),
-                        done = (m: Message) => m.role === "assistant" && m.status !== "streaming";
+                    const from = findMade(madeAll, tag)?.message;
+                    const at = path.findIndex((m) => m.id === from);
+                    const done = (m: Message) => m.role === "assistant" && m.status !== "streaming";
+
                     // It is kept with a reply. Of a picture the user attached that is the next one, or else the last.
                     const home =
                         messages?.find((m) => m.id === from && done(m)) ??
                         path.slice(Math.max(0, at)).find(done) ??
                         path.findLast(done);
-                    if (home) setChanging({ tag, message: home.id });
-                    else setNotice("You can edit it here once the model has replied.");
+
+                    if (home) {
+                        setChanging({ tag, message: home.id });
+                    } else {
+                        setNotice("You can edit it here once the model has replied.");
+                    }
                 }
             },
         [editor, madeAll, messages, path]
     );
+
     /** What a plugin offers for the pictures it made. */
     const pictureTools = useCallback(
         (p: OfPicture): PictureTool[] => {
@@ -1367,6 +1799,7 @@ export function App() {
                 mayWrite && p.plugin && p.status === "done" && !p.partial
                     ? (chatPlugins ?? plugins)?.plugins.find((one) => one.id === p.plugin && one.ready)
                     : undefined;
+
             return (plugin?.ui?.pictures ?? [])
                 .filter((t) => !t.unless?.some((fact) => fact in (p.data ?? {})))
                 .map((t) => ({
@@ -1396,34 +1829,56 @@ export function App() {
         },
         [mayWrite, chatPlugins, plugins, attempt]
     );
+
     // One that belongs to another chat: that one is opened first.
     const [toEdit, setToEdit] = useState<{ chat: string; url: string } | null>(null);
+
     useEffect(() => {
-        if (!toEdit || state?.chat.id !== toEdit.chat || chatId !== toEdit.chat) return;
+        if (!toEdit || state?.chat.id !== toEdit.chat || chatId !== toEdit.chat) {
+            return;
+        }
+
         setToEdit(null);
         const found = byUrl(madeAll, toEdit.url);
-        if (found && edits) edits.edit(found.tag);
-        else
+
+        if (found && edits) {
+            edits.edit(found.tag);
+        } else {
             setNotice(
                 found
                     ? "You cannot change pictures in this chat."
                     : "This picture is not in its chat any more. Attach it to a message and say what to change."
             );
+        }
     }, [toEdit, state, chatId, madeAll, edits]);
+
     /** Without a chat it goes along with the message being written, and the model starts the edit. */
     const editIn = !editorOf((chatPlugins ?? plugins)?.plugins ?? NO_PLUGINS)
         ? undefined
         : (chat: string | null, url: string, message?: string) => {
-              if (narrow()) setView(null);
+              if (narrow()) {
+                  setView(null);
+              }
+
               if (!chat) {
                   const box = document.getElementById("composer") as HTMLTextAreaElement | null;
-                  if (box && !box.value.trim()) composerText("Edit this picture: ");
+
+                  if (box && !box.value.trim()) {
+                      composerText("Edit this picture: ");
+                  }
+
                   return;
               }
+
               setToEdit({ chat, url });
-              if (chat !== chatId || cover) void openHit(chat, message);
+
+              if (chat !== chatId || cover) {
+                  void openHit(chat, message);
+              }
           };
+
     const changed = changing && messages?.find((m) => m.id === changing.message);
+
     const places = {
         share: (share: "workspace" | "folder" | "chat", id: string, name: string) => setPlacing({ share, id, name }),
         lock: () =>
@@ -1487,7 +1942,10 @@ export function App() {
                     )
             }),
         newChat: (where: Where) => {
-            if (narrow()) setSidebarOpen(false);
+            if (narrow()) {
+                setSidebarOpen(false);
+            }
+
             newChat();
             setNewPlace(where);
         },
@@ -1513,9 +1971,17 @@ export function App() {
             }),
         remove: (f: ChatFolder) => {
             const inside = new Set([f.id]);
-            for (const _ of workspace!.folders)
-                for (const g of workspace!.folders) if (g.parent_id && inside.has(g.parent_id)) inside.add(g.id);
+
+            for (const _ of workspace!.folders) {
+                for (const g of workspace!.folders) {
+                    if (g.parent_id && inside.has(g.parent_id)) {
+                        inside.add(g.id);
+                    }
+                }
+            }
+
             const count = chats.filter((c) => !c.parent_id && c.folder_id && inside.has(c.folder_id)).length;
+
             setConfirm({
                 title: `Remove ${f.name}?`,
                 action: "Remove",
@@ -1530,36 +1996,64 @@ export function App() {
             });
         }
     };
+
     const nowAt = placeName(workspace, state ? state.chat : newPlace);
     const removeChat = (c: Chat) => setDeleting(c);
+
     const deleteChat = (c: Chat, files: boolean) => {
-        if (c.id === chatId) open(null); // First, so that nothing asks for a chat that is gone.
+        if (c.id === chatId) {
+            open(null);
+        } // First, so that nothing asks for a chat that is gone.
+
         void attempt(api("DELETE", `/chats/${c.id}`, { files }).then(loadChats));
     };
+
     const showPage = (page: "monitor" | "admin" | "workspaces" | "pictures") => {
         setAllSettings(null);
         location.hash = `/${page}`;
         setCover(page);
-        if (narrow()) setSidebarOpen(false);
+
+        if (narrow()) {
+            setSidebarOpen(false);
+        }
     };
+
     const toggleMonitor = () => {
-        if (cover === "monitor") open(chatId);
-        else showPage("monitor");
+        if (cover === "monitor") {
+            open(chatId);
+        } else {
+            showPage("monitor");
+        }
     };
+
     const openAdmin = () => showPage("admin");
+
     const allPictures = (of?: Of) => {
-        if (of) openWith(of);
-        if (narrow()) setView(null);
+        if (of) {
+            openWith(of);
+        }
+
+        if (narrow()) {
+            setView(null);
+        }
+
         showPage("pictures");
     };
+
     /** The message box is only there with its chat. */
     const backToChat = () => {
-        if (cover) flushSync(() => open(chatId));
+        if (cover) {
+            flushSync(() => open(chatId));
+        }
     };
+
     const pictureActs: Acts = {
         chat: (id, message) => void openHit(id, message),
         library: (id) => {
-            if (cover) open(chatId);
+            if (cover) {
+                open(chatId);
+            }
+
             openInLibrary(id);
         },
         edit: editIn,
@@ -1594,8 +2088,12 @@ export function App() {
     const askRestart = () => {
         const restart = async (force: boolean, wait = false) => {
             const { lost, waiting } = await api<{ lost?: Lost; waiting?: number }>("POST", "/restart", { force, wait });
-            if (waiting) return setNotice("CalHarness restarts when the last picture is finished");
-            if (lost)
+
+            if (waiting) {
+                return setNotice("CalHarness restarts when the last picture is finished");
+            }
+
+            if (lost) {
                 setConfirm({
                     title: "Restart anyway?",
                     text: `This cuts off or ends: ${lostWords(lost)}.`,
@@ -1612,8 +2110,11 @@ export function App() {
                         : {}),
                     run: (wait) => void attempt(restart(true, wait))
                 });
-            else setNotice("CalHarness is restarting. The page comes back by itself.");
+            } else {
+                setNotice("CalHarness is restarting. The page comes back by itself.");
+            }
         };
+
         setConfirm({
             title: "Restart CalHarness?",
             text: "It starts again with the files as they are now. The page comes back by itself.",
@@ -1623,25 +2124,34 @@ export function App() {
             run: () => void attempt(restart(false))
         });
     };
+
     /** What the command palette offers beside tools, settings and chats. */
     /** `slash` is for what acts on this chat or on what is being written. What belongs to the app (its look, its windows, workspaces, users) is only in the palette. */
     const commands = (): Command[] => {
-        const chat = state?.chat,
-            last = path.at(-1);
+        const chat = state?.chat;
+        const last = path.at(-1);
+
         /** The settings window would cover what these show. */
         const bare = (work: () => void) => () => {
             setAllSettings(null);
             work();
         };
+
         const inChat = (work: () => void) =>
             bare(() => {
-                if (cover) open(chatId);
+                if (cover) {
+                    open(chatId);
+                }
+
                 work();
             });
+
         const show = (id: View) => inChat(() => setView(id));
         const put = (changes: Partial<Appearance>) => changeLook({ ...look, ...changes });
+
         const togglePlugin = (p: Plugin) =>
             void api<PluginList>("PATCH", `/plugins/${p.id}`, { enabled: !p.enabled }).then(setPlugins, fail);
+
         const below = !chat
             ? "Open a chat first"
             : running
@@ -1649,7 +2159,9 @@ export function App() {
               : last?.role !== "assistant"
                 ? "Needs a reply to go below"
                 : undefined;
+
         const group = "Actions";
+
         return [
             {
                 id: "new",
@@ -1829,6 +2341,7 @@ export function App() {
                 quiet: true,
                 run: () => {
                     put({ wrapCode: !look.wrapCode });
+
                     setNotice(
                         look.wrapCode
                             ? "Long lines in code blocks scroll sideways again"
@@ -1870,8 +2383,13 @@ export function App() {
                             : (newApproval ?? settings?.approval)) === "auto"
                             ? ("ask" as const)
                             : ("auto" as const);
-                    if (chat) void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } }));
-                    else setNewApproval(next);
+
+                    if (chat) {
+                        void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } }));
+                    } else {
+                        setNewApproval(next);
+                    }
+
                     setNotice(
                         next === "auto"
                             ? "Tool calls in this chat are now approved automatically"
@@ -2120,12 +2638,14 @@ export function App() {
                         type: "file",
                         accept: ".json,.zip,application/json,application/zip"
                     });
+
                     input.onchange = () => {
                         if (input.files?.[0]) {
                             setAllSettings(null);
                             importChat(input.files[0]);
                         }
                     };
+
                     input.click();
                 }
             },
@@ -2371,6 +2891,7 @@ export function App() {
                                                         ? "The chat is unpinned"
                                                         : "The chat is pinned to the top of the list"
                                                 );
+
                                                 return loadChats();
                                             })
                                         )
@@ -2414,6 +2935,7 @@ export function App() {
                             m.extras?.some((e) => e.plugin === p.id) ||
                             p.ui!.views.some((v) => JSON.stringify(m.parts).includes(v))
                     );
+
                     return foldings(p.ui!.folding!).map((f): Command => ({
                         id: `plugin ${p.id} ${f.id}`,
                         group: "This chat",
@@ -2432,6 +2954,7 @@ export function App() {
                     p.commands.map((c): Command => {
                         if (c.shows) {
                             const name = `${p.id}:${c.id}`;
+
                             return {
                                 id: `plugin ${p.id} ${c.id}`,
                                 slash: [name],
@@ -2447,7 +2970,11 @@ export function App() {
                                     files: c.files,
                                     run: async (text, files = []) => {
                                         setAllSettings(null);
-                                        if (cover) open(chatId);
+
+                                        if (cover) {
+                                            open(chatId);
+                                        }
+
                                         return send(`/${name} ${text}`.trim(), files, undefined, false, undefined, {
                                             plugin: p.id,
                                             command: c.id
@@ -2456,12 +2983,15 @@ export function App() {
                                 }
                             };
                         }
+
                         const start = (text: string) => {
                             setFollowing(true);
+
                             void attempt(
                                 api("POST", `/chats/${chatId}/command`, { plugin: p.id, command: c.id, text })
                             );
                         };
+
                         return {
                             id: `plugin ${p.id} ${c.id}`,
                             slash: [c.id],
@@ -2522,8 +3052,14 @@ export function App() {
                                 current={cover ? null : chatId}
                                 onMonitor={toggleMonitor}
                                 onAgents={(c) => {
-                                    if (narrow()) setSidebarOpen(false);
-                                    if (c.id !== family?.id || cover) open(c.id);
+                                    if (narrow()) {
+                                        setSidebarOpen(false);
+                                    }
+
+                                    if (c.id !== family?.id || cover) {
+                                        open(c.id);
+                                    }
+
                                     showAgents();
                                 }}
                                 grouped={look.groupChats}
@@ -2549,11 +3085,17 @@ export function App() {
                                     }
                                 }
                                 onOpen={(id, message) => {
-                                    if (narrow()) setSidebarOpen(false);
+                                    if (narrow()) {
+                                        setSidebarOpen(false);
+                                    }
+
                                     void openHit(id, message);
                                 }}
                                 onNew={() => {
-                                    if (narrow()) setSidebarOpen(false);
+                                    if (narrow()) {
+                                        setSidebarOpen(false);
+                                    }
+
                                     newChat();
                                 }}
                                 onRename={rename}
@@ -2803,7 +3345,7 @@ export function App() {
                                         <Follow glow={look.backdrop === "glow"} />
                                     )}
                                     <DeleteContext.Provider value={mayChange}>
-                                        <WriteContext.Provider value={mayWrite ? usePicture : null}>
+                                        <WriteContext.Provider value={mayWrite ? bringPicture : null}>
                                             <MadeContext.Provider value={madeHere}>
                                                 <EditContext.Provider value={edits ?? null}>
                                                     <PictureToolsContext.Provider value={pictureTools}>
@@ -2898,8 +3440,9 @@ export function App() {
                                                                                                 scroller.current!,
                                                                                                 end
                                                                                             )
-                                                                                        )
+                                                                                        ) {
                                                                                             setFollowing(false);
+                                                                                        }
                                                                                     }}
                                                                                 >
                                                                                     <div className="thread">
@@ -3028,6 +3571,7 @@ export function App() {
                                                                                                                     setShownNotes(
                                                                                                                         m.id
                                                                                                                     );
+
                                                                                                                     setView(
                                                                                                                         "notes"
                                                                                                                     );
@@ -3081,10 +3625,15 @@ export function App() {
                                                                                                 onOpen={() => {
                                                                                                     loadWorkspaces();
                                                                                                     loadChats();
-                                                                                                    if (waiting.current)
+
+                                                                                                    if (
+                                                                                                        waiting.current
+                                                                                                    ) {
                                                                                                         open(
                                                                                                             waiting.current
                                                                                                         );
+                                                                                                    }
+
                                                                                                     waiting.current =
                                                                                                         null;
                                                                                                 }}
@@ -3339,11 +3888,13 @@ export function App() {
                                                                                                 chosen={newAccess}
                                                                                                 onSettings={() => {
                                                                                                     const at = state
-                                                                                                            ? state.chat
-                                                                                                            : newPlace,
-                                                                                                        id =
-                                                                                                            at?.folder_id ??
-                                                                                                            at?.mount_id;
+                                                                                                        ? state.chat
+                                                                                                        : newPlace;
+
+                                                                                                    const id =
+                                                                                                        at?.folder_id ??
+                                                                                                        at?.mount_id;
+
                                                                                                     setPlacing(
                                                                                                         id
                                                                                                             ? {
@@ -3604,7 +4155,10 @@ export function App() {
                                                     onError={setNotice}
                                                     onConfirm={setConfirm}
                                                     onChat={(id) => {
-                                                        if (narrow()) setView(null);
+                                                        if (narrow()) {
+                                                            setView(null);
+                                                        }
+
                                                         void openHit(id);
                                                     }}
                                                     onEdit={editIn}
@@ -3617,11 +4171,14 @@ export function App() {
                                                     workspace={state?.chat.temporary ? null : (workspace?.id ?? null)}
                                                     path={path}
                                                     onGoTo={(id, message) => {
-                                                        if (narrow()) setView(null);
+                                                        if (narrow()) {
+                                                            setView(null);
+                                                        }
+
                                                         void openHit(id, message);
                                                     }}
                                                     onEdit={editIn}
-                                                    onUse={chatId && mayWrite ? usePicture : undefined}
+                                                    onUse={chatId && mayWrite ? bringPicture : undefined}
                                                 />
                                             )}
                                             {shownView === "agents" && (
@@ -3637,7 +4194,10 @@ export function App() {
                                                 <TasksView
                                                     workspace={workspace?.id ?? null}
                                                     onOpen={(id, message) => {
-                                                        if (narrow()) setView(null);
+                                                        if (narrow()) {
+                                                            setView(null);
+                                                        }
+
                                                         void openHit(id, message);
                                                     }}
                                                     onFile={openInLibrary}
@@ -3726,8 +4286,14 @@ export function App() {
                             onLink={showVisits}
                             onTexts={(source) => showTexts({ source })}
                             onOpen={(id) => {
-                                if (id !== chatId || cover) open(id);
-                                if (narrow()) setView(null);
+                                if (id !== chatId || cover) {
+                                    open(id);
+                                }
+
+                                if (narrow()) {
+                                    setView(null);
+                                }
+
                                 setFollowing(true);
                             }}
                         />
@@ -3762,15 +4328,23 @@ export function App() {
                                 if (cover) {
                                     open(chatId);
                                     setView(v ?? view);
-                                } else setView(v);
+                                } else {
+                                    setView(v);
+                                }
                             }}
                             onVisual={() => {
-                                if (cover) open(chatId);
+                                if (cover) {
+                                    open(chatId);
+                                }
+
                                 setView("visual");
                             }}
                             onSettings={() => {
-                                if (docked) setView(null);
-                                else openSettings();
+                                if (docked) {
+                                    setView(null);
+                                } else {
+                                    openSettings();
+                                }
                             }}
                             onPalette={() => openPalette(">")}
                         />
@@ -3783,7 +4357,7 @@ export function App() {
                                 onLeave={backToChat}
                                 made={madeAll}
                                 onEdit={edits?.edit}
-                                onUse={chatId && mayWrite ? usePicture : undefined}
+                                onUse={chatId && mayWrite ? bringPicture : undefined}
                                 blind={activeModel?.vision === false}
                                 onError={setNotice}
                                 onAsk={
@@ -3833,7 +4407,10 @@ export function App() {
                                 onClose={() => setAllSettings(null)}
                                 {...allProps}
                                 onDock={() => {
-                                    if (cover) open(chatId);
+                                    if (cover) {
+                                        open(chatId);
+                                    }
+
                                     setView("settings");
                                     setAllSettings(null);
                                 }}
@@ -3970,9 +4547,14 @@ export function App() {
                                     onClose={() => setPlacing(null)}
                                     onRemove={() => {
                                         const m = workspace.mounts.find((x) => x.id === placing.properties);
+
                                         setPlacing(null);
-                                        if (m) places.unmount(m);
-                                        else places.remove(workspace.folders.find((f) => f.id === placing.properties)!);
+
+                                        if (m) {
+                                            places.unmount(m);
+                                        } else {
+                                            places.remove(workspace.folders.find((f) => f.id === placing.properties)!);
+                                        }
                                     }}
                                 />
                             )

@@ -34,13 +34,17 @@ export function NamePicker({
     onSave: (value: string) => void;
 }) {
     const { note, asking, look, used } = useContext(NamesContext);
-    const [open, setOpen] = useState(false),
-        [query, setQuery] = useState(""),
-        [at, setAt] = useState(0);
-    const button = useRef<HTMLButtonElement>(null),
-        list = useRef<HTMLDivElement>(null),
-        id = useId();
+
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState("");
+    const [at, setAt] = useState(0);
+
+    const button = useRef<HTMLButtonElement>(null);
+    const list = useRef<HTMLDivElement>(null);
+    const id = useId();
+
     const typed = query.trim();
+
     const rows = useMemo(() => {
         const row = (value: string, name: string, folder: string): NameRow => ({
             value,
@@ -50,9 +54,11 @@ export function NamePicker({
             hash: "",
             kinds: []
         });
+
         const found = nameRows(names, used[from] ?? [], query).filter(
             (r) => !without.some((w) => sameName(w, r.value))
         );
+
         return [
             ...(empty !== undefined && !typed
                 ? [row("", empty || "Nothing", empty ? "When nothing is chosen here" : "")]
@@ -63,34 +69,51 @@ export function NamePicker({
                 : [])
         ];
     }, [names, used, from, query, empty, pick, without.join("\n")]);
+
     const chosen = (r: NameRow) => (r.value && value ? sameName(r.value, value) : r.value === value);
     const unknown = !!value && names.length > 0 && !names.some((n) => sameName(n, value));
     const shown = value ? partsOf(value) : null;
 
     const show = () => {
         const el = list.current!;
-        if (el.matches(":popover-open")) return el.hidePopover();
+
+        if (el.matches(":popover-open")) {
+            return el.hidePopover();
+        }
+
         placeList(button.current!, el, from === "checkpoints" || names.some((n) => n.length > 40) ? 580 : 320);
         setQuery("");
         setAt(Math.max(0, rows.findIndex(chosen)));
         el.showPopover();
         el.querySelector("input")?.focus();
     };
+
     useEffect(() => {
-        if (open) list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
+        if (open) {
+            list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
+        }
     }, [at, open]);
+
     const choose = (row?: NameRow) => {
-        if (!row) return;
+        if (!row) {
+            return;
+        }
+
         list.current!.hidePopover();
         button.current!.focus();
-        if (row.value !== value) onSave(row.value);
+
+        if (row.value !== value) {
+            onSave(row.value);
+        }
     };
+
     return (
         <span
             className="name-picker"
             onClick={(e) => {
-                if (!button.current!.contains(e.target as Node))
-                    e.preventDefault(); /* The label around it would press the button. */
+                if (!button.current!.contains(e.target as Node)) {
+                    e.preventDefault();
+                } /* The label around it would press the button. */
             }}
         >
             <button
@@ -133,9 +156,15 @@ export function NamePicker({
                     }}
                     onKeyDown={(e) => {
                         const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
-                        if (to !== undefined) setAt((to + rows.length) % Math.max(1, rows.length));
-                        else if (e.key === "Enter") choose(rows[at]);
-                        else return;
+
+                        if (to !== undefined) {
+                            setAt((to + rows.length) % Math.max(1, rows.length));
+                        } else if (e.key === "Enter") {
+                            choose(rows[at]);
+                        } else {
+                            return;
+                        }
+
                         e.preventDefault();
                     }}
                 />
@@ -144,6 +173,7 @@ export function NamePicker({
                         rows.map((r, i) => {
                             const inside =
                                 r.group && r.folder.startsWith(r.group) ? r.folder.slice(r.group.length + 1) : r.folder;
+
                             return (
                                 <div key={`${r.group}\n${r.value}`} role="presentation">
                                     {r.group && r.group !== rows[i - 1]?.group && <h4>{r.group}</h4>}

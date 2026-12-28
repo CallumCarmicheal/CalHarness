@@ -14,11 +14,17 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 /** The seconds since the notes were begun, going on from what the server said. */
 function useClock(live: LiveNotes | null) {
     const [now, setNow] = useState(Date.now);
+
     useEffect(() => {
-        if (!live) return;
+        if (!live) {
+            return;
+        }
+
         const timer = setInterval(() => setNow(Date.now()), 500);
+
         return () => clearInterval(timer);
     }, [!live]);
+
     return live ? live.seconds + Math.max(0, now - live.at) / 1000 : 0;
 }
 
@@ -40,21 +46,29 @@ export function NotesPanel({
     const passed = useClock(live);
     const [open, setOpen] = useState<boolean | null>(null);
     const notes = live ?? message?.compact;
+
     useLayoutEffect(() => {
         const el = root.current;
-        if (live && el) stayAtEnd(el, place);
+
+        if (live && el) {
+            stayAtEnd(el, place);
+        }
     }, [live]);
-    if (!notes)
+
+    if (!notes) {
         return (
             <p className="page hint">
                 The model has not written notes in this chat yet. It does when the context gets full, or when you press
                 Compact.
             </p>
         );
+    }
+
     const thought = notes.thought ?? "";
     // The thought is in view while it is all there is, and steps back for the notes.
     const showThought = open ?? (!!live && !notes.text);
     const seconds = live ? passed : message!.compact!.seconds;
+
     return (
         <div
             className="page notes-panel"

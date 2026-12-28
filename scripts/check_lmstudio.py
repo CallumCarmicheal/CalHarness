@@ -21,11 +21,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.openui_lint import extract, lint  # noqa: E402
-from server.config import DEFAULT_SETTINGS  # noqa: E402
-from server.context import Source, baseline, system_text  # noqa: E402
-from server.continuation import instruction, judge  # noqa: E402
-from server.llm import LLM, LLMError  # noqa: E402
+from scripts.openui_lint import extract, lint
+from server.config import DEFAULT_SETTINGS
+from server.context import Source, baseline, system_text
+from server.continuation import instruction, judge
+from server.llm import LLM, LLMError
 
 REPORT = ROOT / "data" / "lmstudio-check.txt"
 PARALLEL = 4  # Prompts at a time, unless --parallel says otherwise.
@@ -181,6 +181,7 @@ class Checker:
         self.detail(json.dumps(r, ensure_ascii=False, indent=1))
         used = "7" in r["text"] or "snow" in r["text"].lower()
         self.result("Tool calling", f"works (city: {city}), and the answer {'uses' if used else 'IGNORES'} the result")
+        return None
 
     async def continuing(self, system: str) -> None:
         self.say("\nContinue (the | marks where the reply was cut)")

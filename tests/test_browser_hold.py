@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import MAIL, SHOTS, browser, choose_model, enter, finished, last, say  # noqa: F401  (fixtures)
+from .test_browser import MAIL, SHOTS, browser, choose_model, enter, finished, last, say
 
 
 @pytest.fixture
-def phone(browser, client):  # noqa: F811
+def phone(browser, client):
     context = browser.new_context(
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, color_scheme="dark"
     )

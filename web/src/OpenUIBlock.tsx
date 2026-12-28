@@ -14,7 +14,7 @@ import type { MessageActions } from "./MessageView";
 import type { Message, Plugin } from "./types";
 import { CopyButton, IconButton, useShowCode } from "./ui";
 
-type Props = {
+interface Props {
     message: Message;
     id: string;
     code: string;
@@ -23,7 +23,8 @@ type Props = {
     plugins: Plugin[];
     inPanel?: boolean;
     /** What the model wrote, if a plugin made `code` from it. */ source?: string;
-};
+}
+
 type FormState = Record<string, unknown>;
 
 /** Form values typed in this tab. The message in memory only has what the server sent earlier. */
@@ -34,15 +35,17 @@ class Boundary extends Component<
     { code: string; onFail: (message: string) => void; children: ReactNode },
     { failed: string | null }
 > {
-    state = { failed: null as string | null };
-    static getDerivedStateFromError() {
+    public state = { failed: null as string | null };
+    public static getDerivedStateFromError() {
         return {};
     }
-    componentDidCatch(error: Error) {
+
+    public componentDidCatch(error: Error) {
         this.setState({ failed: this.props.code });
         this.props.onFail(error.message);
     }
-    render() {
+
+    public render() {
         // New code gets a new chance, which matters while a reply is still streaming.
         return this.state.failed === this.props.code ? null : this.props.children;
     }
@@ -53,10 +56,15 @@ function useFormState(message: Message, id: string) {
     const [initial] = useState(() => typed.get(key) ?? message.form_state?.[id]);
     const pending = useRef<number | undefined>(undefined);
     const save = useRef(() => {});
+
     save.current = () => {
-        if (!pending.current || !message.chat_id) return; // A copy belongs to no chat.
+        if (!pending.current || !message.chat_id) {
+            return;
+        } // A copy belongs to no chat.
+
         clearTimeout(pending.current);
         pending.current = undefined;
+
         void fetch(`/api/messages/${message.id}/form-state`, {
             method: "PUT",
             keepalive: true,
@@ -64,25 +72,31 @@ function useFormState(message: Message, id: string) {
             body: JSON.stringify({ block: id, state: typed.get(key) })
         }).catch(() => {});
     };
+
     useEffect(() => {
         const flush = () => save.current();
+
         window.addEventListener("pagehide", flush);
+
         return () => {
             window.removeEventListener("pagehide", flush);
             flush();
         };
     }, []);
+
     const change = (state: FormState) => {
         typed.set(key, state);
         clearTimeout(pending.current);
         pending.current = window.setTimeout(() => save.current(), SAVE_DELAY);
     };
+
     return { initial, change, flush: () => save.current() };
 }
 
 export default function OpenUIBlock({ message, id, code, closed, actions, plugins, inPanel, source }: Props) {
     const openMenu = useContext(MenuContext);
     const { library, waiting, problems: broken } = useLibrary(plugins);
+
     const block = useMemo<Block>(
         () => ({
             message,
@@ -109,6 +123,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
         }),
         [message, plugins, actions, id, source === undefined]
     );
+
     const off = useMemo(() => sleeping(code, plugins), [code, plugins]);
     const writing = message.status === "streaming" && !closed;
     const { block: frame, showCode, setShowCode } = useShowCode();
@@ -116,11 +131,14 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
     const [parsed, setParsed] = useState<ParseResult | null>(null);
     const [crash, setCrash] = useState<{ code: string; text: string } | null>(null);
     const [blank, setBlank] = useState(false);
-    const [attempt, setAttempt] = useState(0),
-        [old, setOld] = useState(false);
+
+    const [attempt, setAttempt] = useState(0);
+    const [old, setOld] = useState(false);
+
     const [badImages, setBadImages] = useState<string[]>([]);
     const base = useTheme();
     const { chartColours, dark } = useContext(LookContext);
+
     const themed = useMemo(
         () => ({
             ...base,
@@ -129,8 +147,10 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
         }),
         [base, chartColours, dark]
     );
+
     const view = useRef<HTMLDivElement>(null);
     const form = useFormState(message, id);
+
     const response = useMemo(
         () => withLocalImages(withIcons(writing ? withoutHalfAddress(withPlainStrings(code)) : withPlainStrings(code))),
         [code, writing]
@@ -138,19 +158,27 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
 
     // A block can parse and still show nothing, for example a card whose parts were all dropped. On a busy computer it can also just take long, so it is looked at again whenever something changes in it.
     useEffect(() => {
-        if (writing || waiting) return setBlank(false);
+        if (writing || waiting) {
+            return setBlank(false);
+        }
+
         const look = () => {
             const el = view.current;
+
             setBlank(
                 !!el && !el.innerText.trim() && !el.querySelector("img, svg, canvas, input, textarea, button, hr")
             );
         };
+
         let timer = window.setTimeout(look, 300);
+
         const watcher = new MutationObserver(() => {
             clearTimeout(timer);
             timer = window.setTimeout(look, 60);
         });
+
         watcher.observe(view.current!, { childList: true, subtree: true, characterData: true });
+
         return () => {
             clearTimeout(timer);
             watcher.disconnect();
@@ -159,13 +187,18 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
 
     // The library knows no keys for its pictures. `PictureViewer` takes the click and the key.
     useEffect(() => {
-        if (!writing)
-            for (const img of view.current?.querySelectorAll("img") ?? [])
-                if (!img.closest("a, button")) img.tabIndex = 0;
+        if (!writing) {
+            for (const img of view.current?.querySelectorAll("img") ?? []) {
+                if (!img.closest("a, button")) {
+                    img.tabIndex = 0;
+                }
+            }
+        }
     }, [parsed, writing]);
 
     const crashed = crash?.code === response ? crash.text : null;
     const failed = !writing && !waiting && (!!crashed || !parsed?.root || blank);
+
     const problems = [
         ...broken,
         ...(crashed ? [crashed] : []),
@@ -174,21 +207,28 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
             .map((e) => [e.statementId && `${e.statementId}:`, e.message, e.hint].filter(Boolean).join(" ")),
         ...(parsed?.meta.unresolved ?? []).map((name) => `"${name}" is used but never defined.`)
     ];
-    if (failed && !problems.length)
+
+    if (failed && !problems.length) {
         problems.push(
             !parsed?.root
                 ? "The block could be read, but nothing in it says what to show."
                 : `It was drawn without an error, but nothing came out of ${[...new Set([...response.matchAll(/=\s*([A-Z]\w*)\(/g)].map((m) => m[1]))].slice(0, 4).join(", ") || "it"}.`
         );
+    }
+
     useEffect(() => {
-        if (failed) void outdated().then(setOld);
+        if (failed) {
+            void outdated().then(setOld);
+        }
     }, [failed]);
+
     const again = () => {
         setCrash(null);
         setErrors([]);
         setBlank(false);
         setAttempt(attempt + 1);
     };
+
     const partly = !writing && !waiting && !failed && problems.length > 0;
 
     /** This block, for a message that is about it. */
@@ -197,6 +237,7 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
             .split("\n")
             .map((l) => l.trim())
             .filter(Boolean);
+
         return {
             message: message.id,
             card: id,
@@ -214,40 +255,54 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
         );
 
     const onAction = (event: ActionEvent) => {
-        if (event.type === "open_url") return actions.openLink(String(event.params.url ?? ""));
-        if (event.type !== "continue_conversation")
+        if (event.type === "open_url") {
+            return actions.openLink(String(event.params.url ?? ""));
+        }
+
+        if (event.type !== "continue_conversation") {
             return actions.notify(`This block asked for an unknown action: ${event.type}`);
+        }
+
         form.flush();
         const values = event.formName ? describeForm(event.formState?.[event.formName], formLabels(parsed?.root)) : "";
         const text = [event.humanFriendlyMessage.trim(), values].filter(Boolean).join("\n\n");
         const extra = event.params.context;
         const below = actions.history().at(-1)?.id === message.id;
+
         // Right below the block it is plain what the message is about.
-        if (text)
+        if (text) {
             void actions.send(
                 text,
                 extra == null ? undefined : typeof extra === "string" ? extra : JSON.stringify(extra),
                 extra == null && below ? undefined : quoted()
             );
+        }
     };
 
     const onImageError = async (e: React.SyntheticEvent) => {
-        if (!(e.target instanceof HTMLImageElement) || !e.target.getAttribute("src")) return;
+        if (!(e.target instanceof HTMLImageElement) || !e.target.getAttribute("src")) {
+            return;
+        }
+
         const { src } = e.target;
         let text = `An image could not be loaded: ${src}`;
-        if (localPath(src))
+
+        if (localPath(src)) {
             text = await fetch(src)
                 .then((r) => r.json())
                 .then(
                     (r) => r.error,
                     () => text
                 );
+        }
+
         setBadImages((old) => (old.includes(text) ? old : [...old, text]));
     };
 
     /** Charts and our own tables have their own menus, which stop the event. */
     const menu = (e: React.MouseEvent) => {
         const target = e.target as Element;
+
         openMenu(
             e,
             target.closest("table")
@@ -315,17 +370,24 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
                 onErrorCapture={(e) => void onImageError(e)}
                 onClick={(e) => {
                     // Another tab is read from its beginning, also when it was picked from far down in a long one.
-                    const bar = (e.target as Element).closest('[role="tab"]')?.closest(".openui-tabs-list-container"),
-                        tabs = bar?.closest(".openui-tabs");
-                    if (bar && tabs)
+                    const bar = (e.target as Element).closest('[role="tab"]')?.closest(".openui-tabs-list-container");
+                    const tabs = bar?.closest(".openui-tabs");
+
+                    if (bar && tabs) {
                         requestAnimationFrame(() => {
-                            if (tabs.getBoundingClientRect().top < bar.getBoundingClientRect().top - 1)
+                            if (tabs.getBoundingClientRect().top < bar.getBoundingClientRect().top - 1) {
                                 tabs.scrollIntoView({ block: "start" });
+                            }
                         });
+                    }
                 }}
                 onClickCapture={(e) => {
                     const link = (e.target as HTMLElement).closest("a[href]");
-                    if (!link) return;
+
+                    if (!link) {
+                        return;
+                    }
+
                     e.preventDefault();
                     e.stopPropagation();
                     actions.openLink(link.getAttribute("href")!);

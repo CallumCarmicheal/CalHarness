@@ -4,7 +4,12 @@ import { Icon } from "./icons";
 import { sectionInfo } from "./sections";
 import { IconButton, openPart } from "./ui";
 
-type Stop = { id: string; title: string; parts: string[] };
+interface Stop {
+    id: string;
+    title: string;
+    parts: string[];
+}
+
 const SCROLLER = ".page, .settings-content";
 
 /** Says where the reader is in a long view of the sidebar, and takes them to another place. It reads the sections off the page, so every view with sections has it. */
@@ -21,6 +26,7 @@ export function SectionNav({
     /** Where a click leads. Near the end it cannot come to the top, so it counts until the reader scrolls on their own. */
     const wanted = useRef<{ section: string; part: string } | null>(null);
     const openMenu = useContext(MenuContext);
+
     const scroller = () =>
         [...(nav.current?.parentElement?.querySelectorAll<HTMLElement>(SCROLLER) ?? [])].find(
             (e) => !e.parentElement!.closest(SCROLLER)
@@ -28,14 +34,24 @@ export function SectionNav({
 
     useEffect(() => {
         let frame = 0;
+
         const look = () => {
             frame = 0;
-            if (!nav.current) return; // Gone, and not cleaned up yet.
+
+            if (!nav.current) {
+                return;
+            } // Gone, and not cleaned up yet.
+
             const root = scroller();
-            if (!root) return setStops([]);
+
+            if (!root) {
+                return setStops([]);
+            }
+
             const top = root.getBoundingClientRect().top + 40;
             const shown = (all: Iterable<HTMLElement>) => [...all].filter((e) => !e.closest("[hidden]"));
             const sections = shown(root.querySelectorAll<HTMLElement>("[data-section]"));
+
             const next = sections.map((s) => ({
                 id: s.dataset.section!,
                 title: s.querySelector("h3")?.textContent ?? "",
@@ -43,14 +59,19 @@ export function SectionNav({
                     p.dataset.part!.slice(s.dataset.section!.length + 1)
                 )
             }));
+
             setStops((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
             let now = wanted.current;
+
             if (!now) {
                 const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
+
                 const past = (all: HTMLElement[]) =>
                     atEnd ? all.at(-1) : all.findLast((e) => e.getBoundingClientRect().top <= top);
-                const section = past(sections) ?? sections[0],
-                    part = section && past(shown(section.querySelectorAll<HTMLElement>("[data-part]")));
+
+                const section = past(sections) ?? sections[0];
+                const part = section && past(shown(section.querySelectorAll<HTMLElement>("[data-part]")));
+
                 now = {
                     section: section?.dataset.section ?? "",
                     part:
@@ -59,69 +80,99 @@ export function SectionNav({
                         ""
                 };
             }
+
             setAt((old) => (old.section === now.section && old.part === now.part ? old : now));
         };
+
         const soon = () => {
             frame ||= requestAnimationFrame(look);
         };
+
         const release = (e: Event) => {
-            if (!nav.current?.contains(e.target as Node)) wanted.current = null;
+            if (!nav.current?.contains(e.target as Node)) {
+                wanted.current = null;
+            }
         };
-        const area = nav.current!.parentElement!,
-            watch = new MutationObserver(soon);
+
+        const area = nav.current!.parentElement!;
+        const watch = new MutationObserver(soon);
+
         look();
         watch.observe(area, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
         area.addEventListener("scroll", soon, { capture: true, passive: true });
-        for (const kind of ["wheel", "touchmove", "keydown", "pointerdown"])
+
+        for (const kind of ["wheel", "touchmove", "keydown", "pointerdown"]) {
             area.addEventListener(kind, release, { passive: true });
+        }
+
         return () => {
             cancelAnimationFrame(frame);
             watch.disconnect();
             area.removeEventListener("scroll", soon, { capture: true });
-            for (const kind of ["wheel", "touchmove", "keydown", "pointerdown"])
+
+            for (const kind of ["wheel", "touchmove", "keydown", "pointerdown"]) {
                 area.removeEventListener(kind, release);
+            }
         };
     }, []);
+
     // The parts are in one line, and the one at hand stays in view.
     const line = useRef<HTMLDivElement>(null);
+
     useEffect(() => {
-        const box = line.current,
-            chip = box?.querySelector<HTMLElement>("[aria-current]");
-        if (box && chip)
+        const box = line.current;
+        const chip = box?.querySelector<HTMLElement>("[aria-current]");
+
+        if (box && chip) {
             box.scrollTo({
                 left: chip.offsetLeft - (box.clientWidth - chip.offsetWidth) / 2,
                 behavior: motion ? "smooth" : "instant"
             });
+        }
     }, [at, motion]);
 
     const go = (section: string, part = "") => {
-        const root = scroller(),
-            stop = stops.find((s) => s.id === section);
+        const root = scroller();
+        const stop = stops.find((s) => s.id === section);
+
         const group = root?.querySelector<HTMLElement>(`[data-section="${CSS.escape(section)}"]`);
+
         const el = part
             ? group?.querySelector<HTMLElement>(`[data-part="${CSS.escape(`${section}/${part}`)}"]`)
             : group;
-        if (!root || !el) return;
-        if (part) openPart(el);
+
+        if (!root || !el) {
+            return;
+        }
+
+        if (part) {
+            openPart(el);
+        }
+
         wanted.current = { section, part: part || stop?.parts[0] || "" };
         setAt(wanted.current);
         // In the settings the title of the section stays in view above its parts.
         const above = part && brief ? group!.firstElementChild!.clientHeight : 0;
+
         root.scrollTo({
             top: el.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - above,
             behavior: motion ? "smooth" : "instant"
         });
     };
-    const i = stops.findIndex((s) => s.id === at.section),
-        now = stops[i];
+
+    const i = stops.findIndex((s) => s.id === at.section);
+    const now = stops[i];
+
     const parts = now?.parts ?? [];
     const useful = brief ? parts.length > 1 : stops.length > 1;
+
     const items: MenuItem[] = stops.map((s) => ({
         label: s.title,
         icon: sectionInfo(s.title)?.icon,
         checked: s.id === at.section,
         onSelect: () => go(s.id)
     }));
+
     return (
         <nav
             ref={nav}

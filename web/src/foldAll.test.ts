@@ -10,6 +10,7 @@ test("all blocks fold, and their pictures can be opened alone", () => {
     expect([at("blocks"), at("pictures")]).toEqual([true, true]);
     run("unfold-pictures");
     expect([at("blocks"), at("pictures")]).toEqual([true, false]);
+
     expect([
         at("blocks", "m1 Fox", "another chat"),
         toldFor(undefined, "forge", "blocks", "m1 Fox"),

@@ -356,7 +356,10 @@ def test_only_the_owner_makes_and_takes_back(client, chat, tmp_path):
     assert opened(bob, token)
     # At an exact time.
     now = int(time.time() * 1000)
-    until = lambda at, expect=200: client.call("PATCH", f"/api/links/{token}", {"until": at}, expect=expect)
+
+    def until(at, expect=200):
+        return client.call("PATCH", f"/api/links/{token}", {"until": at}, expect=expect)
+
     for bad in (now - 1000, "2030-01-01", True, now + 4000 * 86_400_000):
         until(bad, 400)
     assert until(now + 90_000)["links"][0]["expires_at"] == now + 90_000 and opened(bob, token)

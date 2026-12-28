@@ -181,7 +181,7 @@ class McpServer:
                             self._set("ready")
                             await self._serve(client)
                     problem = "The server stopped."
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - whatever went wrong is told to the user
                     problem = explain(error, self.config)
                 finally:
                     self.client = None
@@ -244,7 +244,7 @@ class McpServer:
             raise ToolError(f"The connection to {self.title} was lost. {explain(error, self.config)}") from None
         except ToolError:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - the call is answered with it
             # Over HTTP a lost server only shows when it is used, so connect again.
             self.closed.set()
             raise ToolError(f"{self.title} did not answer properly. {explain(error, self.config)}") from None

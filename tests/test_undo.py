@@ -8,7 +8,7 @@ import pytest
 
 from .conftest import path_of
 from .test_asking import call
-from .test_workfiles import ask_of, end, project, result  # noqa: F401
+from .test_workfiles import ask_of, end, project, result
 
 
 def policy(client, *tools):

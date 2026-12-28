@@ -25,6 +25,7 @@ export type MenuItem =
       }
     | { heading: string }
     | "line";
+
 /** With a label it is the menu of the button that was clicked, and opens beside that. */
 type Open = (event: MouseEvent, items: MenuItem[], label?: string) => void;
 
@@ -44,6 +45,7 @@ export function ContextMenus({ children }: { children: ReactNode }) {
         label?: string;
         /** By a finger, which hides what is below it. */ held?: boolean;
     } | null>(null);
+
     const ref = useRef<HTMLDivElement>(null);
     const before = useRef<Element | null>(null);
     const opened = useRef(false); // By the last right click.
@@ -52,25 +54,32 @@ export function ContextMenus({ children }: { children: ReactNode }) {
         if (label !== undefined) {
             const button = e.currentTarget;
             const box = button.getBoundingClientRect();
+
             before.current = button;
             return setMenu((old) =>
                 old?.button === button ? null : { x: box.left, y: box.bottom + 4, items, button, label }
             );
         }
+
         const target = e.target as HTMLElement;
         const selected = getSelection();
+
         if (
             e.shiftKey ||
             target.closest("a, img, input, textarea, select") ||
             (selected && !selected.isCollapsed && selected.containsNode(target, true))
-        )
+        ) {
             return;
+        }
+
         e.preventDefault();
         e.stopPropagation();
         before.current = document.activeElement;
         opened.current = true;
-        const held = isHeld(),
-            text = held && textAt(target);
+
+        const held = isHeld();
+        const text = held && textAt(target);
+
         // With a mouse one just marks it.
         setMenu({
             x: e.clientX,
@@ -81,38 +90,57 @@ export function ContextMenus({ children }: { children: ReactNode }) {
                 : items
         });
     }, []);
+
     useEffect(
         () =>
             listenForHolds(() => {
                 const was = opened.current;
+
                 opened.current = false;
                 return was;
             }),
         []
     );
+
     const close = useCallback((refocus: boolean) => {
         setMenu(null);
-        if (refocus && before.current instanceof HTMLElement) before.current.focus();
+
+        if (refocus && before.current instanceof HTMLElement) {
+            before.current.focus();
+        }
     }, []);
 
     useLayoutEffect(() => {
         const el = ref.current;
-        if (!menu || !el) return;
+
+        if (!menu || !el) {
+            return;
+        }
+
         const { width, height } = el.getBoundingClientRect();
+
         el.style.left = `${Math.max(6, Math.min(menu.x, innerWidth - width - 6))}px`;
         const above = menu.button && menu.y + height > innerHeight - 6;
+
         el.style.top = `${Math.max(6, above ? menu.button!.getBoundingClientRect().top - height - 4 : Math.min(menu.held ? besideFinger(menu.y, height) : menu.y, innerHeight - height - 6))}px`;
         el.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     }, [menu]);
+
     useEffect(() => {
-        if (!menu) return;
+        if (!menu) {
+            return;
+        }
+
         const away = (e: Event) =>
             !ref.current?.contains(e.target as Node) && !menu.button?.contains(e.target as Node) && close(false);
+
         const gone = () => close(false);
+
         document.addEventListener("pointerdown", away, true);
         document.addEventListener("wheel", away, { capture: true, passive: true });
         window.addEventListener("blur", gone);
         window.addEventListener("resize", gone);
+
         return () => {
             document.removeEventListener("pointerdown", away, true);
             document.removeEventListener("wheel", away, true);
@@ -135,9 +163,15 @@ export function ContextMenus({ children }: { children: ReactNode }) {
                         const options = [...ref.current!.querySelectorAll<HTMLElement>("button:not(:disabled)")];
                         const at = options.indexOf(document.activeElement as HTMLElement);
                         const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
-                        if (to !== undefined) options.at(to % options.length)?.focus();
-                        else if (e.key === "Escape" || e.key === "Tab") close(true);
-                        else return;
+
+                        if (to !== undefined) {
+                            options.at(to % options.length)?.focus();
+                        } else if (e.key === "Escape" || e.key === "Tab") {
+                            close(true);
+                        } else {
+                            return;
+                        }
+
                         e.preventDefault();
                         e.stopPropagation();
                     }}

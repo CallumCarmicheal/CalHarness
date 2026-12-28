@@ -15,10 +15,10 @@ from pathlib import Path
 import httpx2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from server import store  # noqa: E402
-from server.app import create_app  # noqa: E402
-from server.config import Config  # noqa: E402
-from tests.conftest import Client, Served, free_port  # noqa: E402
+from server import store
+from server.app import create_app
+from server.config import Config
+from tests.conftest import Client, Served, free_port
 
 URL, WHOLE = "http://127.0.0.1:47831", 300_000
 INSTRUCTION = "The program Forge is now called Comfy, everywhere. And all C++ code becomes C#, with the names and the comments kept as far as C# allows."
@@ -179,9 +179,11 @@ def main(most: float) -> None:
                     .execute("SELECT coalesce(new, old) FROM rewrite_items WHERE chat_id = ?", (fork,))
                 ]
                 whole = "\n".join(new)
+                left = len(re.findall(r"\bForge\b", whole))
+                cpp = sum(bool(re.search("```cpp|std::", t)) for t in new)
                 print(
                     f"   states: { {s: sum(i['state'] == s for i in review['items']) for s in ('changed', 'same', 'failed', 'touched')} }, notes: {[i['note'] for i in review['items'] if i['note']][:5]}\n"
-                    f"   left over: Forge {len(re.findall(r'\bForge\b', whole))} times, C++ in {sum(bool(re.search('```cpp|std::', t)) for t in new)} texts",
+                    f"   left over: Forge {left} times, C++ in {cpp} texts",
                     flush=True,
                 )
             client.call("DELETE", f"/api/chats/{fork}/rewrite")  # Nothing goes on at the model server.

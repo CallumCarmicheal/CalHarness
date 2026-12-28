@@ -8,7 +8,7 @@ import pytest
 
 from .fake_mcp import png
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 from .test_browser_look import view
 
 

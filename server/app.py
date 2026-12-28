@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -16,6 +16,7 @@ import threading
 import time
 import webbrowser
 from collections import Counter
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -75,9 +76,9 @@ from .agent import Agent, Busy
 from .cards import Cards, TooMuch
 from .config import DEFAULT_SETTINGS, ROOT, USER_LEVEL, Config, about_start, listening
 from .db import Database, unsaved
-from .images import Refused, find_image
-from .hardware import currency
 from .describing import Describer
+from .hardware import currency
+from .images import Refused, find_image
 from .library_api import LibraryApi
 from .llm import LLM, SAMPLING_KEYS, LLMError
 from .mcp_config import ConfigError
@@ -155,7 +156,7 @@ async def body_of(request: Request) -> dict[str, Any]:
     try:
         body = json.loads(raw) if raw else {}
     except ValueError:
-        raise HTTPException(400, "The request is not valid JSON")
+        raise HTTPException(400, "The request is not valid JSON") from None
     if not isinstance(body, dict):
         raise HTTPException(400, "Expected a JSON object")
     return body
@@ -942,8 +943,9 @@ class Api:
                 transfer.load(c, id) for id in chat_tools.children(c, chat_id) if access.seen(store.get_chat(c, id))
             ]
 
-        (chat, messages, _), agents = await self.db.run(read)
-        for one, its, _ in ((chat, messages, _), *agents):
+        main, agents = await self.db.run(read)
+        chat, messages, _ = main
+        for one, its, _ in (main, *agents):
             await self.db.run(library.whole, self.config.library_dir, [p for m in its for p in m["parts"]], one["id"])
         scrub = await self.scrubber()
         return await asyncio.to_thread(transfer.whole, chat, messages, [(a, its) for a, its, _ in agents], scrub)
@@ -1872,7 +1874,7 @@ class Api:
         try:
             config = json.loads(text_of(await body_of(request), "json"))
         except ValueError as error:
-            raise HTTPException(400, f"This is not valid JSON: {error}")
+            raise HTTPException(400, f"This is not valid JSON: {error}") from error
         await self.sources.host.save({name: config})
         return JSONResponse(await self.sources.describe())
 
@@ -2585,7 +2587,7 @@ class Api:
         try:
             path, kind = await asyncio.to_thread(find_image, request.query_params.get("path", ""), folders)
         except Refused as error:
-            raise HTTPException(404, str(error))
+            raise HTTPException(404, str(error)) from error
         return FileResponse(path, media_type=kind, headers={"Cache-Control": "private, no-cache"})
 
     # --- static files -----------------------------------------------------
@@ -2786,6 +2788,7 @@ class WhereItLives:
         id = found[1] if found else Request(scope).query_params.get("chat", "")
         with unsaved(bool(id) and await self.db.is_unsaved(id)):
             await self.app(scope, receive, send)
+        return None
 
 
 def first_library(c, config: Config) -> None:

@@ -18,11 +18,16 @@ select = [
     "C4",     # Lists and dictionaries written in a roundabout way.
     "RET",    # An `else` after a `return`.
     "PIE",    # Code without effect.
+    "BLE",    # An `except` that catches everything, without a reason beside it.
+    "RUF100", # A `noqa` that nothing needs any more.
 ]
 ignore = [
     "E501", # The formatter breaks lines. What is left are long texts.
+    "B905", # `zip` of unequal lists is meant in most places here.
 ]
 
 [lint.per-file-ignores]
 # pytest hands in fixtures by the names of parameters, which looks like an import that is not used or defined twice.
-"tests/*" = ["F401", "F811"]
+# E402 is for the scripts that find the project first.
+"tests/*" = ["F401", "F811", "E402", "E741", "B023"]
+"scripts/*" = ["E402"]

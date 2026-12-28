@@ -142,7 +142,7 @@ class Links:
             try:
                 data, type_ = await pdf.of(page), "application/pdf"
             except pdf.NoBrowser as error:
-                raise HTTPException(501, str(error))
+                raise HTTPException(501, str(error)) from error
         else:
             data, type_ = page.encode(), "text/html"
         name = transfer.file_name(copy["title"], kind)
@@ -679,7 +679,7 @@ class Links:
         try:
             path, kind = await asyncio.to_thread(find_image, copies.real(named[int(at)]), folders)
         except Refused:
-            raise NotFound("This picture is not there any more")
+            raise NotFound("This picture is not there any more") from None
         return FileResponse(path, media_type=kind, headers={"Cache-Control": "private, no-cache"})
 
     async def download(self, request: Request) -> Response:
@@ -689,10 +689,13 @@ class Links:
         item = link["item"]
         if request.headers.get("sec-fetch-dest") != "image":  # The page shows a picture with the same address.
             self.visits.note(request, link["token"], link["user_id"], "download")
-        named = lambda name: {
-            "Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(name)}",
-            "Cache-Control": "private, no-cache",
-        }  # noqa: E731
+
+        def named(name):
+            return {
+                "Content-Disposition": f"{'inline' if item['kind'] == 'image' else 'attachment'}; filename*=UTF-8''{quote(name)}",
+                "Cache-Control": "private, no-cache",
+            }
+
         name = named(own := item["path"].rsplit("/", 1)[-1])
         if item["kind"] == "image":
             if not (found := media.find(self.config.media_dir, item["url"].removeprefix("/api/media/"))):

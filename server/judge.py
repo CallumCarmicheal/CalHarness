@@ -435,7 +435,7 @@ class Judge:
             )
         except TimeoutError:
             verdict = Verdict(False, "The model took too long to judge it.", "model")
-        except Exception as error:  # Whatever went wrong, the user is there.
+        except Exception as error:  # noqa: BLE001 - Whatever went wrong, the user is there.
             log.warning("The model could not judge a call: %s", error)
             verdict = Verdict(False, "The model could not judge it.", "model")
         return Verdict(verdict.ok, verdict.reason + note, verdict.by)

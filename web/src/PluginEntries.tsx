@@ -74,18 +74,23 @@ const instead = (f: PluginSetting, entry: Entry, usual: PluginSetting["usual"], 
 /** One line about an entry that is closed. */
 function summary(s: PluginSetting, entry: Entry, general: Record<string, unknown>): string {
     const said = (key: string) => {
-        const f = s.fields?.find((x) => x.key === key),
-            value = f && (entry[key] ?? instead(f, entry, s.usual, general));
+        const f = s.fields?.find((x) => x.key === key);
+        const value = f && (entry[key] ?? instead(f, entry, s.usual, general));
+
         return f?.type === "switch" ? (value === true ? f.label : "") : String(value ?? "").trim();
     };
+
     return (s.summary ?? [])
         .flatMap((part) => {
             let whole = true;
+
             const text = part.replace(/\{(\w+)\}/g, (_, key: string) => {
                 const v = said(key);
+
                 whole &&= !!v;
                 return v;
             });
+
             return whole ? [text] : [];
         })
         .join(" · ");
@@ -106,6 +111,7 @@ function LongText({
     onSave: (value: string) => void;
 }) {
     const [length, setLength] = useState(value.length);
+
     useEffect(() => setLength(value.length), [value]);
     return (
         <>
@@ -152,11 +158,15 @@ function Fields({
     const shown = (f: PluginSetting) =>
         (!f.when || entry[f.when] === true) &&
         Object.entries(f.only ?? {}).every(([by, of]) => of.includes(String(entry[by] ?? "")));
+
     const groups = [...new Set(fields.map((f) => f.group ?? ""))];
+
     const field = (f: PluginSetting) => {
         const save = (value: unknown) => onChange(f.key, value);
-        const usual = String(instead(f, entry, known, general) ?? "").trim(),
-            without = usual || f.empty || "";
+
+        const usual = String(instead(f, entry, known, general) ?? "").trim();
+        const without = usual || f.empty || "";
+
         const size =
             f.type === "list"
                 ? "wide list"
@@ -165,10 +175,12 @@ function Fields({
                   : f.type === "number" && !f.bar
                     ? "small"
                     : undefined;
-        const range = rangeOf(f),
-            pair = sizeFields(f.key, fields),
-            offered = choices[f.from ?? ""] ?? [],
-            own = String(entry[f.key] ?? "");
+
+        const range = rangeOf(f);
+        const pair = sizeFields(f.key, fields);
+        const offered = choices[f.from ?? ""] ?? [];
+        const own = String(entry[f.key] ?? "");
+
         return (
             <div key={f.key} className={size}>
                 {f.type === "list" ? (
@@ -264,22 +276,31 @@ function Fields({
             </div>
         );
     };
+
     return groups.map((group, at) => {
         const all = fields.filter((f) => (f.group ?? "") === group && shown(f));
+
         // A part that can be turned off has its switch for a heading.
-        const lead = all[0]?.type === "switch" && all[0].label === group ? all[0] : undefined,
-            rest = lead ? all.slice(1) : all;
-        if (!all.length && at) return null;
-        const colour = colours?.[group],
-            style = colour ? ({ "--part": colour } as CSSProperties) : undefined;
+        const lead = all[0]?.type === "switch" && all[0].label === group ? all[0] : undefined;
+        const rest = lead ? all.slice(1) : all;
+
+        if (!all.length && at) {
+            return null;
+        }
+
+        const colour = colours?.[group];
+        const style = colour ? ({ "--part": colour } as CSSProperties) : undefined;
+
         const body = (rest.length > 0 || at === 0) && (
             <div className="entry-fields">
                 {at === 0 && first}
                 {rest.map(field)}
             </div>
         );
+
         if (all[0]?.fold) {
             const set = all.filter((f) => entry[f.key] !== undefined).length;
+
             return (
                 <details key={group} className="entry-part" style={style}>
                     <summary>
@@ -291,6 +312,7 @@ function Fields({
                 </details>
             );
         }
+
         return (
             <div key={group} className="entry-part" style={style}>
                 {lead ? (
@@ -334,71 +356,100 @@ export function EntryList({
     const [problem, setProblem] = useState("");
     const file = useRef<HTMLInputElement>(null);
     const now = useRef(value);
+
     now.current = value; // Fields save when they are left, also at once after another change.
+
     const save = (next: Entry[]) => {
         now.current = next;
         onSave(next);
     };
+
     const what = s.item ?? "entry";
+
     const free = (name: string) => {
-        let n = 2,
-            out = name;
-        while (now.current.some((e) => e.name === out)) out = `${name} ${n++}`;
+        let n = 2;
+        let out = name;
+
+        while (now.current.some((e) => e.name === out)) {
+            out = `${name} ${n++}`;
+        }
+
         return out;
     };
+
     /** Entries without a name of their own are called after a field, and by their place. */
     const called = (e: Entry, i: number) =>
         s.by ? `${what[0].toUpperCase()}${what.slice(1)} ${i + 1}` : (e.name ?? "");
+
     const add = (entry: Omit<Entry, "id">) => {
         const id = freshId();
+
         save([...now.current, { ...entry, id, ...(s.by ? {} : { name: free(String(entry.name)) }) }]);
         setOpen(id);
         setGone(null);
     };
+
     const change = (id: string, key: string, to: unknown) =>
         save(
             now.current.map((e) => {
-                if (e.id !== id) return e;
+                if (e.id !== id) {
+                    return e;
+                }
+
                 const { [key]: _, ...rest } = e;
+
                 return (to === undefined ? rest : { ...rest, [key]: to }) as Entry;
             })
         );
+
     const read = async (picked: File) => {
         try {
             const data = await new Promise<string>((done, fail) => {
                 const r = new FileReader();
+
                 r.onload = () => done(String(r.result).split(",")[1] ?? "");
                 r.onerror = () => fail(new Error("This file could not be read."));
                 r.readAsDataURL(picked);
             });
+
             add({
                 name: picked.name.replace(/\.\w+$/, "").slice(0, 60),
                 ...(await api<object>("POST", `/plugins/${plugin}/read`, { data }))
             });
+
             setProblem("");
         } catch (error) {
             setProblem((error as Error).message);
         }
     };
+
     const move = (at: number, by: number) => {
         const next = [...now.current];
+
         next.splice(at + by, 0, ...next.splice(at, 1));
         save(next);
     };
+
     /** By their handles, within this list. A list in an entry of another one has its own. */
-    const [dragged, setDragged] = useState<string | null>(null),
-        [over, setOver] = useState<string | null>(null);
+    const [dragged, setDragged] = useState<string | null>(null);
+    const [over, setOver] = useState<string | null>(null);
+
     const drop = (to: string) => {
-        const all = now.current,
-            from = all.findIndex((e) => e.id === dragged),
-            at = all.findIndex((e) => e.id === to);
-        if (from >= 0 && at >= 0 && from !== at) move(from, at - from);
+        const all = now.current;
+        const from = all.findIndex((e) => e.id === dragged);
+        const at = all.findIndex((e) => e.id === to);
+
+        if (from >= 0 && at >= 0 && from !== at) {
+            move(from, at - from);
+        }
     };
+
     return (
         <div className="entries">
             {s.hint && <p className="hint">{s.hint}</p>}
             {value.map((e, i) => {
                 const title = called(e, i);
+
                 return (
                     <section
                         key={e.id}
@@ -533,6 +584,7 @@ export function EntryList({
                         className="link"
                         onClick={() => {
                             const next = [...now.current];
+
                             next.splice(gone.at, 0, gone.entry);
                             save(next);
                             setGone(null);
@@ -576,8 +628,12 @@ export function EntryList({
                         aria-label={s.read}
                         onChange={(e) => {
                             const f = e.target.files?.[0];
+
                             e.target.value = "";
-                            if (f) void read(f);
+
+                            if (f) {
+                                void read(f);
+                            }
                         }}
                     />
                 )}

@@ -19,8 +19,8 @@ from server import certificate
 from server.config import Config
 
 from .conftest import MAIL, PASSWORD, free_port
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
-from .test_doors import DESK, ask, door  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
+from .test_doors import DESK, ask, door
 
 WANTED = ["localhost", "127.0.0.1", "desk", "desk.local", "192.168.1.5"]
 
@@ -142,7 +142,7 @@ def test_the_whole_program(running, request):
     assert program.wait(15) == 0
 
 
-def test_without_it_nothing_changes(door):  # noqa: F811
+def test_without_it_nothing_changes(door):
     start, seen = door
     port, owner = start(host="0.0.0.0")
     seen.update(server=DESK)
@@ -197,7 +197,7 @@ def test_the_settings(monkeypatch, tmp_path):
             config(**wrong)
 
 
-def test_the_page_says_how_to_trust_it(page, client):  # noqa: F811
+def test_the_page_says_how_to_trust_it(page, client):
     page.goto(client.base)
     page.route(
         "**/api/https",

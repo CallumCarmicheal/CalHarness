@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from server import invites as invites_module
 
 from .conftest import MAIL, PASSWORD
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 from .test_users import visitor
 
 OTHER = "another long password"
@@ -149,7 +149,7 @@ def test_registering(client, monkeypatch):
     visitor(client).call("POST", "/api/register", {**body, "name": "Al", "email": "al@example.com"}, expect=403)
 
 
-def test_in_the_page(page, client, browser):  # noqa: F811
+def test_in_the_page(page, client, browser):
     page.set_viewport_size({"width": 1400, "height": 1000})
     page.goto(f"{client.base}/#/admin")
     if not page.get_by_role("heading", name="Admin center").count():

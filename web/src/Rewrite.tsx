@@ -12,14 +12,18 @@ const KINDS = {
     title: "The title",
     files: "Attached texts"
 };
+
 type Kind = keyof typeof KINDS;
 /** One in each line: "Forge -> Comfy". */
 export const asLines = (words: Rewrite["words"]) => (words ?? []).map(([a, b]) => `${a} -> ${b}`).join("\n");
+
 export const asWords = (lines: string) =>
     lines.split("\n").flatMap((l) => {
         const at = l.match(/^\s*(.+?)\s*(?:->|→)\s*(.*?)\s*$/);
+
         return at ? [[at[1], at[2]]] : [];
     });
+
 export const lasts = (seconds: number) =>
     seconds < 60
         ? "less than a minute"
@@ -48,10 +52,16 @@ export function RewriteDialog({
     const [busy, setBusy] = useState(false);
     const body = () => ({ what: [...what], ...(way === "find" ? { find } : { instruction: text }) });
     const count = way === "find" && find.find ? JSON.stringify(body()) : "";
+
     useEffect(() => {
         setFound(null);
-        if (!count) return;
+
+        if (!count) {
+            return;
+        }
+
         let now = true;
+
         const wait = setTimeout(
             () =>
                 api<{ places: number; texts: number }>("POST", `/chats/${chat.id}/rewrite`, {
@@ -59,19 +69,24 @@ export function RewriteDialog({
                     count: true
                 }).then(
                     (r) => {
-                        if (now) setFound(r);
+                        if (now) {
+                            setFound(r);
+                        }
                     },
                     () => {}
                 ),
             250
         );
+
         return () => {
             now = false;
             clearTimeout(wait);
         };
     }, [count, chat.id]);
+
     const go = () => {
         setBusy(true);
+
         api<Chat>("POST", `/chats/${chat.id}/rewrite`, body()).then(
             (made) => onMade(made.id),
             (e: Error) => {
@@ -80,6 +95,7 @@ export function RewriteDialog({
             }
         );
     };
+
     return (
         <Dialog title="Fork with edits" onClose={onClose} wide className="rewrite">
             <form
@@ -161,8 +177,13 @@ export function RewriteDialog({
                                 checked={what.has(k)}
                                 onChange={(e) => {
                                     const next = new Set(what);
-                                    if (e.target.checked) next.add(k);
-                                    else next.delete(k);
+
+                                    if (e.target.checked) {
+                                        next.add(k);
+                                    } else {
+                                        next.delete(k);
+                                    }
+
                                     setWhat(next);
                                 }}
                             />
@@ -220,8 +241,9 @@ export function RewriteBar({
     onDo: (method: string, body?: object) => void;
     onSource: () => void;
 }) {
-    const works = rewrite.phase === "scan" || rewrite.phase === "work",
-        halted = works && !!rewrite.paused;
+    const works = rewrite.phase === "scan" || rewrite.phase === "work";
+    const halted = works && !!rewrite.paused;
+
     return (
         <section className="queue-bar rewrite-bar plan-bar" aria-label="Fork with edits">
             <header>

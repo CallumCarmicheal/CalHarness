@@ -9,9 +9,9 @@ import pytest
 
 from .conftest import path_of
 from .test_asking import call
-from .test_background import WORK, summing  # noqa: F401
+from .test_background import WORK, summing
 from .test_users import visitor
-from .tool_helpers import fake_server  # noqa: F401
+from .tool_helpers import fake_server
 
 
 @pytest.fixture
@@ -66,7 +66,7 @@ def api_call(api, work):
     return asyncio.run_coroutine_threadsafe(run(), loop).result(5)
 
 
-def test_what_was_cut_off_is_known_and_goes_on_by_itself(summing):  # noqa: F811
+def test_what_was_cut_off_is_known_and_goes_on_by_itself(summing):
     client, work = summing, summing.served.app.state.api.agent.background
     chat = client.new_chat()
     lacking(client, chat)
@@ -87,7 +87,7 @@ def test_what_was_cut_off_is_known_and_goes_on_by_itself(summing):  # noqa: F811
     assert done["what"] == "Summaries" and done["chat"]["id"] == chat and done["seconds"] >= 0
 
 
-def test_start_stop_and_leave_out(summing, requests):  # noqa: F811
+def test_start_stop_and_leave_out(summing, requests):
     client, work = summing, summing.served.app.state.api.agent.background
     chat, other = client.new_chat(), client.new_chat()
     for id in (chat, other):
@@ -109,7 +109,7 @@ def test_start_stop_and_leave_out(summing, requests):  # noqa: F811
     do(client, f"chat:{chat}", "burn", expect=400)
 
 
-def test_stopped_while_it_runs(summing):  # noqa: F811
+def test_stopped_while_it_runs(summing):
     """The work goes back into the line, and is made after a longer quiet time."""
     client, api = summing, summing.served.app.state.api
     work, chat = api.agent.background, client.new_chat()
@@ -131,7 +131,7 @@ def test_stopped_while_it_runs(summing):  # noqa: F811
     until(lambda: path_of(client.state(chat))[-1]["parts"][0].get("worked"), "the summary")
 
 
-def test_no_model_is_loaded_for_it(summing, requests):  # noqa: F811
+def test_no_model_is_loaded_for_it(summing, requests):
     client, api = summing, summing.served.app.state.api
     chat = client.new_chat()
     lacking(client, chat)
@@ -149,7 +149,7 @@ def test_no_model_is_loaded_for_it(summing, requests):  # noqa: F811
     until(lambda: path_of(client.state(chat))[-1]["parts"][0].get("worked"), "the summary")
 
 
-def test_a_reply_elsewhere_comes_first(summing):  # noqa: F811
+def test_a_reply_elsewhere_comes_first(summing):
     client, api = summing, summing.served.app.state.api
     chat, work = client.new_chat(), api.agent.background
     lacking(client, chat)
@@ -172,7 +172,7 @@ def test_a_reply_elsewhere_comes_first(summing):  # noqa: F811
     assert len(seen) == 2
 
 
-def test_one_thought_by_hand_however_short(summing, requests):  # noqa: F811
+def test_one_thought_by_hand_however_short(summing, requests):
     client = summing
     client.call("PATCH", "/api/settings", {"summaries": False, "summary_min": 5000})
     chat = client.new_chat()
@@ -210,7 +210,7 @@ def test_files_of_the_library(client, api):
     until(lambda: tasks(client, item=ids[0], state="finished"), "the other summary", 15)
 
 
-def test_others_do_not_see_it(summing):  # noqa: F811
+def test_others_do_not_see_it(summing):
     client = summing
     chat = client.new_chat()
     lacking(client, chat)

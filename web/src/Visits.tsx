@@ -6,7 +6,7 @@ import { Icon } from "./icons";
 import { Switch } from "./ui";
 import { ago } from "./unread";
 
-export type LinkNews = {
+export interface LinkNews {
     token: string;
     kind: "chat" | "file";
     target: string;
@@ -17,9 +17,11 @@ export type LinkNews = {
     user: string | null;
     browser: string;
     outside: boolean;
-};
+}
+
 type Kind = "open" | "wrong" | "download" | "over" | "preview";
-type Visit = {
+
+interface Visit {
     id: number;
     kind: Kind;
     at: number;
@@ -28,8 +30,13 @@ type Visit = {
     browser: string;
     outside: boolean;
     user: string | null;
-};
-type Found = { sums: Record<Kind, number>; days: { day: string; count: number }[]; visits: Visit[] };
+}
+
+interface Found {
+    sums: Record<Kind, number>;
+    days: { day: string; count: number }[];
+    visits: Visit[];
+}
 
 const SUMS: [Kind, string, string][] = [
     ["open", "visit", "visits"],
@@ -38,6 +45,7 @@ const SUMS: [Kind, string, string][] = [
     ["over", "try after it was over", "tries after it was over"],
     ["preview", "preview by an app", "previews by apps"]
 ];
+
 const SAID: Record<Kind, string> = {
     open: "Opened it",
     download: "Downloaded it",
@@ -45,14 +53,19 @@ const SAID: Record<Kind, string> = {
     over: "Came after it was over",
     preview: "An app drew a preview"
 };
-const LOOK = 20_000,
-    FRESH = 3 * 60_000;
+
+const LOOK = 20_000;
+const FRESH = 3 * 60_000;
+
 const when = (at: number) =>
     new Date(at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 const dayOf = (day: string) =>
     new Date(`${day}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
 const whoOf = (v: { user: string | null; browser: string; outside: boolean }) =>
     [v.user ?? "A visitor", v.browser, v.outside ? "from the internet" : ""].filter(Boolean).join(", ");
+
 export const newsText = (n: LinkNews) =>
     n.count === 1 ? `Opened ${ago(n.at)}: ${whoOf(n)}` : `${n.count} new visits, the last ${ago(n.at)}: ${whoOf(n)}`;
 
@@ -63,7 +76,9 @@ export function useLinkNews(
 ): { news: LinkNews[]; reload: () => void } {
     const [news, setNews] = useState<LinkNews[]>([]);
     const latest = useRef({ sound, onOpen });
+
     latest.current = { sound, onOpen };
+
     const reload = useCallback(
         () =>
             void api<{ news: LinkNews[] }>("GET", "/links/news").then(
@@ -72,32 +87,49 @@ export function useLinkNews(
             ),
         []
     );
+
     useEffect(() => {
         reload();
         const timer = setInterval(reload, LOOK);
+
         return () => clearInterval(timer);
     }, [reload]);
+
     const newest = news.map((n) => n.newest).join();
+
     useEffect(() => {
-        for (const n of news)
-            if (Date.now() - n.at < FRESH)
+        for (const n of news) {
+            if (Date.now() - n.at < FRESH) {
                 void claim(`visit-${n.token}-${n.newest}`).then((first) => {
-                    if (!first) return;
-                    if (latest.current.sound) void chime();
-                    if (!wantsNotice()) return;
+                    if (!first) {
+                        return;
+                    }
+
+                    if (latest.current.sound) {
+                        void chime();
+                    }
+
+                    if (!wantsNotice()) {
+                        return;
+                    }
+
                     const note = new Notification("Your shared link was opened", {
                         body: `${n.name}\n${whoOf(n)}`,
                         tag: `visit-${n.token}`,
                         icon: "/icon.svg",
                         silent: latest.current.sound
                     });
+
                     note.onclick = () => {
                         window.focus();
                         latest.current.onOpen(n);
                         note.close();
                     };
                 });
+            }
+        }
     }, [newest]);
+
     return { news, reload };
 }
 
@@ -112,36 +144,56 @@ export function Visits({
     onTell: (on: boolean) => void;
     onError: (text: string) => void;
 }) {
-    const [found, setFound] = useState<Found | null>(null),
-        [told, setTold] = useState(tell);
+    const [found, setFound] = useState<Found | null>(null);
+    const [told, setTold] = useState(tell);
+
     useEffect(() => setTold(tell), [tell]);
+
     useEffect(() => {
-        let over = false,
-            seen = "";
+        let over = false;
+        let seen = "";
+
         const look = async () => {
             try {
-                const r = await api<Found>("GET", `/links/${token}/visits`),
-                    newest = `${r.visits.map((v) => v.id).join()} `;
-                if (over) return;
+                const r = await api<Found>("GET", `/links/${token}/visits`);
+                const newest = `${r.visits.map((v) => v.id).join()} `;
+
+                if (over) {
+                    return;
+                }
+
                 setFound(r);
-                if (newest === seen) return; // Each change counts as somebody being there, which would keep a workspace from locking itself.
+
+                if (newest === seen) {
+                    return;
+                } // Each change counts as somebody being there, which would keep a workspace from locking itself.
+
                 await api("POST", `/links/${token}/seen`, {});
                 seen = newest;
                 window.dispatchEvent(new Event("visits-seen"));
             } catch (e) {
-                if (!over) onError((e as Error).message);
+                if (!over) {
+                    onError((e as Error).message);
+                }
             }
         };
+
         void look();
         const timer = setInterval(() => void look(), LOOK);
+
         return () => {
             over = true;
             clearInterval(timer);
         };
     }, [token]);
-    if (!found) return null;
-    const most = Math.max(1, ...found.days.map((d) => d.count)),
-        said = SUMS.filter(([kind]) => kind === "open" || found.sums[kind]);
+
+    if (!found) {
+        return null;
+    }
+
+    const most = Math.max(1, ...found.days.map((d) => d.count));
+    const said = SUMS.filter(([kind]) => kind === "open" || found.sums[kind]);
+
     return (
         <section className="visits" aria-label="Who opened it">
             <p className="visit-sums">

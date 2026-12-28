@@ -4,6 +4,7 @@ import type { SearchHit } from "./types";
 
 function Marked({ text, words }: { text: string; words: string[] }) {
     const pattern = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+
     return text.split(pattern).map((piece, i) => (i % 2 ? <mark key={i}>{piece}</mark> : piece));
 }
 
@@ -18,8 +19,10 @@ export function SearchResults({
 }) {
     const [hits, setHits] = useState<SearchHit[] | null>(null);
     const [error, setError] = useState("");
+
     useEffect(() => {
         let current = true;
+
         const timer = setTimeout(() => {
             api<SearchHit[]>("GET", `/search?q=${encodeURIComponent(query)}&workspace=${workspace}`).then(
                 (found) => {
@@ -29,24 +32,37 @@ export function SearchResults({
                     }
                 },
                 (e: Error) => {
-                    if (current) setError(e.message);
+                    if (current) {
+                        setError(e.message);
+                    }
                 }
             );
         }, 150);
+
         return () => {
             current = false;
             clearTimeout(timer);
         };
     }, [query, workspace]);
+
     const words = query.split(/\s+/).filter(Boolean);
-    if (error) return <p className="hint search-empty">{error}</p>;
-    if (!hits) return <ul />;
-    if (!hits.length)
+
+    if (error) {
+        return <p className="hint search-empty">{error}</p>;
+    }
+
+    if (!hits) {
+        return <ul />;
+    }
+
+    if (!hits.length) {
         return (
             <p className="hint search-empty" role="status">
                 Nothing found.
             </p>
         );
+    }
+
     return (
         <ul aria-label="Search results">
             {hits.map((chat) => (

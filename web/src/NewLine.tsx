@@ -13,10 +13,13 @@ export const SeenContext = createContext<{
 export function NewLine() {
     const { at: seen, leaving, onDismiss } = useContext(SeenContext);
     const [, tick] = useState(0);
+
     useEffect(() => {
         const timer = setInterval(() => tick((n) => n + 1), 30_000);
+
         return () => clearInterval(timer);
     }, []);
+
     return (
         <button
             type="button"

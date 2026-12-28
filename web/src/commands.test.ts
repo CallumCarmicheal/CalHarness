@@ -7,12 +7,14 @@ const c = (id: string, title: string, more: Partial<Command> = {}): Command => (
     group: "Actions",
     ...more
 });
+
 const all = [
     c("new", "New chat"),
     c("theme", "Change the theme…", { words: "colours dark" }),
     c("temp", "Temperature", { group: "Settings", quiet: true }),
     c("ren", "Renew the title")
 ];
+
 const ids = (query: string, recent: string[] = []) =>
     find(all, query, recent).map((s) => [s.name, ...s.items.map((i) => i.id)]);
 
@@ -30,12 +32,14 @@ test("the first character says what is searched", () => {
         ["", "a > b"],
         ["", ""]
     ]);
+
     const some = [
         ...all,
         c("chat", "A chat", { group: "Chats" }),
         c("tool", "echo", { group: "Tools", quiet: true }),
         c("message", "Hi", { group: "Messages" })
     ];
+
     expect(forMode(some, "").map((x) => x.id)).toEqual(["new", "theme", "temp", "ren", "chat", "tool"]);
     expect(forMode(some, "@").map((x) => x.id)).toEqual(["chat"]);
     expect(forMode(some, "#").map((x) => x.id)).toEqual(["message"]);
@@ -62,11 +66,14 @@ test("what is for the open chat comes first", () => {
         }),
         c("chat-set", "Settings for this chat", { group: "This chat" })
     ];
+
     const names = (query: string, recent: string[] = []) => find(some, query, recent).map((s) => s.name);
+
     expect(names("forge")).toEqual(["This chat", "Settings"]);
     expect(names("sett")[0]).toBe("This chat");
     expect(names("settings")[0]).toBe("Actions"); // Typed in full.
     expect(names("", ["set"])).toEqual(["Used last", "This chat"]);
     const off = some.map((x) => (x.group === "This chat" ? { ...x, off: "There are none" } : x));
+
     expect(find(off, "forge", [])[0].name).toBe("Settings");
 });

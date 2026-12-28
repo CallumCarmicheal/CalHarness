@@ -10,14 +10,15 @@ import { sizeFields } from "./sizes";
 import type { Plugin, PluginList, PluginSetting, Usual } from "./types";
 import { Field, Group, Part, Switch } from "./ui";
 
-type Props = {
+interface Props {
     list: PluginList | null;
     onList: (list: PluginList) => void;
     /** Show how plugins are in this chat, and change them only there. */ chat?: string;
     general?: PluginList | null;
-};
+}
 
 export const pluginSection = (p: Plugin) => `plugin:${p.id}`;
+
 /** The headings inside a plugin's section, in the order they first appear. */
 export const pluginParts = (p: Plugin, chat = false) => [
     ...new Set(p.settings.filter((s) => !chat || s.type !== "list").map((s) => s.group ?? ""))
@@ -38,6 +39,7 @@ function Picked({
     const all = ((plugin.values[s.of!] ?? []) as { id: string; name?: string; [key: string]: unknown }[]).filter(
         (e) => !s.with || e[s.with] === true || e.id === value
     );
+
     return (
         <select value={all.some((e) => e.id === value) ? value : ""} onChange={(e) => onSave(e.target.value)}>
             <option value="">{s.empty || "None"}</option>
@@ -53,6 +55,7 @@ function Picked({
 /** Entries that another setting picks, with what they are then. */
 const marksIn = (list: PluginSetting, plugin: Plugin) => {
     const by = plugin.settings.filter((s) => s.of === list.key && s.mark);
+
     return by.length
         ? by.flatMap((s) => (plugin.values[s.key] ? [{ id: String(plugin.values[s.key]), text: s.mark! }] : []))
         : undefined;
@@ -73,8 +76,11 @@ function Control({
     onSave: (value: unknown) => void;
     /** Several at once. */ onSet: (values: Record<string, unknown>) => void;
 }) {
-    if (s.type === "switch") return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;
-    if (s.type === "list")
+    if (s.type === "switch") {
+        return <Switch label={s.label} hint={s.hint} checked={value === true} onChange={onSave} />;
+    }
+
+    if (s.type === "list") {
         return (
             <EntryList
                 plugin={plugin.id}
@@ -86,10 +92,15 @@ function Control({
                 onSave={onSave}
             />
         );
-    const range = rangeOf(s),
-        pair = sizeFields(s.key, plugin.settings);
-    if (s.type === "number" && s.min !== undefined && s.max !== undefined && s.bar)
+    }
+
+    const range = rangeOf(s);
+    const pair = sizeFields(s.key, plugin.settings);
+
+    if (s.type === "number" && s.min !== undefined && s.max !== undefined && s.bar) {
         return <Dial label={s.label} hint={s.hint} {...range} bar value={Number(value)} onSave={onSave} />;
+    }
+
     return (
         <Field label={s.label} hint={s.hint}>
             {s.type === "choice" ? (
@@ -142,31 +153,46 @@ const said = (value: unknown) =>
 /** The names a plugin offers in its settings. Asked for once its section is there, and again with another address. */
 function useChoices(p: Plugin, wanted: boolean): { lists: Choices; note: string; asking: boolean; look: () => void } {
     const [found, setFound] = useState<{ lists: Choices; note: string }>({ lists: {}, note: "" });
-    const [asking, setAsking] = useState(false),
-        [again, setAgain] = useState(0);
+
+    const [asking, setAsking] = useState(false);
+    const [again, setAgain] = useState(0);
+
     const asks = wanted && p.ready && p.settings.some((s) => s.from || s.fields?.some((f) => f.from));
+
     const url = p.settings
         .filter((s) => s.type === "url")
         .map((s) => p.values[s.key])
         .join();
+
     useEffect(() => {
         let here = true;
-        if (asks) setAsking(true);
-        if (asks)
+
+        if (asks) {
+            setAsking(true);
+        }
+
+        if (asks) {
             void api<{ lists: Choices; note: string }>("GET", `/plugins/${p.id}/choices`)
                 .then(
                     (r) => {
-                        if (here) setFound(r);
+                        if (here) {
+                            setFound(r);
+                        }
                     },
                     () => {}
                 )
                 .finally(() => {
-                    if (here) setAsking(false);
+                    if (here) {
+                        setAsking(false);
+                    }
                 });
+        }
+
         return () => {
             here = false;
         };
     }, [asks, p.id, url, again]);
+
     return { ...found, asking, look: () => setAgain((n) => n + 1) };
 }
 
@@ -178,13 +204,16 @@ function namesIn(
 ): Record<string, string[]> {
     for (const s of settings) {
         const value = values[s.key];
-        if (s.type === "list" && Array.isArray(value))
+
+        if (s.type === "list" && Array.isArray(value)) {
             value.forEach((entry) => namesIn(s.fields ?? [], entry as Record<string, unknown>, out));
-        else if (s.from)
+        } else if (s.from) {
             (out[s.from] ??= []).push(
                 ...(Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === "string" && !!v)
             );
+        }
     }
+
     return out;
 }
 
@@ -204,18 +233,22 @@ function PluginSettings({
     const { lists, note, asking, look } = useChoices(p, true);
     /** Parts that were opened or closed by hand. Those that fold are closed in general, and open where a chat gets values of its own. */
     const [turned, setTurned] = useState<Record<string, boolean>>({});
+
     const names = useMemo(
         () => ({ note, asking, look, used: namesIn(p.settings, p.values) }),
         [note, asking, p.settings, p.values]
     );
+
     return (
         <NamesContext value={names}>
             <Group id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
                 {pluginParts(p, !!chat).map((part) => {
-                    const inside = p.settings.filter((s) => (s.group ?? "") === part && !(chat && s.type === "list")),
-                        folds = !!part && !!inside[0]?.fold;
-                    const at = `${chat ? "chat" : "general"}/${part}`,
-                        open = !folds || (turned[at] ?? !!chat);
+                    const inside = p.settings.filter((s) => (s.group ?? "") === part && !(chat && s.type === "list"));
+                    const folds = !!part && !!inside[0]?.fold;
+
+                    const at = `${chat ? "chat" : "general"}/${part}`;
+                    const open = !folds || (turned[at] ?? !!chat);
+
                     return (
                         <Fragment key={part}>
                             {part &&
@@ -237,6 +270,7 @@ function PluginSettings({
                             )}
                             {inside.map((s) => {
                                 const changed = !!chat && p.own.settings?.[s.key] !== undefined;
+
                                 return (
                                     <div
                                         key={s.key}
@@ -288,6 +322,7 @@ export const usualPlugins = (list: PluginList | null, usual: Usual | undefined):
 
 export function PluginGroups({ list, onList, chat, general }: Props) {
     const [error, setError] = useState("");
+
     const run = (method: string, path: string, body?: object) =>
         void api<PluginList>(method, `/plugins${path}${chat ? `?chat=${chat}` : ""}`, body).then(
             (next) => {
@@ -296,7 +331,9 @@ export function PluginGroups({ list, onList, chat, general }: Props) {
             },
             (e: Error) => setError(e.message)
         );
+
     const inGeneral = (p: Plugin) => general?.plugins.find((g) => g.id === p.id);
+
     return (
         <>
             <Group title="Plugins">

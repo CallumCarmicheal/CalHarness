@@ -3,7 +3,11 @@ import { Icon } from "./icons";
 import type { Chat } from "./types";
 import { newsText, type LinkNews } from "./Visits";
 
-export type ChangedTexts = { source: string; name: string; count: number };
+export interface ChangedTexts {
+    source: string;
+    name: string;
+    count: number;
+}
 
 /** Every chat that stands still until the user answers, in a small panel. In the top right corner, on every page. */
 export function Alerts({
@@ -24,11 +28,18 @@ export function Alerts({
     const [open, setOpen] = useState(false);
     const box = useRef<HTMLDivElement>(null);
     const waiting = chats.filter((c) => c.waits_for);
+
     useEffect(() => {
-        if (!open) return;
+        if (!open) {
+            return;
+        }
+
         const away = (e: PointerEvent) => {
-            if (!box.current?.contains(e.target as Node)) setOpen(false);
+            if (!box.current?.contains(e.target as Node)) {
+                setOpen(false);
+            }
         };
+
         const key = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
                 e.stopPropagation();
@@ -36,16 +47,21 @@ export function Alerts({
                 box.current?.querySelector("button")?.focus();
             }
         };
+
         document.addEventListener("pointerdown", away);
         document.addEventListener("keydown", key, true);
+
         return () => {
             document.removeEventListener("pointerdown", away);
             document.removeEventListener("keydown", key, true);
         };
     }, [open]);
+
     const over = chats.filter((c) => c.goal && !c.goal.seen && ["done", "blocked", "limit"].includes(c.goal.state));
-    const count = waiting.length + over.length,
-        news = texts.length + links.length > 0;
+
+    const count = waiting.length + over.length;
+    const news = texts.length + links.length > 0;
+
     return (
         <div className="alerts" ref={box}>
             <button

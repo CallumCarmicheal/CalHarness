@@ -5,13 +5,13 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, page  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, page
 from .test_library import attach
-from .test_long_files import ledger, lib  # noqa: F401
+from .test_long_files import ledger, lib
 
 
 @pytest.mark.parametrize("width", [1600, 390])
-def test_the_line_among_the_steps(page, lib, width):  # noqa: F811
+def test_the_line_among_the_steps(page, lib, width):
     data, total = ledger(60_000)
     part, chat = attach(lib, "ledger.jsonl", data), lib.new_chat()
     lib.send(chat, f"add up {part['id']}", attachments=[part])

@@ -8,24 +8,34 @@ export function Asked({ text }: { text: string }) {
     const inner = useRef<HTMLDivElement>(null);
     const [tall, setTall] = useState(false);
     const [open, setOpen] = useState(false);
+
     useLayoutEffect(() => {
         const el = inner.current!;
         const measure = () => setTall(el.offsetHeight > FOLDED * 1.25); // A little over it is shown whole, or the arrow would hide next to nothing.;
+
         measure();
         const watch = new ResizeObserver(measure);
+
         watch.observe(el);
         return () => watch.disconnect();
     }, []);
+
     const folded = tall && !open;
+
     const toggle = () => {
         setOpen(!open);
         // Folded from its end, the message would be far above the view.
         const article = inner.current!.closest("article");
-        if (open)
+
+        if (open) {
             requestAnimationFrame(() => {
-                if (article && article.getBoundingClientRect().top < 60) article.scrollIntoView({ block: "start" });
+                if (article && article.getBoundingClientRect().top < 60) {
+                    article.scrollIntoView({ block: "start" });
+                }
             });
+        }
     };
+
     return (
         <div className={`asked ${folded ? "folded" : ""}`}>
             <div className="asked-text" style={folded ? { maxHeight: FOLDED } : undefined}>

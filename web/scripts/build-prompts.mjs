@@ -9,6 +9,7 @@ import { withPlainStrings } from "../src/localImages.ts";
 const library = openuiChatLibrary.extend({ components: { add: [Grid] } });
 
 const OUT = new URL("../../server/prompts/", import.meta.url);
+
 const COMPACT = `Card CardHeader TextContent Callout Image ImageGallery CodeBlock Grid Table Col EditableTable
   BarChart HorizontalBarChart LineChart AreaChart PieChart RadarChart Series ScatterChart ScatterSeries Point TagBlock EntityList Tabs TabItem Accordion AccordionItem Steps StepsItem Carousel
   ListBlock ListItem FollowUpBlock FollowUpItem Buttons Button Form FormControl Input TextArea
@@ -106,12 +107,18 @@ pace = FormControl("Pace", RadioGroup("pace", [RadioItem("Relaxed", "Few stops",
 ];
 
 const stock = library.prompt({ inlineMode: true });
+
 const between = (start, end) => {
-    const from = stock.indexOf(start),
-        to = stock.indexOf(end, from);
-    if (from < 0 || to < 0) throw new Error(`The stock prompt has no "${start}" section any more`);
+    const from = stock.indexOf(start);
+    const to = stock.indexOf(end, from);
+
+    if (from < 0 || to < 0) {
+        throw new Error(`The stock prompt has no "${start}" section any more`);
+    }
+
     return stock.slice(from + start.length, to).trim();
 };
+
 const signatures = between("## Component Signatures", "## Action")
     // The list of allowed children is the same very long union wherever it appears.
     .replace(/\((?:[A-Z]\w+ \| ){12,}[A-Z]\w+\)/g, "Block")
@@ -120,7 +127,11 @@ const signatures = between("## Component Signatures", "## Action")
 
 const lines = new Map([...signatures.matchAll(/^([A-Z]\w+)\((.*)$/gm)].map((m) => [m[1], m[0]]));
 const missing = COMPACT.filter((name) => !lines.has(name));
-if (missing.length) throw new Error(`No signature for: ${missing.join(", ")}`);
+
+if (missing.length) {
+    throw new Error(`No signature for: ${missing.join(", ")}`);
+}
+
 const compactSignatures = COMPACT.map((name) =>
     lines
         .get(name)
@@ -131,10 +142,12 @@ const compactSignatures = COMPACT.map((name) =>
 ).join("\n");
 
 const examples = `### Examples\n\n${EXAMPLES.map(([ask, code]) => `${ask}\n\`\`\`openui-lang\n${code}\n\`\`\``).join("\n\n")}`;
+
 const fullSignatures = signatures
     .split("\n")
     .filter((l) => !l.includes("picsum"))
     .join("\n");
+
 const prompts = {
     compact: [HOW, `### Components\n${compactSignatures}\n\n{{MORE}}`, RULES, ACTIONS, examples].join("\n\n"),
     full: [HOW, `### Components\n${fullSignatures}`, RULES, ACTIONS, examples].join("\n\n")
@@ -173,32 +186,46 @@ team = CompositeCardItem("team", Text("text", "Team"), [Text("text", "Ten users"
         []
     ]
 };
+
 const sections = new Map(
     fullSignatures
         .split(/^### /m)
         .slice(1)
         .map((s) => [s.slice(0, s.indexOf("\n")).trim(), s.slice(s.indexOf("\n")).trim().split("\n").filter(Boolean)])
 );
+
 const sorted = Object.values(TOPICS).flatMap(([, names]) => names);
-if ([...sections.keys()].some((n) => !sorted.includes(n)) || sorted.some((n) => !sections.has(n)))
+
+if ([...sections.keys()].some((n) => !sorted.includes(n)) || sorted.some((n) => !sections.has(n))) {
     throw new Error(`The topics do not fit the sections: ${[...sections.keys()].join(", ")}`);
+}
+
 const nameOf = (line) => line.match(/^([A-Z]\w+)\(/)?.[1];
+
 const fullLines = new Map(
     [...sections.values()]
         .flat()
         .filter(nameOf)
         .map((l) => [nameOf(l), l])
 );
+
 const guides = Object.entries(TOPICS).map(([id, [about, names, shown]]) => {
-    const all = names.flatMap((n) => sections.get(n)),
-        known = all.filter((l) => COMPACT.includes(nameOf(l)) && l.includes(" — "));
+    const all = names.flatMap((n) => sections.get(n));
+    const known = all.filter((l) => COMPACT.includes(nameOf(l)) && l.includes(" — "));
+
     const added = all.filter((l) => nameOf(l) && !COMPACT.includes(nameOf(l)));
+
     // Also what these need from another topic. The list grows while it is read.
-    for (const line of added)
-        for (const [word] of line.split(" — ")[0].matchAll(/\b[A-Z]\w+/g))
-            if (fullLines.has(word) && !COMPACT.includes(word) && !added.some((l) => nameOf(l) === word))
+    for (const line of added) {
+        for (const [word] of line.split(" — ")[0].matchAll(/\b[A-Z]\w+/g)) {
+            if (fullLines.has(word) && !COMPACT.includes(word) && !added.some((l) => nameOf(l) === word)) {
                 added.push(fullLines.get(word));
+            }
+        }
+    }
+
     const notes = all.filter((l) => !nameOf(l) && l.startsWith("- "));
+
     return {
         id,
         about,
@@ -220,11 +247,15 @@ const guides = Object.entries(TOPICS).map(([id, [about, names, shown]]) => {
 
 const schema = library.toJSONSchema();
 const parser = createParser(schema, "Card");
+
 for (const [ask, code] of [...EXAMPLES, ...Object.values(TOPICS).flatMap(([, , shown]) => shown)]) {
     const { root, meta } = parser.parse(withPlainStrings(code));
-    if (!root || meta.errors?.length || meta.unresolved?.length || meta.orphaned?.length)
+
+    if (!root || meta.errors?.length || meta.unresolved?.length || meta.orphaned?.length) {
         throw new Error(`Example does not parse: ${ask}\n${JSON.stringify(meta, null, 1)}`);
+    }
 }
+
 const components = Object.fromEntries(
     Object.entries(schema.$defs)
         .filter(([name]) => lines.has(name))
@@ -232,12 +263,17 @@ const components = Object.fromEntries(
 );
 
 mkdirSync(OUT, { recursive: true });
+
 for (const [name, text] of Object.entries(prompts)) {
     writeFileSync(new URL(`openui-${name}.txt`, OUT), text + "\n");
     console.log(`${name}: ${text.length} characters, roughly ${Math.round(text.length / 3.7)} tokens`);
 }
+
 writeFileSync(new URL("openui-guides.json", OUT), JSON.stringify(guides, null, 1) + "\n");
 console.log(guides.map((g) => `${g.id}: roughly ${Math.round(g.text.length / 3.7)} tokens`).join(", "));
 writeFileSync(new URL("openui-components.json", OUT), JSON.stringify(components, null, 1) + "\n");
 console.log(`${Object.keys(components).length} components`);
-if (prompts.compact.length / 3.7 > 4000) throw new Error("The compact prompt is over its 4,000 token budget");
+
+if (prompts.compact.length / 3.7 > 4000) {
+    throw new Error("The compact prompt is over its 4,000 token budget");
+}

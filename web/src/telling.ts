@@ -1,6 +1,7 @@
 /** The user's own words for what a plugin or an MCP server tells the model. How it works is in server/texts.py. */
 export type How = "" | "before" | "after" | "replace";
-export type OwnText = {
+
+export interface OwnText {
     key: string;
     /** Null when the plugin or server no longer has it. */ original: string | null;
     how: How;
@@ -11,34 +12,64 @@ export type OwnText = {
     /** Only when the original is another one than the user's text was written for. */ base?: string;
     changes?: string;
     /** Null when both changed the same lines. */ merged?: string | null;
-};
-export type OwnTextsOf = { source: string; name: string; kind: "plugin" | "server"; texts: OwnText[] };
+}
+
+export interface OwnTextsOf {
+    source: string;
+    name: string;
+    kind: "plugin" | "server";
+    texts: OwnText[];
+}
+
 /** What to open: one source, and maybe one of its texts with something that was written for it. */
-export type Wanted = { source: string; key?: string; draft?: string };
+export interface Wanted {
+    source: string;
+    key?: string;
+    draft?: string;
+}
 
 const OPEN = "own-texts";
+
 export const openOwnTexts = (wanted: Wanted) => window.dispatchEvent(new CustomEvent(OPEN, { detail: wanted }));
+
 export function onOwnTexts(open: (wanted: Wanted) => void): () => void {
     const listen = (e: Event) => open((e as CustomEvent<Wanted>).detail);
+
     window.addEventListener(OPEN, listen);
     return () => window.removeEventListener(OPEN, listen);
 }
 
 export function nameOf(key: string): string {
-    if (key === "prompt") return "What it tells the model";
-    if (key === "ui.prompt") return "What it tells the model in visual replies";
-    if (key === "notes") return "Notes for the model";
+    if (key === "prompt") {
+        return "What it tells the model";
+    }
+
+    if (key === "ui.prompt") {
+        return "What it tells the model in visual replies";
+    }
+
+    if (key === "notes") {
+        return "Notes for the model";
+    }
+
     const [, tool, ...field] = key.split("/");
+
     return field.length ? `${tool}: ${field.join("/")}` : tool;
 }
 
 const LABEL = "own-text:";
+
 /** The label of the code block with a text, so its button knows where the text belongs. */
 export const labelFor = (source: string, key: string) =>
     `${LABEL}${encodeURIComponent(source)}:${encodeURIComponent(key)}`;
+
 export function placeIn(label: string): { source: string; key: string } | null {
     const parts = label.startsWith(LABEL) ? label.slice(LABEL.length).split(":") : [];
-    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return null;
+    }
+
     try {
         return { source: decodeURIComponent(parts[0]), key: decodeURIComponent(parts[1]) };
     } catch {
@@ -52,10 +83,12 @@ export const fenceFor = (...texts: string[]) =>
 
 /** What the user asks a model to do when both have changed. They can change it before it is sent. */
 export function mergeRequest(of: OwnTextsOf, text: OwnText): string {
-    const now = text.original ?? "",
-        base = text.base ?? now,
-        fence = fenceFor(base, now, text.text);
+    const now = text.original ?? "";
+    const base = text.base ?? now;
+    const fence = fenceFor(base, now, text.text);
+
     const block = (title: string, body: string, label = "text") => `## ${title}\n\n${fence}${label}\n${body}\n${fence}`;
+
     return [
         `Merge two versions of a text. It is “${nameOf(text.key)}” of the ${of.kind === "plugin" ? "plugin" : "MCP server"} “${of.name}”, which tells a model how to use it. I wrote my own version, and since then the original has changed.`,
         "Keep what I changed on purpose. Take over what is new in the original, unless it goes against my changes. If both changed the same place, say in one sentence each what you chose.",

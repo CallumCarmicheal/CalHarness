@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 
 
 @pytest.fixture
-def chats(client, page):  # noqa: F811
+def chats(client, page):
     client.call("PATCH", "/api/servers/chats", {"enabled": True})
     client.call("PATCH", "/api/settings", {"ui_mode": "off", "suggestions": False})
     for tool in ("find", "ask", "send"):

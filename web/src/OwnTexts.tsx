@@ -18,9 +18,16 @@ const HOW: Record<How, string> = {
     after: "Something after",
     replace: "My own text"
 };
+
 const MARK: Record<How, string> = { "": "", before: "Something before", after: "Something after", replace: "Replaced" };
-type Draft = { how: How; text: string };
+
+interface Draft {
+    how: How;
+    text: string;
+}
+
 type Drafts = Record<string, Draft>;
+
 /** What was typed and not saved, by source. It is here again when the window is, until the page is loaded anew. */
 const unsaved = new Map<string, Drafts>();
 /** The chat beside the texts of each source. */
@@ -46,9 +53,12 @@ function One({
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const changed = !same(draft, t);
+
     useEffect(() => setDiff(null), [draft.how, draft.text]);
+
     const put = (body: object) => {
         setBusy(true);
+
         api<OwnTextsOf>("PUT", `/texts/${encodeURIComponent(of.source)}`, { key: t.key, ...body })
             .then(
                 (all) => {
@@ -59,6 +69,7 @@ function One({
             )
             .finally(() => setBusy(false));
     };
+
     const compare = () =>
         void api<{ changes: string }>("POST", `/texts/${encodeURIComponent(of.source)}`, { key: t.key, ...draft }).then(
             (r) => {
@@ -67,6 +78,7 @@ function One({
             },
             (e: Error) => setError(e.message)
         );
+
     // The original is there to start from, instead of an empty box.
     const pick = (how: How) =>
         setDraft({
@@ -78,7 +90,8 @@ function One({
                       ? ""
                       : draft.text
         });
-    if (t.original === null)
+
+    if (t.original === null) {
         return (
             <div className="own-text-body">
                 <p className="hint">
@@ -100,6 +113,8 @@ function One({
                 )}
             </div>
         );
+    }
+
     return (
         <div className="own-text-body">
             {t.changes !== undefined && (
@@ -211,7 +226,7 @@ function One({
 }
 
 /** What the chat beside the texts needs of the app. */
-export type Beside = {
+export interface Beside {
     base: MessageActions;
     look: Appearance;
     models: Model[];
@@ -219,7 +234,7 @@ export type Beside = {
     /** Suggestions come by themselves. */ suggest: boolean;
     workspace: string | null;
     onNotice: (text: string) => void;
-};
+}
 
 /** The chat in which the model changes the drafts. It is not saved, and knows nothing but these texts. */
 function DeskChat({
@@ -237,17 +252,21 @@ function DeskChat({
     /** As the model has them now. */ onDrafts: (next: Drafts) => void;
     onBusy: (busy: boolean) => void;
 }) {
-    const [chat, setChat] = useState(chats.get(of.source) ?? null),
-        [model, setModel] = useState(beside.model),
-        [running, setRunning] = useState(false),
-        [error, setError] = useState("");
+    const [chat, setChat] = useState(chats.get(of.source) ?? null);
+    const [model, setModel] = useState(beside.model);
+    const [running, setRunning] = useState(false);
+    const [error, setError] = useState("");
+
     const [text, setText] = useState<{ text: string } | undefined>();
+
     /** What the server has, so that nothing is sent twice. */
-    const there = useRef<string | null>(null),
-        seen = useRef(-1),
-        latest = useRef(drafts);
+    const there = useRef<string | null>(null);
+    const seen = useRef(-1);
+    const latest = useRef(drafts);
+
     latest.current = drafts;
     const desk = `/texts/${encodeURIComponent(of.source)}/desk?chat=`;
+
     const forget = () => {
         chats.delete(of.source);
         there.current = null;
@@ -256,53 +275,80 @@ function DeskChat({
         setRunning(false);
         onBusy(false);
     };
+
     const push = async (id: string) => {
         const now = JSON.stringify(latest.current);
-        if (now === there.current) return;
+
+        if (now === there.current) {
+            return;
+        }
+
         await api("POST", desk + id, { drafts: latest.current });
         there.current = now;
     };
+
     const pull = (id: string) =>
         api<{ drafts: Drafts }>("GET", desk + id).then((r) => {
             there.current = JSON.stringify(r.drafts);
             onDrafts(r.drafts);
         });
+
     // Each finished call may have changed something, and at the end everything has to be here.
     const heard = (state: ChatState | null) => {
-        if (!state) return;
+        if (!state) {
+            return;
+        }
+
         const done = state.messages
-                .flatMap((m) => m.parts)
-                .filter(
-                    (p) =>
-                        p.type === "tool" && p.server === "own_texts" && (p.status === "done" || p.status === "error")
-                ).length,
-            now = !!state.running;
-        const first = seen.current < 0,
-            ended = running && !now;
+            .flatMap((m) => m.parts)
+            .filter(
+                (p) => p.type === "tool" && p.server === "own_texts" && (p.status === "done" || p.status === "error")
+            ).length;
+
+        const now = !!state.running;
+
+        const first = seen.current < 0;
+        const ended = running && !now;
+
         if (now !== running) {
             setRunning(now);
             onBusy(now);
         }
-        if (first ? now || there.current === null : done !== seen.current || ended)
+
+        if (first ? now || there.current === null : done !== seen.current || ended) {
             void pull(state.chat.id).catch((e: Error) => setError(e.message));
+        }
+
         seen.current = done;
     };
+
     // What the user typed goes there too, also for an answer that is written anew.
     useEffect(() => {
-        if (!chat || running || there.current === null) return;
+        if (!chat || running || there.current === null) {
+            return;
+        }
+
         const timer = setTimeout(() => void push(chat).catch(() => {}), 400);
+
         return () => clearTimeout(timer);
     }, [chat, running, drafts]);
+
     // The window closes before the last words went there.
     const leave = useRef(() => {});
+
     leave.current = () => {
-        if (chat && !running && there.current !== null) void push(chat).catch(() => {});
+        if (chat && !running && there.current !== null) {
+            void push(chat).catch(() => {});
+        }
     };
+
     useEffect(() => () => leave.current(), []);
+
     const send = async (said: string, context?: string, about?: unknown) => {
         try {
             setError("");
             let id = chat;
+
             if (!id) {
                 id = (
                     await api<Chat>("POST", "/chats", {
@@ -312,9 +358,11 @@ function DeskChat({
                         ...(beside.workspace ? { workspace_id: beside.workspace } : {})
                     })
                 ).id;
+
                 chats.set(of.source, id);
                 seen.current = 0;
             }
+
             await push(id);
             onBusy(true);
             setRunning(true);
@@ -328,15 +376,22 @@ function DeskChat({
             return false;
         }
     };
+
     /** What the model thinks could be better, from what was changed so far. */
-    const [better, setBetter] = useState<string[]>([]),
-        [thinking, setThinking] = useState(false),
-        asked = useRef(0);
+    const [better, setBetter] = useState<string[]>([]);
+    const [thinking, setThinking] = useState(false);
+    const asked = useRef(0);
+
     const improve = async () => {
-        const mine = ++asked.current,
-            by = model || beside.model;
-        if (!by) return;
+        const mine = ++asked.current;
+        const by = model || beside.model;
+
+        if (!by) {
+            return;
+        }
+
         setThinking(true);
+
         try {
             const found = (
                 await api<{ suggestions: string[] }>("POST", `/texts/${encodeURIComponent(of.source)}/improve`, {
@@ -344,15 +399,25 @@ function DeskChat({
                     model: by
                 })
             ).suggestions;
-            if (mine === asked.current) setBetter(found);
+
+            if (mine === asked.current) {
+                setBetter(found);
+            }
         } catch (e) {
-            if (mine === asked.current) setError((e as Error).message);
+            if (mine === asked.current) {
+                setError((e as Error).message);
+            }
         }
-        if (mine === asked.current) setThinking(false);
+
+        if (mine === asked.current) {
+            setThinking(false);
+        }
     };
+
     // By itself when the page opens and after each answer, but not while somebody types.
-    const answered = useRef(false),
-        ready = beside.models.some((m) => m.id === (model || beside.model) && m.loaded !== false);
+    const answered = useRef(false);
+    const ready = beside.models.some((m) => m.id === (model || beside.model) && m.loaded !== false);
+
     useEffect(() => {
         if (running) {
             answered.current = true;
@@ -361,11 +426,17 @@ function DeskChat({
             setThinking(false);
             return;
         }
-        if (!changed || !ready || !beside.suggest || (!answered.current && better.length)) return;
+
+        if (!changed || !ready || !beside.suggest || (!answered.current && better.length)) {
+            return;
+        }
+
         answered.current = false;
         const timer = setTimeout(() => void improve(), 700); // What the last call changed is here by then.
+
         return () => clearTimeout(timer);
     }, [running, ready]);
+
     const improvements = changed && (
         <div className="desk-better">
             {better.length > 0 && (
@@ -391,7 +462,9 @@ function DeskChat({
             )}
         </div>
     );
+
     const updated = of.texts.some((t) => t.changes !== undefined && t.how === "replace");
+
     const ideas = [
         ...(updated
             ? [
@@ -403,6 +476,7 @@ function DeskChat({
         "Make these texts shorter, without losing a rule",
         "Explain what these texts tell the model"
     ];
+
     return (
         <section className="desk-chat" aria-label="Change them with the model">
             <AsideView
@@ -430,10 +504,12 @@ function DeskChat({
                             empty="Whichever is loaded"
                             onChange={(to) => {
                                 setModel(to);
-                                if (chat)
+
+                                if (chat) {
                                     void api("PATCH", `/chats/${chat}`, { model: to || null }).catch((e: Error) =>
                                         setError(e.message)
                                     );
+                                }
                             }}
                         />
                         {chat && (
@@ -473,6 +549,7 @@ function DeskChat({
         </section>
     );
 }
+
 const NO_PLUGINS: Plugin[] = [];
 
 /** Every text that the model gets from a plugin or an MCP server, and what the user wants to say instead. Beside it a chat that can change them. */
@@ -492,32 +569,41 @@ export function OwnTexts({
     onChanged: () => void;
 }) {
     const [all, setAll] = useState<OwnTextsOf | null>(null);
+
     const [drafts, setDrafts] = useState<Drafts>(() => ({
         ...unsaved.get(wanted.source),
         ...(wanted.key && wanted.draft !== undefined
             ? { [wanted.key]: { how: "replace" as How, text: wanted.draft } }
             : {})
     }));
+
     const [error, setError] = useState("");
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set(wanted.key ? [wanted.key] : []));
     const [words, setWords] = useState("");
-    const [busy, setBusy] = useState(false),
-        [saving, setSaving] = useState(false);
+
+    const [busy, setBusy] = useState(false);
+    const [saving, setSaving] = useState(false);
+
     /** As it was before the model began, to go back to. */
     const [before, setBefore] = useState<Drafts | null>(null);
     /** On a narrow window there is only room for one. */
     const [side, setSide] = useState<"texts" | "chat">("texts");
-    const list = useRef<HTMLUListElement>(null),
-        now = useRef(drafts);
+
+    const list = useRef<HTMLUListElement>(null);
+    const now = useRef(drafts);
+
     now.current = drafts;
+
     useEffect(() => {
         unsaved.set(wanted.source, drafts);
     }, [drafts, wanted.source]);
+
     useEffect(() => {
         api<OwnTextsOf>("GET", `/texts/${encodeURIComponent(wanted.source)}`).then(
             (found) => {
                 setAll(found);
-                if (!wanted.key)
+
+                if (!wanted.key) {
                     setOpen(
                         new Set(
                             found.texts
@@ -526,7 +612,10 @@ export function OwnTexts({
                                 .map((t) => t.key)
                         )
                     );
-                else if (!found.texts.some((t) => t.key === wanted.key)) setError("There is no such text any more.");
+                } else if (!found.texts.some((t) => t.key === wanted.key)) {
+                    setError("There is no such text any more.");
+                }
+
                 requestAnimationFrame(() =>
                     list.current?.querySelector("[aria-expanded=true]")?.scrollIntoView({ block: "nearest" })
                 );
@@ -534,49 +623,67 @@ export function OwnTexts({
             (e: Error) => setError(e.message)
         );
     }, [wanted]);
+
     const draftOf = (t: OwnText): Draft => drafts[t.key] ?? { how: t.how, text: t.text };
+
     const result = (t: OwnText) => {
-        const d = draftOf(t),
-            o = t.original ?? "";
+        const d = draftOf(t);
+        const o = t.original ?? "";
+
         return d.how === ""
             ? o
             : d.how === "replace"
               ? d.text
               : (d.how === "before" ? [d.text, o] : [o, d.text]).filter(Boolean).join("\n\n");
     };
+
     const waiting = all?.texts.filter((t) => t.original !== null && !same(draftOf(t), t)) ?? [];
+
     const put = (key: string, next: Draft | null) =>
         setDrafts(({ [key]: _, ...rest }) => (next ? { ...rest, [key]: { how: next.how, text: next.text } } : rest));
+
     const shown =
         all?.texts.filter(
             (t) => !words.trim() || `${nameOf(t.key)} ${result(t)}`.toLowerCase().includes(words.trim().toLowerCase())
         ) ?? [];
+
     const working = (is: boolean) => {
-        if (is && !busy) setBefore(now.current);
+        if (is && !busy) {
+            setBefore(now.current);
+        }
+
         setBusy(is);
     };
+
     const byModel = before && all && !busy ? all.texts.filter((t) => !same(before[t.key] ?? t, draftOf(t))).length : 0;
+
     const saveAll = async () => {
         setSaving(true);
         setError("");
+
         try {
             for (const t of waiting) {
                 const next = await api<OwnTextsOf>("PUT", `/texts/${encodeURIComponent(wanted.source)}`, {
                     key: t.key,
                     ...draftOf(t)
                 });
+
                 setAll(next);
                 put(t.key, null);
             }
+
             setBefore(null);
         } catch (e) {
             setError((e as Error).message);
         }
+
         setSaving(false);
         onChanged();
     };
+
     const title = all ? `What ${all.name} tells the model` : "What the model is told";
     const empty = waiting.some((t) => draftOf(t).how !== "" && !draftOf(t).text.trim());
+
     return (
         <section className={`stage own-texts on-${side}`} aria-label={title}>
             <header className="topbar">
@@ -612,8 +719,9 @@ export function OwnTexts({
                         <fieldset disabled={busy || saving}>
                             <ul ref={list}>
                                 {shown.map((t) => {
-                                    const is = open.has(t.key),
-                                        typed = waiting.includes(t);
+                                    const is = open.has(t.key);
+                                    const typed = waiting.includes(t);
+
                                     return (
                                         <li key={t.key} className={t.key.split("/").length > 2 ? "inner" : ""}>
                                             <button
@@ -622,8 +730,13 @@ export function OwnTexts({
                                                 aria-expanded={is}
                                                 onClick={() => {
                                                     const next = new Set(open);
-                                                    if (is) next.delete(t.key);
-                                                    else next.add(t.key);
+
+                                                    if (is) {
+                                                        next.delete(t.key);
+                                                    } else {
+                                                        next.add(t.key);
+                                                    }
+
                                                     setOpen(next);
                                                 }}
                                             >

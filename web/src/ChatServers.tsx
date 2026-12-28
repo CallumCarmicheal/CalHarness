@@ -17,12 +17,14 @@ export function ChatServers({
     const [open, setOpen] = useState<string[]>([]);
     const active = chat?.servers ?? servers.filter((s) => s.by_default).map((s) => s.id);
     const own = chat?.overrides.tool_policy ?? {};
+
     const choose = (server: string, tools: string[], policy: Policy | "") =>
         onSave({
             overrides: {
                 tool_policy: { [server]: Object.fromEntries(tools.map((t) => [t, policy || null])) }
             } as unknown as Chat["overrides"]
         });
+
     return (
         <div className="chat-servers">
             {servers.length > 1 && (
@@ -46,15 +48,18 @@ export function ChatServers({
                 </div>
             )}
             {servers.map((s) => {
-                const on = active.includes(s.id),
-                    shown = open.includes(s.id),
-                    mine = own[s.id] ?? {},
-                    changed = s.tools.filter((t) => mine[t.name]).length;
+                const on = active.includes(s.id);
+                const shown = open.includes(s.id);
+                const mine = own[s.id] ?? {};
+                const changed = s.tools.filter((t) => mine[t.name]).length;
+
                 const used = s.tools.filter((t) => (mine[t.name] ?? t.policy) !== "deny").length;
+
                 const all =
                     s.tools.length && s.tools.every((t) => mine[t.name] === mine[s.tools[0].name])
                         ? (mine[s.tools[0].name] ?? "")
                         : "mixed";
+
                 return (
                     <div key={s.id} className="chat-server">
                         <div className="line-row">

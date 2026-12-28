@@ -81,6 +81,7 @@ export function AppearancePage({
 
 /** How many themes show at first. The chosen one and one's own are always among them. */
 const FEW = 9;
+
 /** Pictures of the themes to pick from. */
 export function Themes({
     label,
@@ -96,10 +97,16 @@ export function Themes({
     onPick: (id: AnyTheme) => void;
 }) {
     const [whole, setWhole] = useState(false);
-    const all = [...Object.keys(THEMES), "own"] as AnyTheme[],
-        first = all.slice(0, FEW - 1);
-    if (!first.includes(value) && value !== "own") first[FEW - 2] = value;
+
+    const all = [...Object.keys(THEMES), "own"] as AnyTheme[];
+    const first = all.slice(0, FEW - 1);
+
+    if (!first.includes(value) && value !== "own") {
+        first[FEW - 2] = value;
+    }
+
     const shown = whole ? all : [...first, "own" as const];
+
     return (
         <div className="field" role="radiogroup" aria-label={label}>
             <span>{label}</span>
@@ -144,10 +151,12 @@ export function Themes({
 }
 
 const PARTS = ["Background", "Side bars", "Text", "Accent"];
+
 /** Four colours for each side. The rest is worked out from them, and what cannot be read is moved until it can. */
 function OwnTheme({ look, onChange }: { look: Appearance; onChange: (next: Appearance) => void }) {
     const start = (id: ThemeId) =>
         onChange({ ...look, own: { light: sideOf(id, false), dark: sideOf(id, true) }, accent: "" });
+
     return (
         <div className="own-theme" role="group" aria-label="Your own theme">
             {(["light", "dark"] as const).map((side) => (
@@ -212,9 +221,11 @@ export function AppearanceGroups({
         <K extends keyof Appearance>(key: K) =>
         (value: Appearance[K]) =>
             onChange({ ...look, [key]: value });
+
     const accent = (colour: string) => onChange({ ...look, accent: colour, rainbow: "" });
     const place = useContext(LookPlaceContext);
     const [asking, setAsking] = useState<LookSection | "everything" | null>(null);
+
     const restore = (section: LookSection) => (
         <span className="look-actions">
             {!(place?.device && section === "Custom styles") && <LookChip />}
@@ -229,6 +240,7 @@ export function AppearanceGroups({
             </button>
         </span>
     );
+
     return (
         <>
             {asking && (

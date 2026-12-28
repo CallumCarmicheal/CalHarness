@@ -7,7 +7,10 @@ import { OpenContext } from "./look";
 import { Markdown } from "./Markdown";
 
 export function duration(seconds: number): string {
-    if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} ${seconds === 1 ? "second" : "seconds"}`;
+    if (seconds < 60) {
+        return `${seconds.toFixed(seconds < 10 ? 1 : 0)} ${seconds === 1 ? "second" : "seconds"}`;
+    }
+
     return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
 }
 
@@ -42,29 +45,50 @@ export function Thinking({
     const open = chosen ?? look === "open";
     const peek = live && !open && look === "box"; // Folding a running thought goes back to the small area, never to nothing.
     const body = useRef<HTMLDivElement>(null);
+
     useLayoutEffect(() => {
         const el = body.current;
-        if (!el) return;
-        if (peek) el.scrollTop = el.scrollHeight;
+
+        if (!el) {
+            return;
+        }
+
+        if (peek) {
+            el.scrollTop = el.scrollHeight;
+        }
+
         el.classList.toggle("more", peek && el.scrollTop > 4);
     }, [text, peek]);
+
     const openMenu = useContext(MenuContext);
     const [asked, setAsked] = useState(false);
     const before = useRef<string | undefined>(undefined); // The summary there was. A new one ends the wait.
+
     useEffect(() => {
-        if (!asked) return;
-        if (!summary) before.current = undefined;
-        else if (summary !== before.current) setAsked(false);
+        if (!asked) {
+            return;
+        }
+
+        if (!summary) {
+            before.current = undefined;
+        } else if (summary !== before.current) {
+            setAsked(false);
+        }
+
         const timer = setTimeout(() => setAsked(false), 90_000);
+
         return () => clearTimeout(timer);
     }, [asked, summary]);
+
     const summarise = () => {
         before.current = summary;
         setAsked(true);
         void onSummarise!().then((ok) => ok || setAsked(false));
     };
+
     const time = seconds === undefined ? "" : duration(seconds);
     const title = live ? "Thinking" : time ? `Thought for ${time}` : "Thought";
+
     return (
         <section
             className={`thinking ${peek ? "peek" : ""}`}

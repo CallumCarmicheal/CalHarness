@@ -7,13 +7,18 @@ import { brief } from "./ToolCard";
 import type { Message, Part, TextPart, ToolPart } from "./types";
 import { IconButton } from "./ui";
 
-type Row = { p: TextPart | ToolPart; i: number };
+interface Row {
+    p: TextPart | ToolPart;
+    i: number;
+}
+
 const canEdit = (p: Part): p is TextPart | ToolPart => p.type === "text" || p.type === "reasoning" || p.type === "tool";
 const argsOf = (p: ToolPart) => JSON.stringify(p.input ?? p.args ?? {}, null, 2);
 
 function problemWith(json: string): string | null {
     try {
         const value: unknown = JSON.parse(json);
+
         return value && typeof value === "object" && !Array.isArray(value) ? null : "This must be a JSON object: { … }";
     } catch (error) {
         return `Not valid JSON: ${(error as Error).message}`;
@@ -25,9 +30,11 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
     const mine = message.role === "user";
     const [names] = useState(namesNow); // Something of the Library is read and written by its name.
     const found = message.parts.map((p, i) => ({ p, i })).filter((x): x is Row => canEdit(x.p));
+
     const rows: Row[] = found.some(({ p }) => p.type === "text")
         ? found
         : [...found, { p: { type: "text", text: "" }, i: message.parts.length }];
+
     const saved: Record<string, string> = Object.fromEntries(
         rows.flatMap(({ p, i }) =>
             p.type !== "tool"
@@ -35,6 +42,7 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
                 : [[`${i}:args`, argsOf(p)], ...(p.result !== undefined ? [[String(i), p.result]] : [])]
         )
     );
+
     const [texts, setTexts] = useState(saved);
     const [gone, setGone] = useState<number[]>([]);
     // Text is what is edited most. The steps before it can be long, so they start closed.
@@ -43,14 +51,18 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
 
     useEffect(() => {
         const first = box.current?.querySelector<HTMLTextAreaElement>("textarea.main");
+
         first?.focus({ preventScroll: true });
         first?.setSelectionRange(first.value.length, first.value.length);
     }, []);
 
     const isChanged = (i: number) =>
         gone.includes(i) || [String(i), `${i}:args`].some((key) => texts[key] !== saved[key]);
+
     const changes = rows.filter(({ i }) => isChanged(i)).length;
+
     useUnsaved(changes > 0);
+
     const broken = rows.some(
         ({ p, i }) =>
             p.type === "tool" &&
@@ -58,34 +70,45 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
             texts[`${i}:args`] !== saved[`${i}:args`] &&
             problemWith(texts[`${i}:args`])
     );
+
     const steps = rows.filter(({ p }) => p.type !== "text").map(({ i }) => i);
 
     const save = async (regenerate: boolean) => {
-        if (broken) return;
+        if (broken) {
+            return;
+        }
+
         const kept = Object.entries(texts)
             .filter(([key, text]) => !gone.includes(parseInt(key)) && (regenerate || text !== saved[key]))
             .map(([key, text]) => [key, mine && text !== null ? hide(text, names) : text] as const);
+
         if (
             await actions.edit(
                 message,
                 { ...Object.fromEntries(kept), ...Object.fromEntries(gone.map((i) => [i, null])) },
                 regenerate
             )
-        )
+        ) {
             actions.setEditing(null);
+        }
     };
+
     const change = (key: string, text: string) => setTexts((old) => ({ ...old, [key]: text }));
+
     const reset = (i: number) => {
         setGone((old) => old.filter((n) => n !== i));
+
         setTexts((old) => ({
             ...old,
             ...Object.fromEntries(Object.entries(saved).filter(([key]) => parseInt(key) === i))
         }));
     };
+
     const toggle = (i: number) => setOpen((old) => (old.includes(i) ? old.filter((n) => n !== i) : [...old, i]));
 
     const step = ({ p, i }: Row, icon: "bulb" | "tools", title: string, about: string, body: ReactNode) => {
         const shown = open.includes(i) && !gone.includes(i);
+
         return (
             <section key={i} className={`edit-part ${gone.includes(i) ? "gone" : ""}`} aria-label={title}>
                 <header>
@@ -143,9 +166,10 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
                 </header>
             )}
             {rows.map((row) => {
-                const { p, i } = row,
-                    key = String(i);
-                if (p.type === "text")
+                const { p, i } = row;
+                const key = String(i);
+
+                if (p.type === "text") {
                     return (
                         <textarea
                             key={i}
@@ -156,6 +180,8 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
                             onChange={(e) => change(key, e.target.value)}
                         />
                     );
+                }
+
                 if (p.type === "reasoning") {
                     return step(
                         row,
@@ -169,10 +195,13 @@ export function Editor({ message, actions }: { message: Message; actions: Messag
                         />
                     );
                 }
-                const tool = p as ToolPart,
-                    name = tool.tool ?? tool.name,
-                    args = `${i}:args`;
+
+                const tool = p as ToolPart;
+                const name = tool.tool ?? tool.name;
+                const args = `${i}:args`;
+
                 const problem = texts[args] !== saved[args] ? problemWith(texts[args]) : null;
+
                 return step(
                     row,
                     "tools",

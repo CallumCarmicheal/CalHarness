@@ -11,18 +11,22 @@ export type LookPlace = {
     /** This browser has a look of its own, which counts more. */ device: boolean;
     onDevice: (on: boolean) => void;
 } | null;
+
 export const LookPlaceContext = createContext<LookPlace>(null);
 
 /** Whose look is being changed, wherever something of a look can be changed. */
 export function LookChip() {
     const place = useContext(LookPlaceContext);
-    if (place?.device)
+
+    if (place?.device) {
         return (
             <span className="look-chip" title="What you change here counts only in this browser">
                 <Icon name="panel" size={14} />
                 Only this device
             </span>
         );
+    }
+
     return place?.own ? (
         <span className="look-chip" title={`What you change here counts only in ${place.name}`}>
             <Avatar place name={place.name} size={16} />
@@ -34,7 +38,11 @@ export function LookChip() {
 export function OwnLook() {
     const place = useContext(LookPlaceContext);
     const [asking, setAsking] = useState(false);
-    if (!place) return null;
+
+    if (!place) {
+        return null;
+    }
+
     return (
         <>
             <Switch
@@ -69,7 +77,11 @@ export function OwnLook() {
 export function DeviceLook() {
     const place = useContext(LookPlaceContext);
     const [asking, setAsking] = useState(false);
-    if (!place) return null;
+
+    if (!place) {
+        return null;
+    }
+
     return (
         <>
             <Switch

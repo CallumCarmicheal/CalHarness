@@ -16,6 +16,7 @@ test("columns", () => {
 test("a row of headings above a row of blocks becomes cells", () => {
     const block = (typeName: string) => ({ typeName });
     const [h1, h2, c1, c2] = [block("TextContent"), block("CardHeader"), block("CodeBlock"), block("BarChart")];
+
     expect(
         cellsOf(
             [
@@ -28,15 +29,19 @@ test("a row of headings above a row of blocks becomes cells", () => {
         [h1, c1],
         [h2, c2]
     ]);
+
     const right = [
         [h1, c1],
         [h2, c2]
     ];
+
     expect(cellsOf(right, 2)).toBe(right);
+
     const texts = [
         [h1, h1],
         [h1, h1]
     ];
+
     expect(cellsOf(texts, 2)).toBe(texts);
     expect(cellsOf([[h1, h2], [c1]], 2)).toEqual([[h1, h2], [c1]]);
 });

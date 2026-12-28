@@ -4,7 +4,13 @@ import { Icon } from "./icons";
 import { placeList } from "./placeList";
 import type { Model } from "./types";
 
-type Row = { id: string; name: string; detail: string; model?: Model; group: string };
+interface Row {
+    id: string;
+    name: string;
+    detail: string;
+    model?: Model;
+    group: string;
+}
 
 /** A short name is often shared by several versions, so the id is always shown too. */
 export function ModelPicker({
@@ -37,47 +43,73 @@ export function ModelPicker({
 
     const rows = useMemo(() => {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+
         const row =
             (group: string) =>
             (m: Model): Row => ({ id: m.id, name: m.name, detail: m.id, model: m, group });
+
         const all = [...models.filter((m) => m.loaded).map(row("Loaded")), ...models.map(row("All models"))];
         const found = all.filter((r) => words.every((w) => `${r.name} ${r.id}`.toLowerCase().includes(w)));
+
         return empty && !words.length ? [{ id: "", name: empty, detail: "", group: "" }, ...found] : found;
     }, [models, query, empty]);
 
     const show = () => {
         const el = list.current!;
-        if (el.matches(":popover-open")) return el.hidePopover();
+
+        if (el.matches(":popover-open")) {
+            return el.hidePopover();
+        }
+
         placeList(button.current!, el, 580);
         setQuery("");
+
         setAt(
             Math.max(
                 0,
                 rows.findIndex((r) => r.id === value)
             )
         );
+
         el.showPopover();
         el.querySelector("input")?.focus();
         onOpen?.();
     };
+
     const showNow = useRef(show);
+
     showNow.current = show;
+
     useEffect(() => {
-        if (ask && !list.current!.matches(":popover-open")) showNow.current();
+        if (ask && !list.current!.matches(":popover-open")) {
+            showNow.current();
+        }
     }, [ask]);
+
     useEffect(() => {
-        if (open) list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
+        if (open) {
+            list.current!.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
+        }
     }, [at, open]);
 
     const choose = (row?: Row) => {
-        if (!row) return;
+        if (!row) {
+            return;
+        }
+
         list.current!.hidePopover();
         button.current!.focus();
-        if (row.id !== value) onChange(row.id);
+
+        if (row.id !== value) {
+            onChange(row.id);
+        }
     };
-    const called = useNames(),
-        current = models.find((m) => m.id === value);
+
+    const called = useNames();
+    const current = models.find((m) => m.id === value);
+
     const name = value ? (current?.name ?? `${called(value)} (not available)`) : (empty ?? placeholder);
+
     return (
         <span
             className="model-picker"
@@ -119,9 +151,15 @@ export function ModelPicker({
                     }}
                     onKeyDown={(e) => {
                         const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
-                        if (to !== undefined) setAt((to + rows.length) % Math.max(1, rows.length));
-                        else if (e.key === "Enter") choose(rows[at]);
-                        else return;
+
+                        if (to !== undefined) {
+                            setAt((to + rows.length) % Math.max(1, rows.length));
+                        } else if (e.key === "Enter") {
+                            choose(rows[at]);
+                        } else {
+                            return;
+                        }
+
                         e.preventDefault();
                     }}
                 />

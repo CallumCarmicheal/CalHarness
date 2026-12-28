@@ -4,10 +4,12 @@ import { localImageUrl, withLocalImages, withoutHalfAddress, withPlainStrings } 
 import { splitReply } from "./segments";
 
 const F = "```";
+
 const kinds = (text: string) =>
     splitReply(text)
         .map((s) => `${s.kind}${s.closed ? "" : "…"}`)
         .join(" ");
+
 const url = (path: string) => `/api/local-image?path=${encodeURIComponent(path)}`;
 
 describe("splitReply", () => {
@@ -29,6 +31,7 @@ describe("splitReply", () => {
 
     it("keeps other code whole", () => {
         const text = `a\n${F}js\nlet x\n${F}\nb`;
+
         expect(splitReply(text)[0].text).toBe(text);
     });
 });
@@ -43,9 +46,12 @@ describe("local images", () => {
     ])("%s", (path, file) => expect(localImageUrl(path)).toBe(url(file)));
 
     it("leaves other addresses alone", () => {
-        for (const other of ["https://example.com/a.jpg", "/a.jpg", "data:image/png;base64,x"])
+        for (const other of ["https://example.com/a.jpg", "/a.jpg", "data:image/png;base64,x"]) {
             expect(localImageUrl(other)).toBeNull();
+        }
+
         const code = 'a = Image("x", "https://example.com/C:/a.jpg")\nb = TextContent("Saved in C:/Pics/a.jpg")';
+
         expect(withLocalImages(code)).toBe(code);
     });
 
@@ -53,24 +59,30 @@ describe("local images", () => {
         expect(withLocalImages(`Image("Bob's", "C:/Bob's.jpg"), Image('b', 'D:/b.PNG')`)).toBe(
             `Image("Bob's", "${url("C:/Bob's.jpg")}"), Image('b', '${url("D:/b.PNG")}')`
         );
+
         expect(withLocalImages('Image("a", "C:\\\\Pics\\\\a.jpg")')).toBe(`Image("a", "${url("C:\\Pics\\a.jpg")}")`);
     });
 
     it("drops only half-written addresses", () => {
         expect(withoutHalfAddress('a = Image("x", "https://exam')).toBe('a = Image("x", ""');
-        for (const half of ["C", "C:", "C:/Us", "ht", "https", "https:", "file:///C"])
+
+        for (const half of ["C", "C:", "C:/Us", "ht", "https", "https:", "file:///C"]) {
             expect(withoutHalfAddress(`a = Image("x", "${half}`)).toBe('a = Image("x", ""');
+        }
+
         for (const whole of [
             'a = Image("x", "https://e.com/a.jpg")',
             'a = TextContent("It is',
             'a = TextContent("see https://e.com'
-        ])
+        ]) {
             expect(withoutHalfAddress(whole)).toBe(whole);
+        }
     });
 });
 
 it("describes a form in its own words", () => {
     const el = (typeName: string, props: object) => ({ type: "element", typeName, props });
+
     const labels = formLabels(
         el("Card", {
             children: [
@@ -96,6 +108,7 @@ it("describes a form in its own words", () => {
             ]
         })
     );
+
     expect(
         describeForm(
             {
@@ -117,11 +130,14 @@ it("addresses inside the app wait until they are complete", () => {
 
 it("reads code between three quotes as one string", () => {
     const code = `py = CodeBlock("python", '''def greet(name):\n    return f"{name} \\n"''')\nend = TextContent("it is '''fine''' and \\"quoted\\"")`;
+
     expect(withPlainStrings(code)).toBe(
         `py = CodeBlock("python", ${JSON.stringify('def greet(name):\n    return f"{name} \\n"')})\nend = TextContent("it is '''fine''' and \\"quoted\\"")`
     );
+
     expect(withPlainStrings('a = CodeBlock("js", """let x = "";\nx')).toBe(
         `a = CodeBlock("js", ${JSON.stringify('let x = "";\nx')}`
     ); // Still being written.
+
     expect(withPlainStrings('a = Input("x", "", "")')).toBe('a = Input("x", "", "")');
 });

@@ -12,7 +12,7 @@ from server.images import Refused, find_image
 from server.prompt import build_messages
 
 from .conftest import path_of, text_of
-from .tool_helpers import allow, fake_server  # noqa: F401
+from .tool_helpers import allow, fake_server
 
 AT = datetime(2026, 12, 26, 14, 5, tzinfo=timezone(timedelta(hours=1)))
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
@@ -237,7 +237,7 @@ def test_the_size_is_told_while_a_reply_is_written(client):
     assert "size" not in client.state(chat)["messages"][-1]
 
 
-def test_the_size_grows_with_tool_results(fake_server):  # noqa: F811
+def test_the_size_grows_with_tool_results(fake_server):
     allow(fake_server, "big")
     chat = fake_server.new_chat()
     fake_server.send(chat, 'call fake__big {"length": 6000}', wait=False)

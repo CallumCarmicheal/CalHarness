@@ -8,6 +8,7 @@ export const tokensOf = (i: { kind: string; size: number }) =>
 /** Two digits are as exact as an estimate gets: 340, 1.2K, 47K. */
 export function roughly(tokens: number): string {
     const n = tokens < 100 ? tokens : Number(tokens.toPrecision(2));
+
     return n < 1000
         ? `~${n}`
         : n < 1_000_000
@@ -17,8 +18,12 @@ export function roughly(tokens: number): string {
 
 /** The part of the context this would take, once that is known. */
 export function shareOf(tokens: number, length: number | null | undefined): string {
-    if (!length) return "";
+    if (!length) {
+        return "";
+    }
+
     const part = (tokens / length) * 100;
+
     return part > 100
         ? "more than the whole context"
         : part < 1

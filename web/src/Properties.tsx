@@ -31,12 +31,18 @@ export function PropertiesDialog({
     onClose: () => void;
 }) {
     const [error, setError] = useState("");
-    const { computer } = useMe(),
-        mine = workspace.level === "own" && computer;
-    const mount = workspace.mounts.find((m) => m.id === id),
-        folder = workspace.folders.find((f) => f.id === id),
-        it = mount ?? folder;
-    if (!it) return null;
+
+    const { computer } = useMe();
+    const mine = workspace.level === "own" && computer;
+
+    const mount = workspace.mounts.find((m) => m.id === id);
+    const folder = workspace.folders.find((f) => f.id === id);
+    const it = mount ?? folder;
+
+    if (!it) {
+        return null;
+    }
+
     const save = (changes: object) =>
         void api<{ workspaces: Workspace[] }>("PATCH", `/${mount ? "mounts" : "folders"}/${id}`, changes).then(
             (r) => {
@@ -45,18 +51,30 @@ export function PropertiesDialog({
             },
             (e: Error) => setError(e.message)
         );
+
     // Without what this one says itself.
     const above = folder ? { mount_id: folder.mount_id, folder_id: folder.parent_id } : null;
     const home = workspace.mounts.find((m) => m.id === folder?.mount_id);
-    const access = inherited(workspace, above, "access"),
-        prompt = inherited(workspace, above, "system_prompt") ?? { value: general, from: "the general settings" };
+
+    const access = inherited(workspace, above, "access");
+    const prompt = inherited(workspace, above, "system_prompt") ?? { value: general, from: "the general settings" };
+
     const inside = new Set([id]);
-    for (const _ of workspace.folders)
-        for (const f of workspace.folders) if (inside.has(f.parent_id ?? f.mount_id ?? "")) inside.add(f.id);
+
+    for (const _ of workspace.folders) {
+        for (const f of workspace.folders) {
+            if (inside.has(f.parent_id ?? f.mount_id ?? "")) {
+                inside.add(f.id);
+            }
+        }
+    }
+
     const count = chats.filter(
         (c) => !c.parent_id && (inside.has(c.folder_id ?? "") || (!!mount && c.mount_id === id))
     ).length;
+
     const kind = mount ? "mount" : "folder";
+
     return (
         <Dialog
             title={mount ? "Properties of the mount" : "Properties of the folder"}

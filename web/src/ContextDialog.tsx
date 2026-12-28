@@ -6,13 +6,15 @@ import type { ChatContext, Model, SentMessage, SentPart } from "./types";
 import { CopyButton, Dialog, Switch } from "./ui";
 
 const count = (n: number) => n.toLocaleString();
+
 const share = (n: number, of: number) => {
     const p = (n / (of || 1)) * 100;
+
     return p > 0 && p < 0.1 ? "<0.1%" : `${p.toFixed(1)}%`;
 };
 
 /** One part of the request, in the order it is sent. */
-type Piece = {
+interface Piece {
     name: string;
     group: string;
     fixed: boolean;
@@ -20,7 +22,7 @@ type Piece = {
     preview: string;
     body: ReactNode;
     raw: string;
-};
+}
 
 const GROUPS: Record<string, string> = {
     user: "Your system prompt",
@@ -29,11 +31,13 @@ const GROUPS: Record<string, string> = {
     catalogue: "Tools",
     plugins: "Plugins"
 };
+
 const ROLES: Record<string, [name: string, group: string]> = {
     user: ["You", "Your messages"],
     assistant: ["Reply", "Replies"],
     tool: ["Tool result", "Tool calls and results"]
 };
+
 const CONTEXT = /<context>\n([\s\S]*?)\n<\/context>\s*/g;
 
 const pretty = (json: string) => {
@@ -47,6 +51,7 @@ const pretty = (json: string) => {
 /** Text with the blocks that CalHarness added set apart. */
 function Sent({ text }: { text: string }) {
     const parts = text.split(CONTEXT); // Every second one is what was inside a block.
+
     return parts.map((part, i) =>
         i % 2 ? (
             <aside key={i}>
@@ -71,6 +76,7 @@ const kindOf = (text: string): [name: string, group: string] =>
 function userPieces(m: SentMessage, tools: Map<string, string>): Piece[] {
     const parts: SentPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
     const added: string[] = [];
+
     const rest = parts
         .map((p) =>
             p.type === "text"
@@ -84,12 +90,18 @@ function userPieces(m: SentMessage, tools: Map<string, string>): Piece[] {
                 : p
         )
         .filter((p) => p.type !== "text" || p.text.trim());
-    if (!added.length) return [messagePiece(m, tools)];
+
+    if (!added.length) {
+        return [messagePiece(m, tools)];
+    }
+
     // Pictures are worth 1000 tokens for the server, about 4000 letters.
     const size = (p: SentPart) => (p.type === "text" ? p.text.length : 4000);
     const all = added.reduce((n, t) => n + t.length, 0) + rest.reduce((n, p) => n + size(p), 0) || 1;
+
     const pieces = added.map((text): Piece => {
         const [name, group] = kindOf(text);
+
         return {
             name,
             group,
@@ -100,7 +112,9 @@ function userPieces(m: SentMessage, tools: Map<string, string>): Piece[] {
             raw: `<context>\n${text}\n</context>`
         };
     });
+
     const tokens = Math.max(0, m.tokens - pieces.reduce((n, p) => n + p.tokens, 0));
+
     return rest.length ? [...pieces, messagePiece({ ...m, content: rest, tokens }, tools)] : pieces;
 }
 
@@ -111,6 +125,7 @@ function messagePiece(m: SentMessage, tools: Map<string, string>): Piece {
     const [role, group] = ROLES[m.role] ?? [m.role, "Replies"];
     const tool = m.tool_call_id && tools.get(m.tool_call_id);
     const { tokens, ...raw } = m;
+
     return {
         name: tool ? `Result of ${tool}` : role,
         group,
@@ -151,6 +166,7 @@ function piecesOf(seen: ChatContext): Piece[] {
     const tools = new Map(
         seen.messages.flatMap((m) => (m.tool_calls ?? []).map((c) => [c.id, c.function.name] as const))
     );
+
     return [
         ...seen.sections.map((s): Piece => ({
             name: s.title,
@@ -191,24 +207,31 @@ export function ContextDialog({ chatId, models, onClose }: { chatId: string; mod
     const [only, setOnly] = useState<string | null>(null);
     const [query, setQuery] = useState("");
     const [exact, setExact] = useState(false);
+
     useEffect(() => {
         api<ChatContext>("GET", `/chats/${chatId}/context`).then(setSeen, (e: Error) => setError(e.message));
     }, [chatId]);
+
     const pieces = useMemo(() => (seen ? piecesOf(seen) : []), [seen]);
+
     // The newest message is what most people look for.
     useEffect(() => setAt(Math.max(0, pieces.length - 1)), [pieces]);
 
     const total = pieces.reduce((n, p) => n + p.tokens, 0);
+
     const groups = [...new Set(pieces.map((p) => p.group))].map((name) => ({
         name,
         tokens: pieces.reduce((n, p) => n + (p.group === name ? p.tokens : 0), 0)
     }));
+
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+
     const shown = pieces
         .map((p, i) => ({ p, i }))
         .filter(
             ({ p }) => (!only || p.group === only) && words.every((w) => `${p.name} ${p.raw}`.toLowerCase().includes(w))
         );
+
     const visible = new Set(shown.map(({ i }) => i));
     const largest = Math.max(1, ...pieces.map((p) => p.tokens));
     const current = pieces[visible.has(at) ? at : (shown[0]?.i ?? -1)];
@@ -351,9 +374,14 @@ export function ContextDialog({ chatId, models, onClose }: { chatId: string; mod
                             <div
                                 onKeyDown={(e) => {
                                     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-                                    if (!step) return;
+
+                                    if (!step) {
+                                        return;
+                                    }
+
                                     e.preventDefault();
                                     const next = shown[shown.findIndex(({ p }) => p === current) + step];
+
                                     if (next) {
                                         setAt(next.i);
                                         document.querySelector<HTMLElement>(`[data-piece="${next.i}"]`)?.focus();

@@ -10,9 +10,9 @@ import pytest
 
 from .conftest import path_of
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say
 from .test_browser_look import settings
-from .test_plugins import chance, forge, start, until  # noqa: F401
+from .test_plugins import chance, forge, start, until
 
 MANIFEST = {
     "name": "Counter",
@@ -546,12 +546,15 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
     entry.get_by_label("Upscale by").press("Enter")
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "forge-preset.png")
+
     # A size pasted into one half fills both, each within its range.
-    paste = lambda field, text: (
-        page.evaluate("t => navigator.clipboard.writeText(t)", text),
-        field.click(),
-        page.keyboard.press("Control+v"),
-    )  # noqa: E731
+    def paste(field, text):
+        return (
+            page.evaluate("t => navigator.clipboard.writeText(t)", text),
+            field.click(),
+            page.keyboard.press("Control+v"),
+        )
+
     paste(entry.get_by_label("Resize width to"), "1440 × 99999")
     expect(entry.get_by_label("Resize width to")).to_have_value("1440")
     expect(entry.get_by_label("Resize height to")).to_have_value("8192")
@@ -691,9 +694,10 @@ def test_a_size_the_model_chose(page, client, forge_on, forge):
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
     fresh(page)
-    block = lambda size: (
-        f"show me\n```forgeui\n<id>pier</id>\n<title>Pier</title>\n<size>{size}</size>\n<positive>\na pier\n</positive>\n```"
-    )  # noqa: E731
+
+    def block(size):
+        return f"show me\n```forgeui\n<id>pier</id>\n<title>Pier</title>\n<size>{size}</size>\n<positive>\na pier\n</positive>\n```"
+
     say(page, block("1280x720"))
     card = page.get_by_role("region", name="Pier", exact=True).last
     size = card.get_by_label("Size for Pier", exact=True)
@@ -721,9 +725,10 @@ def test_a_quality_the_model_chose(page, client, forge_on, forge):
         },
     )
     fresh(page)
-    block = lambda name, more="": (
-        f"show me\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<preset>X</preset>{more}\n<positive>\na pier\n</positive>\n```"
-    )  # noqa: E731
+
+    def block(name, more=""):
+        return f"show me\n```forgeui\n<id>{name.lower()}</id>\n<title>{name}</title>\n<preset>X</preset>{more}\n<positive>\na pier\n</positive>\n```"
+
     say(page, block("Usual"))
     expect(page.get_by_label("Quality for Usual").locator("option:checked")).to_have_text("Recommended, 832 × 1216")
     say(page, block("Pier", "\n<size>16:9</size>\n<quality>High</quality>"))
@@ -877,10 +882,14 @@ def test_detectors_of_a_preset(page, client, forge_on, forge):
         "model": "face_yolov8n.pt",
         "confidence": 0.45,
     }
+
     # Down by a button, and back up by dragging.
-    faces = lambda: [
-        d["model"][:4] for d in client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]["detectors"]
-    ]  # noqa: E731
+    def faces():
+        return [
+            d["model"][:4]
+            for d in client.call("GET", "/api/plugins")["plugins"][0]["values"]["presets"][1]["detectors"]
+        ]
+
     box.get_by_role("button", name="Move Detector 1 down").click()
     page.wait_for_timeout(300)
     assert faces()[:3] == ["hand", "face", "hand"]
@@ -1096,7 +1105,7 @@ def test_pictures_named_in_a_message(page, client, forge_on, forge):
     client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}"}})
     say(page, "hello")
     finished(page, "You said")
-    message, chat = last(page).get_attribute("data-message-id"), client.call("GET", "/api/chats")[0]["id"]
+    message = last(page).get_attribute("data-message-id")
     client.call(
         "PATCH", f"/api/messages/{message}", {"texts": {"0": BLOCK.replace("night city", "night city, very slow")}}
     )
@@ -1911,13 +1920,16 @@ def test_several_questions_do_not_share_their_choices(page, client, forge_on, fo
     page.reload()
     asks = page.get_by_role("region", name=re.compile("^Allow "))
     expect(asks).to_have_count(3)
-    chosen = lambda: [
-        [
-            r.evaluate("e => e.closest('label').innerText.split('\\n')[0]")
-            for r in ask.locator("input[type=radio]:checked").all()
+
+    def chosen():
+        return [
+            [
+                r.evaluate("e => e.closest('label').innerText.split('\\n')[0]")
+                for r in ask.locator("input[type=radio]:checked").all()
+            ]
+            for ask in asks.all()
         ]
-        for ask in asks.all()
-    ]  # noqa: E731
+
     before = chosen()
     assert all(len(c) == 3 for c in before), before  # How, which preset, and whether to ask again: each has one.
     asks.nth(0).get_by_label(re.compile("^Show me")).check()
@@ -1935,7 +1947,7 @@ def test_several_questions_do_not_share_their_choices(page, client, forge_on, fo
     assert [c[0] for c in chosen()] == [after[1][0], "Show me the edit first"]
 
 
-def test_pictures_that_were_cut_off_are_offered(page, client, forge):  # noqa: F811
+def test_pictures_that_were_cut_off_are_offered(page, client, forge):
     client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}"}})
     chat = client.new_chat("fake-good")
     message = client.send(chat, "Here")
@@ -1985,7 +1997,7 @@ def other_script(page, old: str, new: str) -> None:
     )
 
 
-def test_a_card_that_is_slow_to_draw_is_still_shown(page, client, forge_on):  # noqa: F811
+def test_a_card_that_is_slow_to_draw_is_still_shown(page, client, forge_on):
     """It was looked at once, after 0.3 seconds, and then called empty for good."""
     other_script(
         page,
@@ -2002,7 +2014,7 @@ def test_a_card_that_is_slow_to_draw_is_still_shown(page, client, forge_on):  # 
     expect(notice).to_have_count(0)
 
 
-def test_an_old_page_says_that_it_is_old(page, client, forge_on):  # noqa: F811
+def test_an_old_page_says_that_it_is_old(page, client, forge_on):
     one = "component: function One({ props }) {"
     other_script(page, one, one + " if (!window.fixed) return null;")
     fresh(page)

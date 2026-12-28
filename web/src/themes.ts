@@ -15,6 +15,7 @@ type Side = [
     type: string,
     comment: string
 ];
+
 const side = (colours: string) => colours.split(" ").map((c) => `#${c}`) as Side;
 const theme = (name: string, light: string, dark: string) => ({ name, light: side(light), dark: side(dark) });
 
@@ -175,21 +176,31 @@ export const THEMES = {
         "1c1612 15100d e8dccb d2a06d d99a66 b0bf78 e2b56c 86bdb6 cfa0ba 87786a"
     )
 };
+
 export type ThemeId = keyof typeof THEMES;
 /** Colours the user picked: background, side background, text and accent. */
 export type OwnSide = [bg: string, side: string, text: string, accent: string];
-export type Own = { light: OwnSide; dark: OwnSide };
+
+export interface Own {
+    light: OwnSide;
+    dark: OwnSide;
+}
+
 /** A theme's name, or "own" for the user's. */
 export type AnyTheme = ThemeId | "own";
 export const nameOfTheme = (id: AnyTheme) => (id === "own" ? "Your own" : THEMES[id].name);
+
 export const sideOf = (id: AnyTheme, dark: boolean): OwnSide =>
     id === "own" ? sideOf("ember", dark) : (THEMES[id][dark ? "dark" : "light"].slice(0, 4) as OwnSide);
+
 /** Palettes of the version before this one. */
 export const OLD: Record<string, ThemeId> = { slate: "nord", midnight: "tokyo", mocha: "claude", plum: "rosepine" };
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
 export function mix(a: string, b: string, share: number): string {
     const [x, y] = [channels(a), channels(b)];
+
     return `#${x
         .map((v, i) =>
             Math.round(v + (y[i] - v) * share)
@@ -198,21 +209,30 @@ export function mix(a: string, b: string, share: number): string {
         )
         .join("")}`;
 }
+
 function luminance(hex: string): number {
     const [r, g, b] = channels(hex).map((v) =>
         v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4
     );
+
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
 export function contrast(a: string, b: string): number {
     const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+
     return (x + 0.05) / (y + 0.05);
 }
+
 /** Moves a colour away from the background until it can be read there. */
 function readable(colour: string, on: string, wanted: number): string {
     const end = luminance(on) < 0.18 ? "#ffffff" : "#000000";
     let out = colour;
-    for (let share = 0.05; contrast(out, on) < wanted && share <= 1; share += 0.05) out = mix(colour, end, share);
+
+    for (let share = 0.05; contrast(out, on) < wanted && share <= 1; share += 0.05) {
+        out = mix(colour, end, share);
+    }
+
     return out;
 }
 
@@ -241,15 +261,19 @@ export function colours(
     // The surface that is closest to the text decides how strong the text must be.
     const surfaces = [hover, sideBg, bubble].sort((a, b) => luminance(a) - luminance(b));
     const worst = surfaces[dark ? 2 : 0];
+
     const main = readable(
         level === "high" ? mix(ink, dark ? "#ffffff" : "#000000", 0.6) : mix(ink, bg, text),
         worst,
         7
     );
+
     const strong = readable(picked, worst, 4.5);
+
     const syntax = THEMES[code === "own" ? "ember" : code][dark ? "dark" : "light"]
         .slice(4)
         .map((c) => readable(c, sideBg, 4.5));
+
     return {
         bg,
         side: sideBg,
@@ -275,5 +299,6 @@ export function colours(
 /** For charts. OpenUI starts from the middle of the list, so the two that differ most are there. */
 export function chartColours(id: AnyTheme, dark: boolean, accent = "", mine?: Own): string[] {
     const c = colours(id, dark, "normal", accent, id, mine);
+
     return [...new Set([c.n, c.t, c.accent, c.s, c.f, c.k])];
 }

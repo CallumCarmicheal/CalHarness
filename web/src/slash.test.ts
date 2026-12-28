@@ -24,6 +24,7 @@ const COMMANDS: Command[] = [
     },
     { id: "dark", group: "", title: "Dark mode" }
 ];
+
 const read = (text: string) => readSlash(text, () => COMMANDS);
 
 test("finds commands while they are typed", () => {
@@ -32,6 +33,7 @@ test("finds commands while they are typed", () => {
             COMMANDS.filter((c) => c.slash),
             q
         ).map((c) => c.id);
+
     expect(names("")).toEqual(["new", "rename", "retry", "model"]);
     expect(names("re")).toEqual(["rename", "retry"]);
     expect(names("title")).toEqual(["rename"]);
@@ -57,17 +59,22 @@ test("knows a command from text", () => {
         " /what is this",
         "/2+2",
         "/2 apples"
-    ])
+    ]) {
         expect(read(text)).toBeNull();
+    }
+
     expect(read("/")).toMatchObject({ state: "name", query: "" });
+
     expect([read("/new "), read("/new and more")]).toMatchObject([
         { state: "name", items: [{ id: "new" }], after: "" },
         { state: "name", items: [{ id: "new" }], after: "and more" }
     ]);
+
     expect(read("/what is this")).toMatchObject({ state: "name", items: [], after: "is this" });
     expect(read("/Rename ")).toMatchObject({ state: "rest", rest: "", items: null });
     expect(read("/title My  lamp\nx")).toMatchObject({ state: "rest", rest: "My  lamp\nx" });
     const model = read("/model be");
+
     expect(model?.state === "rest" && model.items?.map((c) => c.id)).toEqual(["b"]);
 });
 
@@ -82,12 +89,16 @@ test("commands of plugins have its name before a colon", () => {
             ask: { placeholder: "", empty: true, run: () => {} }
         }
     ];
+
     expect(readSlash("/forge:gen a red fox", () => forge)).toMatchObject({
         state: "rest",
         rest: "a red fox",
         command: { id: "gen" }
     });
-    for (const typed of ["/forge", "/forge:", "/gen"])
+
+    for (const typed of ["/forge", "/forge:", "/gen"]) {
         expect(readSlash(typed, () => forge)).toMatchObject({ state: "name", items: [{ id: "gen" }] });
+    }
+
     expect(readSlash("/a:b:c", () => forge)).toBeNull();
 });

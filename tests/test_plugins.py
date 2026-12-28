@@ -14,9 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.prompt import build_messages
-
 from server.plugins import blocks_in
+from server.prompt import build_messages
 
 from .conftest import Served, free_port, path_of
 from .fake_forge import create_forge
@@ -281,11 +280,14 @@ def test_own_plugins(client, tmp_path):
 
 def test_a_command_puts_its_result_below_the_last_reply(forged, forge):
     chat, message = reply_with(forged, "hello")
-    run = lambda **b: forged.http.post(
-        f"/api/chats/{chat}/command",
-        json={"plugin": "forge", "command": "generate", "text": "a red boat", **b},
-        headers={"Origin": forged.base},
-    )  # noqa: E731
+
+    def run(**b):
+        return forged.http.post(
+            f"/api/chats/{chat}/command",
+            json={"plugin": "forge", "command": "generate", "text": "a red boat", **b},
+            headers={"Origin": forged.base},
+        )
+
     assert forged.call("GET", "/api/plugins")["plugins"][0]["commands"][0]["input"] is True
     assert run(text=" ").status_code == run(command="nope").status_code == 400
     assert run().status_code == 202
@@ -486,9 +488,12 @@ def test_stopping_hits_only_ones_own_picture(forged, forge):
     state = forge.app.state
     state.interrupts.clear()
     chat, message = reply_with(forged, "```forgeui\nslow\n```")
-    stop = lambda: forged.call(
-        "POST", f"/api/messages/{message}/extras/{forged.message(chat, message)['extras'][-1]['id']}/stop"
-    )  # noqa: E731
+
+    def stop():
+        return forged.call(
+            "POST", f"/api/messages/{message}/extras/{forged.message(chat, message)['extras'][-1]['id']}/stop"
+        )
+
     begin(forged, message, "review")
     while not state.now:
         time.sleep(0.02)
@@ -708,9 +713,10 @@ def test_a_size_and_hires_over_the_preset(forged, forge):
 
 def test_a_tool_for_the_model(forged, forge, requests):
     chat = forged.new_chat()
-    call = lambda **args: (
-        "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})
-    )  # noqa: E731
+
+    def call(**args):
+        return "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})
+
     message = forged.send(chat, call(), wait=False)
     part = wait_part(forged, chat, message, "approval")
     assert part["ask"]["controls"][0]["default"] == "generate" and part["ask"]["details"] == ["a tower"]
@@ -1291,12 +1297,12 @@ def test_an_edit_in_another_size(editing, forge):
     assert at(preset="k", size="1:1", quality="High")[0] == (1280, 1280) and at(preset="k", width=1360, height=768)[
         0
     ] == (1360, 768)
-    call = lambda **args: (
-        "call plugin_forge__edit_image "
-        + json.dumps(
+
+    def call(**args):
+        return "call plugin_forge__edit_image " + json.dumps(
             {"title": "Blue car", "pictures": ["#img:1"], "instruction": "Make it blue.", "older": True, **args}
         )
-    )  # noqa: E731
+
     client.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Show the prompt", "default_edit": "k"}})
     part = tool_parts(client.message(chat, client.send(chat, call(size="16:9", quality="High"))))[0]
     assert part["status"] == "done", part["result"]
@@ -1369,9 +1375,12 @@ def test_an_edit_runs_again_and_outlives_its_source(editing, forge):
 
 def test_the_model_edits(editing, forge, requests):
     client, chat, message = editing
-    call = lambda **args: (
-        "call plugin_forge__edit_image " + json.dumps({"title": "Blue car", "instruction": "make it blue", **args})
-    )  # noqa: E731
+
+    def call(**args):
+        return "call plugin_forge__edit_image " + json.dumps(
+            {"title": "Blue car", "instruction": "make it blue", **args}
+        )
+
     client.call("PATCH", "/api/plugins/forge", {"settings": {"default_edit": "k"}})
     message = client.send(chat, call(pictures=["#img:1"]), wait=False)
     part = wait_part(client, chat, message, "approval")
@@ -1445,7 +1454,7 @@ def test_the_model_goes_on_with_the_latest_picture(editing, forge):
     )
     assert (
         text[2].endswith(f"Give her a scarf [changed since, now #{jumper['tag']}.1]")
-        and text[3] == f"- #img:1: attached by the user"
+        and text[3] == "- #img:1: attached by the user"
     )
     assert len(said("last_pictures", count=1)[0].splitlines()) == 2
     assert f"#{jumper['tag']}" in edit("Hat", ["img:1"])[0]  # Over both steps.
@@ -1583,9 +1592,12 @@ def test_compact_and_full_details(forged, requests, monkeypatch):
     limit = "Adult content is only ever about adults."
     assert prompt.count(limit) == 1  # In both, and with no preset.
     chat = forged.new_chat()
-    read = lambda name: tool_parts(
-        forged.message(chat, forged.send(chat, f'call plugin_forge__read_image_guide {{"chapter": "{name}"}}'))
-    )[0]["result"]  # noqa: E731
+
+    def read(name):
+        return tool_parts(
+            forged.message(chat, forged.send(chat, f'call plugin_forge__read_image_guide {{"chapter": "{name}"}}'))
+        )[0]["result"]
+
     assert "and photorealism**" in read("anima") and "There is no chapter “sdxl”. There are: general, anima" in read(
         "sdxl"
     )
@@ -1835,9 +1847,12 @@ def decide(client, chat, part, **answers):
 
 def test_edits_need_not_be_asked_about_again(editing, forge):
     client, chat, message = editing
-    direct = lambda of="": next(p for p in client.call("GET", f"/api/plugins{of}")["plugins"] if p["id"] == "forge")[
-        "values"
-    ]["direct"]  # noqa: E731
+
+    def direct(of=""):
+        return next(p for p in client.call("GET", f"/api/plugins{of}")["plugins"] if p["id"] == "forge")["values"][
+            "direct"
+        ]
+
     message, part = edit_asked(client, chat, pictures=["img:1"])
     again = next(c for c in part["ask"]["controls"] if c["id"] == "access")
     assert again["default"] == "again" and [o["value"] for o in again["options"]] == ["again", "chat", "always"]
@@ -1900,12 +1915,15 @@ def test_only_who_may_makes_it_last(editing):
         "again",
         "chat",
     ]
-    say = lambda access, expect: bob.call(
-        "POST",
-        f"/api/chats/{chat}/approve",
-        {"call_id": part["call_id"], "decision": "once", "answers": {"way": ["show"], "access": access}},
-        expect=expect,
-    )  # noqa: E731
+
+    def say(access, expect):
+        return bob.call(
+            "POST",
+            f"/api/chats/{chat}/approve",
+            {"call_id": part["call_id"], "decision": "once", "answers": {"way": ["show"], "access": access}},
+            expect=expect,
+        )
+
     for form in (["chat"], "chat", ["always"], "always"):  # A list is what the page sends.
         say(form, 403)
     say(["again"], 200)
@@ -1934,10 +1952,13 @@ def test_the_model_waits_for_a_picture_and_looks_at_it(editing, forge, requests)
     client, chat, message = editing
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
     client.call("PATCH", "/api/settings", {"tool_timeout": 1})  # That is for tools that hang.
-    call = lambda name, **args: (
-        id := client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)),
-        tool_parts(client.message(chat, id))[0],
-    )  # noqa: E731
+
+    def call(name, **args):
+        return (
+            id := client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)),
+            tool_parts(client.message(chat, id))[0],
+        )
+
     scarf, _ = call("edit_image", title="Scarf", pictures=["img:1"], instruction="very slow scarf")
     _, waited = call("wait_for_picture")
     tag = client.message(chat, scarf)["extras"][-1]["tag"]
@@ -1995,9 +2016,10 @@ def test_several_pictures_of_one_edit(editing, forge):
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
     tags = [change(client, chat, message, "a red scarf", id="scarf")["tag"] for _ in range(3)]
     assert tags == ["forge:scarf-1", "forge:scarf-1.2", "forge:scarf-1.3"]
-    said = lambda name, **args: tool_parts(
-        client.message(chat, client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)))
-    )[0]  # noqa: E731
+
+    def said(name, **args):
+        return tool_parts(client.message(chat, client.send(chat, f"call plugin_forge__{name} " + json.dumps(args))))[0]
+
     assert said("last_pictures")["result"].count("[the latest]") == 3
     assert (
         "several new versions: #forge:scarf-1.1, #forge:scarf-1.2, #forge:scarf-1.3"
@@ -2021,15 +2043,18 @@ def test_a_picture_the_user_names_is_taken_as_it_is(editing, forge):
     client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": [KLEIN], "direct": "Generate"}})
     old = change(client, chat, message, "a red scarf", id="scarf")["tag"] + ".1"
     newer = change(client, chat, message, "a hat", [old], id="hat")["tag"] + ".1"
-    edit = lambda words, picture=old: tool_parts(
-        client.message(
-            chat,
-            client.send(
+
+    def edit(words, picture=old):
+        return tool_parts(
+            client.message(
                 chat,
-                f"call plugin_forge__edit_image {json.dumps({'title': f'Blue{words}', 'instruction': 'blue', 'pictures': [picture]})}",
-            ),
-        )
-    )[0]["result"]  # noqa: E731
+                client.send(
+                    chat,
+                    f"call plugin_forge__edit_image {json.dumps({'title': f'Blue{words}', 'instruction': 'blue', 'pictures': [picture]})}",
+                ),
+            )
+        )[0]["result"]
+
     # The model alone: it hears of the newer one. The test names no picture with # here.
     assert f"#{old} was changed since" in edit("") and f"Its newest version is #{newer}" in edit("")
     assert "It is queued as" in edit(f", from #{old}")
@@ -2043,10 +2068,13 @@ def test_many_pictures_of_one_run(editing, forge):
         "/api/plugins/forge",
         {"settings": {"presets": [{**PLAIN, "count": 10}, KLEIN], "direct": "Generate", "default_edit": "k"}},
     )
-    said = lambda name, **args: (
-        id := client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)),
-        tool_parts(client.message(chat, id))[0],
-    )[1]  # noqa: E731
+
+    def said(name, **args):
+        return (
+            id := client.send(chat, f"call plugin_forge__{name} " + json.dumps(args)),
+            tool_parts(client.message(chat, id))[0],
+        )[1]
+
     said("generate_image", id="fox", title="Fox", positive="a fox", preset="Old")
     waited = said("wait_for_picture")["result"]
     assert "#forge:fox-1.1 to #forge:fox-1.10 (10 pictures)" in (
@@ -2134,10 +2162,15 @@ def test_a_number_is_never_given_twice(editing, forge):
     after = change(client, chat, message, "x", ["forge:scarf-1.3"], id="hat")
     assert after["from"][0]["tag"] == "forge:scarf-1.3"
     assert "no picture #forge:scarf-1.2" in change(client, chat, message, pictures=["forge:scarf-1.2"], ok=400)["error"]
+
     # The same for what the user attached, also when its message is gone.
-    photo = lambda n: client.call(
-        "POST", "/api/attachments", {"name": "b.png", "data": base64.b64encode(png((n, 200, 30), (300, 200))).decode()}
-    )  # noqa: E731
+    def photo(n):
+        return client.call(
+            "POST",
+            "/api/attachments",
+            {"name": "b.png", "data": base64.b64encode(png((n, 200, 30), (300, 200))).decode()},
+        )
+
     asked = client.send(chat, "look", attachments=[photo(1)])
     client.call("DELETE", f"/api/messages/{client.message(chat, asked)['parent_id']}")
     asked = client.send(chat, "look", attachments=[photo(2)])
@@ -2307,9 +2340,10 @@ def test_a_picture_in_the_size_the_model_chose(forged, forge):
         },
     )
     chat = forged.new_chat()
-    call = lambda **args: (
-        "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})
-    )  # noqa: E731
+
+    def call(**args):
+        return "call plugin_forge__generate_image " + json.dumps({"title": "Tower", "positive": "a tower", **args})
+
     part = tool_parts(forged.message(chat, forged.send(chat, call(size="widescreen"))))[0]
     assert (
         "Its size is 1344 × 768, 16:9, before the hires fix." in part["result"]

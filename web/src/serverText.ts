@@ -32,6 +32,7 @@ const plain = (name: string) =>
         .replace(/\.(exe|cmd|bat|py|js|mjs|ts)$/, "")
         .replace(/[^a-z0-9_-]+/g, "-")
         .replace(/^-+|-+$/g, "");
+
 const short = (name: string) =>
     plain(name)
         .replace(/^(mcp-server|server|mcp)-(?=.)/, "")
@@ -43,43 +44,62 @@ function nameOf(words: string[]): string {
             .split(/[\\/]/)
             .at(-1)!
             .replace(/(?<=.)@.*$/, "");
+
     const found = words.find((w) => !w.startsWith("-") && !LAUNCHERS.has(plain(base(w)))) ?? words[0];
+
     return short(base(found));
 }
 
-export type Made = { name: string; json: string };
+export interface Made {
+    name: string;
+    json: string;
+}
 
 /** Null when the text is JSON already, or empty. */
 export function serverFrom(text: string): Made | null {
     const line = text.trim();
-    if (!line || line.startsWith("{") || /^"[^"]*"\s*:/.test(line)) return null;
-    let name: string, config: object;
+
+    if (!line || line.startsWith("{") || /^"[^"]*"\s*:/.test(line)) {
+        return null;
+    }
+
+    let name: string;
+    let config: object;
+
     if (/^https?:\/\/\S+$/.test(line)) {
         let url: URL;
+
         try {
             url = new URL(line);
         } catch {
             return null;
         }
+
         const last = url.pathname
             .split("/")
             .filter((p) => p && !/^(mcp|sse|v\d+|api)$/.test(p))
             .at(-1);
+
         name = short(last ?? url.hostname.replace(/^(www|mcp|api)\./, "").split(".")[0]);
         config = { url: line };
     } else {
         const words = splitCommand(line.replace(/\\?\r?\n/g, " "));
         const env: Record<string, string> = {};
+
         while (words.length > 1 && /^[A-Za-z_]\w*=/.test(words[0])) {
             const [, key, value] = words.shift()!.match(/^(\w+)=(.*)$/s)!;
+
             env[key] = value;
         }
+
         name = nameOf(words);
+
         config = {
             command: words[0],
             ...(words.length > 1 ? { args: words.slice(1) } : {}),
             ...(Object.keys(env).length ? { env } : {})
         };
     }
+
     return { name, json: JSON.stringify({ mcpServers: { [name]: config } }, null, 2) };
 }

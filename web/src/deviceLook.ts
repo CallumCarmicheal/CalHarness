@@ -10,7 +10,9 @@ import { readAppearance, type Appearance } from "./appearance";
 const DAYS = 400; // The longest that browsers keep one. Each visit starts it anew.
 const LIMIT = 4096;
 const ORIGINAL = readAppearance(null);
+
 export const WITH_ACCOUNT = ["css", "colours"] as const;
+
 const KEYS = (Object.keys(ORIGINAL) as (keyof Appearance)[]).filter(
     (k) => !(WITH_ACCOUNT as readonly string[]).includes(k)
 );
@@ -28,10 +30,17 @@ export const packed = (look: Appearance) =>
     );
 
 export function unpacked(value: string): Appearance | null {
-    if (!value || value.length > LIMIT) return null;
+    if (!value || value.length > LIMIT) {
+        return null;
+    }
+
     try {
         const given: unknown = JSON.parse(decodeURIComponent(value));
-        if (typeof given !== "object" || !given || Array.isArray(given)) return null;
+
+        if (typeof given !== "object" || !given || Array.isArray(given)) {
+            return null;
+        }
+
         return readAppearance(
             Object.fromEntries(
                 KEYS.filter((k) => Object.hasOwn(given, k)).map((k) => [k, (given as Record<string, unknown>)[k]])
@@ -43,8 +52,9 @@ export function unpacked(value: string): Appearance | null {
 }
 
 export function deviceLook(user: string): Appearance | null {
-    const start = `${nameFor(user)}=`,
-        found = document.cookie.split("; ").find((c) => c.startsWith(start));
+    const start = `${nameFor(user)}=`;
+    const found = document.cookie.split("; ").find((c) => c.startsWith(start));
+
     return found ? unpacked(found.slice(start.length)) : null;
 }
 

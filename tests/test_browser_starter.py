@@ -8,18 +8,17 @@ import sys
 import httpx2
 
 from server import starter
-
 from server.app import create_app
 from server.config import Config
 
 from .conftest import Client, Served, free_port
-from .test_browser import SHOTS, browser, enter, expect  # noqa: F401
+from .test_browser import SHOTS, browser, enter, expect
 from .test_browser_look import settings
 from .test_compaction import wait_for
 from .test_starter import claimed
 
 
-def test_restart_button(browser, tmp_path):  # noqa: F811
+def test_restart_button(browser, tmp_path):
     port = free_port()
     program = subprocess.Popen(
         [sys.executable, "-m", "server"],
@@ -72,7 +71,7 @@ def test_restart_button(browser, tmp_path):  # noqa: F811
     wait_for(lambda: about() is None, "the end")
 
 
-def test_open_pages_load_anew_after_a_restart(browser, tmp_path):  # noqa: F811
+def test_open_pages_load_anew_after_a_restart(browser, tmp_path):
     """Also when it was restarted in its window, and with the files that are there by then."""
     web, port = tmp_path / "web", free_port()
     shutil.copytree(starter.ROOT / "web" / "dist", web)

@@ -7,7 +7,7 @@ from datetime import datetime
 
 from server import variables
 
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 
 
 def test_filling():
@@ -32,7 +32,7 @@ def test_a_chat_keeps_its_day(client, requests):
     assert "Changed" not in json.dumps(client.state(chat)["messages"][-1]["usage"])
 
 
-def test_on_the_page(page, client):  # noqa: F811
+def test_on_the_page(page, client):
     page.get_by_role("button", name="App settings").click()
     dialog = page.get_by_role("dialog", name="Settings")
     dialog.get_by_role("radio", name="Chat", exact=True).check()

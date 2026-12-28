@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 
-type Node = { type: string; value?: string; properties?: { className?: string[] }; children?: Node[] };
+interface Node {
+    type: string;
+    value?: string;
+    properties?: { className?: string[] };
+    children?: Node[];
+}
+
 export type Highlighted = { nodes: Node[]; language: string } | null;
 type Highlight = (code: string, label: string, guess: boolean) => Highlighted;
 
 /** Longer code stays plain, since colouring it on every new word would make typing lag. */
 const LIMIT = 60_000;
+
 /** What to look for in a block without a label. More choices only make the guess worse. */
 const GUESS = [
     "python",
@@ -27,6 +34,7 @@ const GUESS = [
     "ruby",
     "lua"
 ];
+
 const NAMES: Record<string, string> = {
     javascript: "JavaScript",
     typescript: "TypeScript",
@@ -56,14 +64,24 @@ let loading: Promise<void> | null = null;
 
 async function load() {
     const { lowlight } = await import("./languages");
+
     ready = (code, label, guess) => {
-        if (code.length > LIMIT) return null;
-        if (label)
+        if (code.length > LIMIT) {
+            return null;
+        }
+
+        if (label) {
             return lowlight.registered(label)
                 ? { nodes: lowlight.highlight(label, code).children as Node[], language: label }
                 : null;
-        if (!guess || code.trim().length < 12) return null;
+        }
+
+        if (!guess || code.trim().length < 12) {
+            return null;
+        }
+
         const found = lowlight.highlightAuto(code, { subset: GUESS });
+
         return (found.data?.relevance ?? 0) >= 5 && found.data?.language
             ? { nodes: found.children as Node[], language: found.data.language }
             : null;
@@ -73,17 +91,24 @@ async function load() {
 /** The highlighter is loaded when the first code block appears. */
 export function useHighlight(): Highlight | null {
     const [, refresh] = useState(0);
+
     useEffect(() => {
-        if (ready) return;
+        if (ready) {
+            return;
+        }
+
         let shown = true;
+
         (loading ??= load()).then(
             () => shown && refresh(1),
             () => {}
         );
+
         return () => {
             shown = false;
         };
     }, []);
+
     return ready;
 }
 

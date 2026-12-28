@@ -8,27 +8,36 @@ import type { Energy, Gpu, MonitorPoint, MonitorState, ProgramUse, RequestRow, R
 import type { Settings } from "./types";
 import { Choice, IconButton } from "./ui";
 
-const POINTS = 180,
-    SHORT = 8;
-const GB = 1024 ** 3,
-    MB = 1024 ** 2;
+const POINTS = 180;
+const SHORT = 8;
+
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+
 const n = (value: number, digits = 0) =>
     value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
 const speed = (v: number) => n(v, v < 100 ? 1 : 0);
 const gb = (bytes: number) => n(bytes / GB, 1);
 const mb = (bytes: number) => n(bytes / MB, bytes < 10 * MB ? 1 : 0);
 const k = (tokens: number) => (tokens < 1000 ? String(tokens) : `${n(tokens / 1000, tokens < 100_000 ? 1 : 0)}k`);
 const duration = (s: number) => (s < 60 ? `${n(s, 1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+
 const sum = (values: (number | null | undefined)[]) => {
     const known = values.filter((v) => v != null);
+
     return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
+
 const mean = (values: (number | null | undefined)[]) => {
     const s = sum(values);
+
     return s === null ? null : s / values.filter((v) => v != null).length;
 };
+
 const most = (values: (number | null | undefined)[]) => {
     const known = values.filter((v) => v != null);
+
     return known.length ? Math.max(...known) : null;
 };
 
@@ -40,19 +49,27 @@ type Live = Omit<MonitorState, "energy"> & {
     rows: RequestRow[];
     /** Null when the server is from before it was measured. */ energy: Energy | null;
 };
+
 /** What the user pays for electricity. */
-type Price = { perKwh: number; currency: string };
+interface Price {
+    perKwh: number;
+    currency: string;
+}
 
 /** The server only measures while this is open. */
 function useMonitor() {
     const [live, setLive] = useState<Live | null>(null);
     const [online, setOnline] = useState(true);
+
     useEffect(() => {
         const source = new EventSource("/api/monitor/events");
+
         source.onopen = () => setOnline(true);
         source.onerror = () => setOnline(false);
+
         source.onmessage = ({ data }) => {
             const next = JSON.parse(data) as MonitorState;
+
             setLive((old) => ({
                 ...next,
                 hardware: next.hardware ?? old?.hardware ?? null,
@@ -62,17 +79,19 @@ function useMonitor() {
                 points: next.history ?? [...(old?.points ?? []), next.point].slice(-POINTS)
             }));
         };
+
         return () => source.close();
     }, []);
+
     return { live, online };
 }
 
-type Series = {
+interface Series {
     points: MonitorPoint[];
     of: (p: MonitorPoint) => number | null;
     show: (value: number) => string;
     /** Without it the scale fits the highest value. */ max?: number;
-};
+}
 
 /** The last minutes as a line. Pointing at it tells the value of that moment. */
 function Line({ points, of, show, max, label, tall }: Series & { label: string; tall?: boolean }) {
@@ -85,19 +104,31 @@ function Line({ points, of, show, max, label, tall }: Series & { label: string; 
     const y = (v: number) => 100 - Math.min(1, v / top) * 96;
     // A gap in the numbers stays a gap in the line.
     const runs: number[][] = [];
+
     values.forEach((v, i) => {
-        if (v === null) return;
-        if (i && values[i - 1] !== null && runs.length) runs.at(-1)!.push(i);
-        else runs.push([i]);
+        if (v === null) {
+            return;
+        }
+
+        if (i && values[i - 1] !== null && runs.length) {
+            runs.at(-1)!.push(i);
+        } else {
+            runs.push([i]);
+        }
     });
+
     const path = (run: number[]) =>
         run.map((i, at) => `${at ? "L" : "M"}${x(i).toFixed(2)},${y(values[i]!).toFixed(2)}`).join("");
+
     const value = at === null ? null : values[at];
+
     const move = (e: React.PointerEvent) => {
         const box = e.currentTarget.getBoundingClientRect();
         const i = Math.round(((e.clientX - box.x) / box.width) * (span - 1)) - (span - points.length);
+
         setAt(i >= 0 && i < points.length ? i : null);
     };
+
     return (
         <div className={`line ${tall ? "tall" : ""}`} onPointerMove={move} onPointerLeave={() => setAt(null)}>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${label}, last minutes`}>
@@ -168,13 +199,16 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
     const lastRead = same.find((r) => fresh(r) >= 256) ?? same[0];
     const asked = running.flatMap((r) => (r.prompt?.speed ? [r.prompt] : []))[0];
     const reads = running.flatMap((r) => (r.reading ? [r.reading] : []));
-    const memory = sum(gpus.map((g) => g.memory?.total)),
-        limit = sum(gpus.map((g) => g.power_limit)),
-        power = sum(gpus.map((g) => g.power));
+
+    const memory = sum(gpus.map((g) => g.memory?.total));
+    const limit = sum(gpus.map((g) => g.power_limit));
+    const power = sum(gpus.map((g) => g.power));
+
     const [first] = gpus as (Gpu | undefined)[];
     const names = gpus.length === 1 ? first!.name.replace(/^NVIDIA /, "") : `${gpus.length} graphics cards`;
     const noGpu = hardware ? "No NVIDIA card" : "…";
     const tokens = (v: number) => `${speed(v)} tokens/s`;
+
     const readSub = reads.length
         ? `${k(sum(reads.map((r) => r.read))!)} of ${k(sum(reads.map((r) => r.total))!)} tokens`
         : asked
@@ -182,6 +216,7 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
           : lastRead
             ? `${n(fresh(lastRead))} new tokens${lastRead.reused ? `, ${n(lastRead.reused)} reused` : ""}`
             : "";
+
     const vramTile: Tile =
         only && only.vram !== null
             ? {
@@ -211,6 +246,7 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
                   none: noGpu,
                   sub: memory ? `${gb(memory - sum(gpus.map((g) => g.memory?.used))!)} GB free` : ""
               };
+
     const ramTile: Tile = only
         ? {
               id: "ram",
@@ -239,6 +275,7 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
               none: "…",
               sub: hardware && `${gb(hardware.ram.total - hardware.ram.used)} GB free`
           };
+
     return [
         {
             id: "speed",
@@ -372,12 +409,14 @@ const STATES: Record<MonitorState["state"], string> = {
     generating: "Writing",
     error: "Error"
 };
+
 const PHASES: Record<string, string> = {
     waiting: "Waiting",
     thinking: "Thinking",
     writing: "Writing",
     "calling a tool": "Calling a tool"
 };
+
 /** A request of our own has a name. LM Studio's log does not say which program sent the others. */
 const From = ({ what }: { what: string | null }) =>
     what !== null ? (
@@ -394,6 +433,7 @@ const From = ({ what }: { what: string | null }) =>
 
 function Running({ call: c }: { call: RunningCall }) {
     const part = c.reading ? c.reading.read / c.reading.total : null;
+
     return (
         <li className={c.what === null ? "other" : ""}>
             <div>
@@ -422,6 +462,7 @@ function Running({ call: c }: { call: RunningCall }) {
 
 function StateCard({ live }: { live: Live }) {
     const model = live.models[0];
+
     return (
         <section className="card state">
             <header>
@@ -468,11 +509,14 @@ function Bar({ name, value, part }: { name: string; value: string; part: number 
 
 function ContextCard({ live }: { live: Live }) {
     const last = live.rows.find((r) => r.prompt && isMain(r));
-    const now = live.running.find((r) => r.prompt),
-        size = (live.models.find((m) => m.id === last?.model) ?? live.models[0])?.context_length;
+
+    const now = live.running.find((r) => r.prompt);
+    const size = (live.models.find((m) => m.id === last?.model) ?? live.models[0])?.context_length;
+
     const used = now ? now.prompt!.total + (now.tokens ?? 0) : last ? last.prompt! + (last.output ?? 0) : null;
     const part = used !== null && size ? used / size : null;
     const { hardware, cache } = live;
+
     return (
         <section className="card fill">
             <h3>Context fill</h3>
@@ -513,14 +557,14 @@ function ContextCard({ live }: { live: Live }) {
 
 const TONES = ["var(--accent)", "var(--f)", "var(--n)", "var(--s)", "var(--k)", "var(--t)"];
 
-type Held = {
+interface Held {
     key: string;
     name: string;
     bytes: number;
     tone: string;
     /** The rows of the table it stands for. */ of: string[];
     note?: string;
-};
+}
 
 /** One kind of memory as a bar. Each part says what it is, lights up its row in the table, and can be picked. */
 function MemoryBar({
@@ -544,8 +588,10 @@ function MemoryBar({
 }) {
     const [at, setAt] = useState<string | null>(null);
     const told = sum(parts.map((p) => p.bytes)) ?? 0;
-    const rest = Math.max(0, used - told),
-        free = Math.max(0, total - Math.max(used, told));
+
+    const rest = Math.max(0, used - told);
+    const free = Math.max(0, total - Math.max(used, told));
+
     const all: Held[] = [
         ...parts,
         ...(rest > total * 0.004
@@ -562,11 +608,15 @@ function MemoryBar({
             : []),
         { key: " free", name: "Free", bytes: free, tone: "", of: [] }
     ];
+
     const whole = sum(all.map((p) => p.bytes)) || 1;
     const share = (bytes: number) => `${((bytes / whole) * 100).toFixed(1)}%`;
-    const spot = at ? all.findIndex((p) => p.key === at) : -1,
-        tip = all[spot];
+
+    const spot = at ? all.findIndex((p) => p.key === at) : -1;
+    const tip = all[spot];
+
     const lit = over ?? picked;
+
     return (
         <div className="memory-bar" role="group" aria-label={`${name} by program`}>
             <p>
@@ -639,19 +689,24 @@ function ProgramsCard({
     const programs = live.programs ?? [];
     const [every, setEvery] = useState(false);
     const total = sum((live.hardware?.gpus ?? []).map((g) => g.memory?.total));
-    const known = programs.filter((p) => p.known),
-        others = programs.filter((p) => !p.known);
+
+    const known = programs.filter((p) => p.known);
+    const others = programs.filter((p) => !p.known);
+
     const tone = (p: ProgramUse) =>
         p.known ? TONES[known.indexOf(p) % TONES.length] : "color-mix(in oklab, var(--muted) 55%, var(--raised))";
+
     const picked = programs.find((p) => p.name === only);
     const FEW = 4;
     const rows = picked ? [picked] : every ? programs : [...known, ...others.slice(0, FEW)];
     const [over, setOver] = useState<string | null>(null);
     const ram = live.hardware?.ram;
+
     /** Every program big enough to point at, and the small ones as one. */
     const held = (of: (p: ProgramUse) => number | null, whole: number): Held[] => {
-        const own = programs.filter((p) => (of(p) ?? 0) > 0),
-            small = own.filter((p) => !p.known && of(p)! < whole * 0.006);
+        const own = programs.filter((p) => (of(p) ?? 0) > 0);
+        const small = own.filter((p) => !p.known && of(p)! < whole * 0.006);
+
         return [
             ...own
                 .filter((p) => !small.includes(p) || small.length === 1)
@@ -676,10 +731,13 @@ function ProgramsCard({
                 : [])
         ];
     };
+
     const pick = (name: string) => onOnly(picked?.name === name ? null : name);
     const bar = { over, picked: picked?.name ?? null, onOver: setOver, onPick: pick };
+
     const size = (bytes: number | null) =>
         bytes === null ? <span className="none">–</span> : bytes < 0.1 * GB ? `${mb(bytes)} MB` : `${gb(bytes)} GB`;
+
     return (
         <section className="card programs" aria-label="Memory by program">
             <header>
@@ -803,6 +861,7 @@ function EnergyCard({ energy, price, onPrice }: { energy: Energy; price: Price; 
     const all = usedIn(energy, Infinity);
     const since = Object.keys(energy).sort()[0];
     const cost = (wh: number) => money((wh / 1000) * price.perKwh, price.currency);
+
     return (
         <section className="card energy">
             <header>
@@ -817,6 +876,7 @@ function EnergyCard({ energy, price, onPrice }: { energy: Energy; price: Price; 
             <dl>
                 {Object.entries(SPANS).map(([name, days]) => {
                     const used = usedIn(energy, days);
+
                     return (
                         <div key={name}>
                             <dt>{name}</dt>
@@ -842,6 +902,7 @@ function EnergyCard({ energy, price, onPrice }: { energy: Energy; price: Price; 
 }
 
 const STATUS: Record<RequestRow["status"], string> = { done: "Done", stopped: "Stopped", error: "Failed" };
+
 const or = <T,>(value: T | null, show: (v: T) => ReactNode) =>
     value === null ? <span className="none">–</span> : show(value);
 
@@ -867,6 +928,7 @@ function Requests({
     const mine = every.filter((r) => r.what !== null);
     const rows = others ? every : mine;
     const shown = all ? rows : rows.slice(0, detailed ? 2 * SHORT : SHORT);
+
     return (
         <section className="card requests">
             <header>
@@ -1036,13 +1098,17 @@ export function MonitorPage({
     /** Shows the hidden chat list. */ onChats?: () => void;
 }) {
     const { live, online } = useMonitor();
+
     useEffect(() => setServer(live?.server), [live?.server]);
+
     const [mode, setMode] = useState<"overview" | "detailed">(() =>
         localStorage.getItem("monitor") === "detailed" ? "detailed" : "overview"
     );
+
     const [card, setCard] = useState<number | null>(null);
     const [others, setOthers] = useState(() => localStorage.getItem("monitor-others") !== "no");
     const [only, setOnly] = useState(() => localStorage.getItem("monitor-program"));
+
     const shown = useMemo(
         () =>
             live &&
@@ -1053,16 +1119,20 @@ export function MonitorPage({
             ),
         [live, card, only]
     );
-    if (!live || !shown)
+
+    if (!live || !shown) {
         return (
             <div className="monitor">
                 <p className="calm">{online ? "Measuring…" : "CalHarness is not responding. Reconnecting…"}</p>
             </div>
         );
+    }
+
     const gpus = live.hardware?.gpus ?? [];
     const price: Price = { perKwh: settings?.energy_price ?? 0, currency: settings?.energy_currency || ownCurrency() };
     const now = sum(live.running.map((r) => r.speed));
     const reads = live.running.flatMap((r) => (r.reading ? [r.reading] : []));
+
     const facts =
         live.state === "generating"
             ? [now && `${speed(now)} tok/s`]
@@ -1072,13 +1142,16 @@ export function MonitorPage({
                     `${n(sum(reads.map((r) => r.speed))!)} tok/s`
                 ]
               : [];
+
     const snapshot = () => {
         const { points, rows, models, hardware, state, running, queued, cache, energy } = live;
+
         // Without the folders, which can have the name of the user in them.
         const programs = live.programs?.map((p) => ({
             ...p,
             processes: p.processes.map(({ path: _, ...rest }) => rest)
         }));
+
         save(
             new Blob(
                 [
@@ -1106,6 +1179,7 @@ export function MonitorPage({
             `monitor-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`
         );
     };
+
     return (
         <div className={`monitor ${mode}`}>
             <div className="inner">
@@ -1172,8 +1246,12 @@ export function MonitorPage({
                         only={only}
                         onOnly={(name) => {
                             setOnly(name);
-                            if (name) localStorage.setItem("monitor-program", name);
-                            else localStorage.removeItem("monitor-program");
+
+                            if (name) {
+                                localStorage.setItem("monitor-program", name);
+                            } else {
+                                localStorage.removeItem("monitor-program");
+                            }
                         }}
                     />
                 )}

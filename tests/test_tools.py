@@ -13,7 +13,7 @@ from server.builtin import list_images
 from server.tools import NAME_LIMIT, Options, Tool, Toolbox, ToolError, api_names, cut, written_calls
 
 from .conftest import path_of, text_of
-from .tool_helpers import add, allow, config, fake_server, tool_parts, wait_part  # noqa: F401
+from .tool_helpers import add, allow, config, fake_server, tool_parts, wait_part
 
 # --- the loop -------------------------------------------------------------
 
@@ -426,14 +426,15 @@ def test_turning_a_tool_on_again_brings_back_its_permission(fake_server):
     put("deny")  # A second time must not forget it.
     assert set(policy().values()) == {"deny"} and fake_server.servers()["fake"]["tokens"] == 0
     put("on")
-    assert policy() == {**{n: "ask" for n in names}, "echo": "allow"}
+    assert policy() == {**dict.fromkeys(names, "ask"), "echo": "allow"}
 
 
 def test_tools_of_one_chat(fake_server, requests):
     offered = lambda: [t["function"]["name"] for t in requests[-1].get("tools", [])]  # noqa: E731
-    choose = lambda chat, policy, expect=None: fake_server.call(
-        "PATCH", f"/api/chats/{chat}", {"overrides": {"tool_policy": policy}}, expect=expect
-    )  # noqa: E731
+
+    def choose(chat, policy, expect=None):
+        return fake_server.call("PATCH", f"/api/chats/{chat}", {"overrides": {"tool_policy": policy}}, expect=expect)
+
     chat, other = fake_server.new_chat(), fake_server.new_chat()
     choose(chat, {"fake": {"echo": "deny"}})
     fake_server.send(chat, "hello")
@@ -471,9 +472,10 @@ def test_calls_and_thoughts_can_be_edited(fake_server, requests):
     allow(fake_server, "echo")
     chat = fake_server.new_chat()
     reply = fake_server.send(chat, 'call pondering fake__echo {"text": "one"}')
-    edit = lambda expect=None, **texts: fake_server.call(
-        "PATCH", f"/api/messages/{reply}", {"texts": texts["of"]}, expect=expect
-    )  # noqa: E731
+
+    def edit(expect=None, **texts):
+        return fake_server.call("PATCH", f"/api/messages/{reply}", {"texts": texts["of"]}, expect=expect)
+
     parts = lambda: fake_server.message(chat, reply)["parts"]  # noqa: E731
     at = next(i for i, p in enumerate(parts()) if p["type"] == "tool")
     for bad in (

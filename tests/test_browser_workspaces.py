@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
 from .test_asking import call
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 from .test_workspaces import every, make
 
 
@@ -279,7 +279,7 @@ def test_the_home_of_all_workspaces(page, client):
     expect(page.get_by_role("dialog", name="New workspace")).to_be_visible()
 
 
-def test_deleting_a_workspace(page, client):  # noqa: F811
+def test_deleting_a_workspace(page, client):
     """A choice for each kind, and what goes for good is named once more."""
     from .test_workspaces import every, filled, make
 

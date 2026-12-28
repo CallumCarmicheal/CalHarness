@@ -21,48 +21,71 @@ export function ColourPicker({
     children?: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
-    const button = useRef<HTMLButtonElement>(null),
-        panel = useRef<HTMLDivElement>(null);
+
+    const button = useRef<HTMLButtonElement>(null);
+    const panel = useRef<HTMLDivElement>(null);
+
     /** Kept apart from the value: black and grey have no hue, and it would jump to red. */
     const [hsv, setHsv] = useState<Hsv>(() => toHsv(value));
     const [typed, setTyped] = useState(value);
     const mine = useRef(value);
+
     useEffect(() => {
-        if (value === mine.current) return;
+        if (value === mine.current) {
+            return;
+        }
+
         mine.current = value;
         setHsv(toHsv(value));
         setTyped(value);
     }, [value]);
+
     const pick = (next: Hsv) => {
         const hex = toHex(next);
+
         setHsv(next);
         setTyped(hex);
-        if (hex === mine.current) return;
+
+        if (hex === mine.current) {
+            return;
+        }
+
         mine.current = hex;
         onChange(hex);
     };
+
     useEffect(() => {
-        if (!open) return;
-        const box = panel.current!,
-            at = button.current!.getBoundingClientRect();
+        if (!open) {
+            return;
+        }
+
+        const box = panel.current!;
+        const at = button.current!.getBoundingClientRect();
+
         const place = () => {
-            const { width, height } = box.getBoundingClientRect(),
-                below = at.bottom + 8;
+            const { width, height } = box.getBoundingClientRect();
+            const below = at.bottom + 8;
+
             box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - width - 8))}px`;
             box.style.top = `${Math.max(8, below + height > innerHeight - 8 ? (at.top - height - 8 >= 8 ? at.top - height - 8 : innerHeight - height - 8) : below)}px`;
         };
+
         place();
     }, [open]);
+
     const wheel = (e: React.PointerEvent<HTMLDivElement>) => {
-        const r = e.currentTarget.getBoundingClientRect(),
-            x = e.clientX - r.left - r.width / 2,
-            y = e.clientY - r.top - r.height / 2;
+        const r = e.currentTarget.getBoundingClientRect();
+        const x = e.clientX - r.left - r.width / 2;
+        const y = e.clientY - r.top - r.height / 2;
+
         pick([((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, Math.min(1, Math.hypot(x, y) / (r.width / 2)), hsv[2]]);
     };
-    const [h, s, v] = hsv,
-        angle = (h * Math.PI) / 180,
-        now = toHex(hsv),
-        kept = saved.includes(now);
+
+    const [h, s, v] = hsv;
+    const angle = (h * Math.PI) / 180;
+    const now = toHex(hsv);
+    const kept = saved.includes(now);
+
     return (
         <>
             <button
@@ -103,7 +126,9 @@ export function ColourPicker({
                                 wheel(e);
                             }}
                             onPointerMove={(e) => {
-                                if (e.buttons & 1) wheel(e);
+                                if (e.buttons & 1) {
+                                    wheel(e);
+                                }
                             }}
                             onKeyDown={(e) => {
                                 const [turn, more] = (
@@ -114,9 +139,14 @@ export function ColourPicker({
                                         ArrowDown: [0, -1]
                                     } as Record<string, [number, number]>
                                 )[e.key] ?? [0, 0];
-                                if (!turn && !more) return;
+
+                                if (!turn && !more) {
+                                    return;
+                                }
+
                                 e.preventDefault();
                                 const by = e.shiftKey ? 10 : 2;
+
                                 pick([(h + turn * by + 360) % 360, Math.min(1, Math.max(0, s + (more * by) / 100)), v]);
                             }}
                         >
@@ -152,6 +182,7 @@ export function ColourPicker({
                                 onChange={(e) => {
                                     setTyped(e.target.value);
                                     const hex = readHex(e.target.value);
+
                                     if (hex && hex !== mine.current) {
                                         mine.current = hex;
                                         setHsv(toHsv(hex));
@@ -200,4 +231,5 @@ export function ColourPicker({
         </>
     );
 }
+
 export const MOST = 40;

@@ -29,17 +29,21 @@ export function NotesLine({
     const notes = message.compact!;
     const [open, setOpen] = useState(false);
     const [draft, setDraft] = useState<string | null>(null);
+
     useUnsaved(draft !== null && draft !== notes.text);
     const path = `/messages/${message.id}/compact`;
+
     const remove = () =>
         void attempt(
             api<{ turned_off: boolean }>("DELETE", path).then(({ turned_off }) => {
-                if (turned_off)
+                if (turned_off) {
                     onNotice(
                         "The model gets the whole chat again. Shortening by itself is now off for this chat. You can turn it on in the settings for this chat."
                     );
+                }
             })
         );
+
     return (
         <section className={`notes-line ${current ? "" : "old"}`} aria-label="Shortened for the model">
             <button
@@ -126,6 +130,7 @@ export function NotesLine({
 /** The same in a copy for others, where they are only to read. */
 export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> }) {
     const [open, setOpen] = useState(useContext(OpenContext));
+
     return (
         <section className="notes-line" aria-label="Compacted here">
             <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -155,6 +160,7 @@ export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> 
 /** In the middle of a reply that read more than fits, below the last call the notes stand for. */
 export function StepNotes({ notes }: { notes: NonNullable<ToolPart["so_far"]> }) {
     const [open, setOpen] = useState(false);
+
     return (
         <section className="notes-line in-steps" aria-label="Notes to go on">
             <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}>

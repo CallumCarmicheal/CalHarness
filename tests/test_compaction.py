@@ -10,7 +10,7 @@ import pytest
 
 from .conftest import path_of
 from .test_context import on
-from .tool_helpers import fake_server  # noqa: F401
+from .tool_helpers import fake_server
 
 LONG = (
     "The lamp turned slowly over the water. " * 112
@@ -82,15 +82,19 @@ def test_every_export_has_the_notes(client):
     text = client.http.get(f"/api/chats/{chat}/export.md").text
     first = holder["compact"]["text"].strip().split("\n")[0]
     assert "The chat was compacted here" in text and f"> {first}" in text
-    page = lambda **options: (
-        client.http.post(
+
+    def page(**options):
+        return client.http.post(
             f"/api/chats/{chat}/copy.html", json={"options": options}, headers={"Origin": client.base}
         ).text
-    )  # noqa: E731
+
     assert first in page() and first not in page(notes=False)
-    link = lambda **options: client.call(
-        "POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": options}
-    )["token"]  # noqa: E731
+
+    def link(**options):
+        return client.call(
+            "POST", "/api/links", {"kind": "chat", "target": chat, "access": "open", "options": options}
+        )["token"]
+
     shown = lambda token: json.dumps(client.call("GET", f"/api/s/{token}"))  # noqa: E731
     assert "40 cm" in shown(link()) and "thought" not in (
         json.loads(shown(link()))["copy"]["messages"][-1]["compact"] or {}
@@ -417,7 +421,7 @@ def test_pins_from_two_rounds_of_notes_and_the_same_start_each_time(client, requ
     assert requests[-1]["messages"][: len(first)] == first
 
 
-def test_a_pinned_reply_keeps_its_tool_calls(client, requests, fake_server):  # noqa: F811
+def test_a_pinned_reply_keeps_its_tool_calls(client, requests, fake_server):
     from server.compaction import pin_parts
 
     parts = [

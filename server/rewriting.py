@@ -77,11 +77,14 @@ def places(chat: dict[str, Any], path: list[dict[str, Any]], what: list[str]) ->
     out = [{"message": "", "part": "title", "who": "The title", "text": chat["title"]}] if "title" in what else []
     for number, m in enumerate(path, 1):
         user = m["role"] == "user"
-        add = lambda part, text, who: (
-            out.append({"message": m["id"], "part": part, "who": f"{who}, message {number}", "text": text})
-            if isinstance(text, str) and text.strip()
-            else None
-        )  # noqa: B023, E731
+
+        def add(part, text, who):
+            return (
+                out.append({"message": m["id"], "part": part, "who": f"{who}, message {number}", "text": text})  # noqa: B023 - only used within this turn of the loop
+                if isinstance(text, str) and text.strip()
+                else None
+            )
+
         for i, p in enumerate(m["parts"]):
             if p["type"] == "text" and ("mine" if user else "replies") in what:
                 add(str(i), p["text"], "You" if user else "Reply")
@@ -139,6 +142,7 @@ def _put(c: Conn, chat: dict[str, Any], message: dict[str, Any] | None, part: st
         else {field: text}
     )
     store.update_message(c, message["id"], parts=parts, undo=None, suggestions=None, recap=None)
+    return None
 
 
 # --- pieces, and what a model answers ---------------------------------------
@@ -226,12 +230,13 @@ def replaced(text: str, find: dict[str, Any]) -> tuple[str, int]:
 
 def with_words(text: str, words: list[list[str]]) -> tuple[str, dict[str, int]]:
     """Whole words, exactly as they are written, and never inside an id or address. All at once, so that what one becomes is not replaced by the next."""
-    become, count = {a: b for a, b in words}, {}
+    become, count = dict(words), {}
     if not become:
         return text, count
-    whole = lambda w: (
-        (r"(?<!\w)" if re.match(r"\w", w) else "") + re.escape(w) + (r"(?!\w)" if re.search(r"\w$", w) else "")
-    )  # noqa: E731
+
+    def whole(w):
+        return (r"(?<!\w)" if re.match(r"\w", w) else "") + re.escape(w) + (r"(?!\w)" if re.search(r"\w$", w) else "")
+
     pattern = re.compile(
         rf"(?P<mark>{MARKS.pattern})|{'|'.join(whole(w) for w in sorted(become, key=len, reverse=True))}", re.M
     )
@@ -888,7 +893,7 @@ class Rewriter:
                 texts = "The texts:\n\n" + "\n\n".join(f"[{r['n']}] {r['who']}:\n{piece or now(r)}" for r in batch)
                 known, new = self._asked({**state, "rules": rules, "words": words}, heard)
                 heard = len(state.get("said", []))
-                for go in range(2):
+                for _go in range(2):
                     try:
                         found = _json(await talk.say(known + texts, new + texts, 3000))
                         break
@@ -944,9 +949,13 @@ class Rewriter:
             ):
                 known, new = self._asked({**state, "rules": rules}, heard)
                 heard = len(state.get("said", []))
-                shown = lambda some: (
-                    "\n\n".join(f'<text n="{n}" who="{who[n]}">\n{t}\n</text>' for n, t in some.items()) + differently
-                )  # noqa: B023, E731
+
+                def shown(some):
+                    return (
+                        "\n\n".join(f'<text n="{n}" who="{who[n]}">\n{t}\n</text>' for n, t in some.items())  # noqa: B023 - only used within this turn of the loop
+                        + differently  # noqa: B023 - only used within this turn of the loop
+                    )
+
                 try:
                     made, more, wrong = edited(
                         await talk.say(known + shown(texts), new + shown(texts), sum(map(len, texts.values())) + 2000),

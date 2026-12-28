@@ -12,6 +12,7 @@ export function Suggestions({
     onEdit: (text: string) => void;
 }) {
     const openMenu = useContext(MenuContext);
+
     return (
         <section className="suggestions" aria-label="Suggested messages">
             {items.map((text) => (

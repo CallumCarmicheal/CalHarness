@@ -6,9 +6,9 @@ import json
 
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, page  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, page
 from .test_browser_look import too_wide
-from .test_import import conversation  # noqa: F401  (fixture)
+from .test_import import conversation
 
 DROP = """([name, text]) => {
   const data = new DataTransfer(); data.items.add(new File([text], name, { type: "application/json" }));
@@ -20,7 +20,7 @@ PASTE = """(text) => {
 }"""
 
 
-def test_choose_what_to_import(page, client, conversation):  # noqa: F811
+def test_choose_what_to_import(page, client, conversation):
     page.evaluate(DROP, ["1.conversation.json", json.dumps(conversation)])
     box = page.get_by_role("dialog", name="Import a chat from LM Studio")
     expect(box.get_by_role("status")).to_have_text("7 of 7 messages")
@@ -52,7 +52,7 @@ def test_choose_what_to_import(page, client, conversation):  # noqa: F811
     assert any(p.get("summary") for p in client.state(chat)["messages"][1]["parts"])
 
 
-def test_paste_and_several_at_once(page, client, conversation):  # noqa: F811
+def test_paste_and_several_at_once(page, client, conversation):
     page.evaluate(PASTE, json.dumps(conversation))
     page.wait_for_selector("dialog[open]")
     box = page.get_by_role("dialog")

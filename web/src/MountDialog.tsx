@@ -5,13 +5,18 @@ import { Icon } from "./icons";
 import type { Workspace } from "./types";
 import { Dialog, IconButton } from "./ui";
 
-type Folder = { name: string; path: string; /** One of the usual folders of the user. */ home?: boolean };
-type Listing = {
+interface Folder {
+    name: string;
+    path: string;
+    /** One of the usual folders of the user. */ home?: boolean;
+}
+
+interface Listing {
     /** Empty at the start, where the drives are. */ path: string;
     above: Folder[];
     folders: Folder[];
     more: boolean;
-};
+}
 
 /** Goes through the folders of this computer to pick one. */
 export function MountDialog({
@@ -32,15 +37,24 @@ export function MountDialog({
     const newest = useRef(0);
     const list = useRef<HTMLUListElement>(null);
     const field = useRef<HTMLInputElement>(null);
+
     const go = useCallback((path: string) => {
-        const mine = ++newest.current,
-            before = field.current?.value;
+        const mine = ++newest.current;
+        const before = field.current?.value;
+
         setBusy(true);
         return api<Listing>("GET", `/browse?path=${encodeURIComponent(path)}`).then(
             (found) => {
-                if (mine !== newest.current) return null;
+                if (mine !== newest.current) {
+                    return null;
+                }
+
                 setAt(found);
-                if (field.current?.value === before) setTyped(found.path); // Not over what was typed meanwhile.
+
+                if (field.current?.value === before) {
+                    setTyped(found.path);
+                } // Not over what was typed meanwhile.
+
                 setFilter("");
                 setError("");
                 setBusy(false);
@@ -52,30 +66,45 @@ export function MountDialog({
                     setError(e.message);
                     setBusy(false);
                 }
+
                 return null;
             }
         );
     }, []);
+
     useEffect(() => {
         void go(localStorage.getItem("browsed") ?? "").then((found) => {
-            if (!found && localStorage.getItem("browsed")) void go("");
+            if (!found && localStorage.getItem("browsed")) {
+                void go("");
+            }
         });
     }, [go]);
+
     const up = at?.path ? (at.above.at(-2)?.path ?? "") : null;
     const known = workspace.mounts.map((m) => m.path.toLowerCase());
     const mounted = !!at && known.includes(at.path.toLowerCase());
     const shown = (at?.folders ?? []).filter((f) => f.name.toLowerCase().includes(filter.trim().toLowerCase()));
+
     const mount = async () => {
         // What was typed counts too, without going there first.
         const path = typed.trim() || at?.path;
-        if (!path) return;
+
+        if (!path) {
+            return;
+        }
+
         setBusy(true);
+
         try {
             const made = await api<{ workspaces: Workspace[] }>("POST", `/workspaces/${workspace.id}/mounts`, {
                 path,
                 access
             });
-            if (at && up !== null) localStorage.setItem("browsed", up);
+
+            if (at && up !== null) {
+                localStorage.setItem("browsed", up);
+            }
+
             onDone(made.workspaces);
             onClose();
         } catch (e) {
@@ -83,11 +112,13 @@ export function MountDialog({
             setBusy(false);
         }
     };
+
     const name =
         typed
             .replace(/[\\/"]+$/, "")
             .split(/[\\/]/)
             .pop() || typed;
+
     return (
         <Dialog title="Add a mount" className="mount-dialog" wide onClose={onClose}>
             <p className="hint">Choose the folder of this computer that the model may work in.</p>
@@ -142,7 +173,9 @@ export function MountDialog({
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                     onKeyDown={(e) => {
-                        if (e.key === "Enter" && shown.length === 1) void go(shown[0].path);
+                        if (e.key === "Enter" && shown.length === 1) {
+                            void go(shown[0].path);
+                        }
                     }}
                 />
             )}
@@ -152,12 +185,17 @@ export function MountDialog({
                 aria-label="Folders"
                 aria-busy={busy}
                 onKeyDown={(e) => {
-                    const rows = [...list.current!.querySelectorAll("button")],
-                        now = rows.indexOf(document.activeElement as HTMLButtonElement);
-                    if (e.key === "Backspace" && up !== null) void go(up);
-                    else if (e.key === "ArrowDown" || e.key === "ArrowUp")
+                    const rows = [...list.current!.querySelectorAll("button")];
+                    const now = rows.indexOf(document.activeElement as HTMLButtonElement);
+
+                    if (e.key === "Backspace" && up !== null) {
+                        void go(up);
+                    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                         rows[Math.max(0, Math.min(rows.length - 1, now + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
-                    else return;
+                    } else {
+                        return;
+                    }
+
                     e.preventDefault();
                 }}
             >

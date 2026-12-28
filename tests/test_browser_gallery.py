@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 import time
 
-from .test_browser import SHOTS, browser, expect, last, page, say  # noqa: F401  (fixtures)
-from .test_browser_hold import finger, phone  # noqa: F401
+from .test_browser import SHOTS, browser, expect, last, page, say
+from .test_browser_hold import finger, phone
 from .test_compress import drawn
 from .test_gallery import SAID, put
 
@@ -26,7 +26,7 @@ def fill(client):
         time.sleep(0.2)
 
 
-def opened(page, client):  # noqa: F811
+def opened(page, client):
     page.evaluate("localStorage.setItem('pictures-of', 'library')")
     page.goto(f"{client.base}/#/pictures")
     page.reload()
@@ -34,7 +34,7 @@ def opened(page, client):  # noqa: F811
     return page.locator("dialog.spotlight")
 
 
-def test_all_pictures_over_the_page(page, client):  # noqa: F811
+def test_all_pictures_over_the_page(page, client):
     fill(client)
     page.set_viewport_size({"width": 1500, "height": 950})
     page.get_by_role("button", name="Library", exact=True).first.click()
@@ -95,7 +95,7 @@ def test_all_pictures_over_the_page(page, client):  # noqa: F811
     expect(page.locator(".gallery")).to_have_count(0)
 
 
-def test_more_come_while_scrolling(page, client):  # noqa: F811
+def test_more_come_while_scrolling(page, client):
     for n in range(130):
         put(client, f"{n}.png", drawn((60, 80), seed=n))
     page.evaluate("localStorage.setItem('pictures-of', 'library')")
@@ -107,7 +107,7 @@ def test_more_come_while_scrolling(page, client):  # noqa: F811
     expect(page.locator(".gallery-end")).to_have_text("")
 
 
-def test_swiping_on_a_phone(phone, client):  # noqa: F811
+def test_swiping_on_a_phone(phone, client):
     fill(client)
     box = opened(phone, client)
     phone.wait_for_timeout(500)
@@ -188,7 +188,7 @@ def test_swiping_on_a_phone(phone, client):  # noqa: F811
     expect(phone.locator(".gallery")).to_be_visible()
 
 
-def test_follow_up_from_the_page(page, client):  # noqa: F811
+def test_follow_up_from_the_page(page, client):
     put(client, "one.png", drawn())
     say(page, "hello")
     expect(last(page)).to_be_visible()

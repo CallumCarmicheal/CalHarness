@@ -289,9 +289,12 @@ def test_electricity_is_measured_and_kept(client, start_app):
     took = time.monotonic() - started
     event = watch(client, lambda e: len(e.get("rows", [])) == 3)
     assert sum(r["wh"] for r in event["rows"][:2]) <= took * 0.1 + 0.01
-    total = lambda energy: {
-        k: sum(d[k] for d in energy.values()) for k in ("requests", "tokens", "wh")
-    }  # Two days when this runs at midnight.
+
+    def total(energy):
+        return {
+            k: sum(d[k] for d in energy.values()) for k in ("requests", "tokens", "wh")
+        }  # Two days when this runs at midnight.
+
     day = total(event["energy"])
     assert day["requests"] == 3 and day["tokens"] > 0 and abs(day["wh"] - sum(r["wh"] for r in event["rows"])) < 0.001
     client.served.stop()

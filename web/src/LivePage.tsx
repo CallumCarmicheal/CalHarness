@@ -16,22 +16,31 @@ export function LivePage({ chat, message, block }: { chat: string; message: stri
     const [notice, setNotice] = useState("");
     const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
     const system = useMedia("(prefers-color-scheme: dark)");
+
     const look = useMemo(() => {
         const l = rememberedAppearance();
+
         return { chartColours: charts(l), dark: isDark(l), wrapCode: true, setWrapCode: () => {} };
     }, [system]);
+
     useEffect(() => applyAppearance(rememberedAppearance()), []);
+
     useEffect(() => {
         api<{ chat: Chat; messages: Message[] }>("GET", `/chats/${chat}`).then(setState, (e: Error) =>
             setProblem(e.message)
         );
     }, [chat]);
+
     useEffect(() => {
-        if (state) document.title = state.chat.title;
+        if (state) {
+            document.title = state.chat.title;
+        }
     }, [state]);
+
     useEffect(() => {
         if (notice) {
             const timer = setTimeout(() => setNotice(""), 6000);
+
             return () => clearTimeout(timer);
         }
     }, [notice]);
@@ -40,30 +49,40 @@ export function LivePage({ chat, message, block }: { chat: string; message: stri
         state?.messages.find((m) => m.id === message),
         block
     );
+
     /** To the tab this one came from, if it is still there. */
     const back = () => {
         const from = window.opener as Window | null;
+
         if (from && !from.closed) {
             from.focus();
             window.close();
         }
+
         location.assign(`/#/chat/${chat}`);
     };
+
     const send = (text: string) =>
         void api("POST", `/chats/${chat}/send`, { text, queue: true }).then(
             () => setNotice("Sent to the chat. The answer is there."),
             (e: Error) => setNotice(e.message)
         );
+
     const link = (url: string) => {
         let target: URL | null = null;
+
         try {
             target = new URL(url);
         } catch {
             /* handled below */
         }
-        if (!target || !/^https?:$/.test(target.protocol))
+
+        if (!target || !/^https?:$/.test(target.protocol)) {
             return setNotice("This link was not opened. Only web addresses are allowed.");
+        }
+
         const { href, host } = target;
+
         setConfirm({
             title: `Open ${host}?`,
             text: href,
@@ -72,7 +91,8 @@ export function LivePage({ chat, message, block }: { chat: string; message: stri
             run: () => void window.open(href, "_blank", "noopener,noreferrer")
         });
     };
-    if (problem || (state && !found))
+
+    if (problem || (state && !found)) {
         return (
             <main className="gate">
                 <p role="alert">{problem || "This view is not in the chat any more."}</p>
@@ -81,7 +101,12 @@ export function LivePage({ chat, message, block }: { chat: string; message: stri
                 </button>
             </main>
         );
-    if (!state || !found) return null;
+    }
+
+    if (!state || !found) {
+        return null;
+    }
+
     return (
         <LookContext.Provider value={look}>
             <div className="live-page">

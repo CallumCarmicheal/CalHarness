@@ -42,14 +42,17 @@ def create_forge() -> Starlette:
             )
         # A changed picture is green, and as large as asked for, unlike the others.
         edited = bool(body.get("alwayson_scripts", {}).get("imagestitch integrated", {}).get("args", [False])[0])
-        paint = lambda n: png(
-            (40, 170 - 9 * n, 90)
-            if edited
-            else (60, 120, 200 - 9 * n)
-            if not app.state.varied
-            else (len(body["prompt"]) * 53 % 200, 90, 60 + n),
-            (body["width"], body["height"]) if edited else (320, 200),
-        )  # noqa: E731
+
+        def paint(n):
+            return png(
+                (40, 170 - 9 * n, 90)
+                if edited
+                else (60, 120, 200 - 9 * n)
+                if not app.state.varied
+                else (len(body["prompt"]) * 53 % 200, 90, 60 + n),
+                (body["width"], body["height"]) if edited else (320, 200),
+            )
+
         picture = base64.b64encode(png((60, 120, 210), (320, 200))).decode()
         count = body.get("n_iter", 1) * body.get("batch_size", 1)
         first = 4242 if body["seed"] < 0 else body["seed"]

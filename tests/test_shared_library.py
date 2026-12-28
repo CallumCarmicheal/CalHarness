@@ -11,7 +11,7 @@ from server import users
 
 from .fake_mcp import png
 from .test_asking import call, waiting
-from .test_browser import SHOTS, browser, expect, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, last, page, say
 from .tool_helpers import tool_parts
 
 
@@ -169,7 +169,7 @@ def test_a_workspace_with_a_password(client):
     assert "plan.txt" in shown and "Zebra" not in shown and chat not in shown
 
 
-def test_in_the_page(page, client):  # noqa: F811
+def test_in_the_page(page, client):
     a, _ = two(client)
     text(client, a, "style.md", "British English")
     page.reload()
@@ -291,7 +291,7 @@ def test_removing_a_workspace_can_share_its_library(client):
     assert [i["path"] for i in now["items"]] == ["All workspaces/Work/x.md", "All workspaces/Work (2)/guides/a.md"]
 
 
-def test_clashes_and_copies_in_the_page(page, client):  # noqa: F811
+def test_clashes_and_copies_in_the_page(page, client):
     a, b = two(client)
     text(client, a, "a.md", folder="guides")
     text(client, a, "b.md", folder="All workspaces/guides")
@@ -322,7 +322,7 @@ def test_clashes_and_copies_in_the_page(page, client):  # noqa: F811
     assert client.call("GET", "/api/workspaces")["workspaces"][0]["knowledge_off"] == ["All workspaces/guides"]
 
 
-def test_the_settings_of_a_workspace_and_removing_it(page, client):  # noqa: F811
+def test_the_settings_of_a_workspace_and_removing_it(page, client):
     a, b = two(client)
     text(client, b, "a.md")
     text(client, b, "b.md", folder="All workspaces/guides")

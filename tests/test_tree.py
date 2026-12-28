@@ -176,8 +176,9 @@ def test_stop_keeps_the_partial_text(client):
 
 
 def test_very_deep_chat_can_be_deleted(client):
-    from server import store
     import asyncio
+
+    from server import store
 
     api = client.served.app.state.api
     chat = client.new_chat()
@@ -199,7 +200,9 @@ def test_very_deep_chat_can_be_deleted(client):
 
 
 def test_request_building_from_parts():
-    text = lambda t: {"type": "text", "text": t}
+    def text(t):
+        return {"type": "text", "text": t}
+
     path = [
         {"role": "user", "parts": [text("look"), {"type": "image", "url": "data:image/png;base64,AA"}]},
         {

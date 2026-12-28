@@ -11,7 +11,7 @@ from server import goals
 
 from .conftest import path_of, text_of
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, last, page, say
 
 DONE = call("goal__report_goal", state="done", evidence="The test passes.")
 

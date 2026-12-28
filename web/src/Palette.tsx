@@ -6,28 +6,41 @@ import { SETTING_NAMES } from "./SettingsDialog";
 import type { Chat, SearchHit, Server, ServerList } from "./types";
 
 const RECENT = "palette-recent";
+
 function readRecent(): string[] {
     try {
         const saved = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
+
         return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
     } catch {
         return [];
     }
 }
 
-type Setting = { section: string; title: string; label: string };
+interface Setting {
+    section: string;
+    title: string;
+    label: string;
+}
+
 /** The names of all settings, read from the settings themselves, so a new one is found without extra work. */
 function settingsIn(root: HTMLElement): Setting[] {
     return [...root.querySelectorAll<HTMLElement>("[data-section]")].flatMap((section) => {
         const title = section.querySelector("h3")!.textContent!;
+
         const labels = [...section.querySelectorAll(SETTING_NAMES)]
             .map((el) => el.firstChild?.textContent?.trim() ?? "")
             .filter(Boolean);
+
         return [...new Set(labels)].map((label) => ({ section: section.dataset.section!, title, label }));
     });
 }
 
-type Step = { title: string; list?: Command[]; ask?: Command["ask"] };
+interface Step {
+    title: string;
+    list?: Command[];
+    ask?: Command["ask"];
+}
 
 /** One box to find and do anything, like in VS Code: Ctrl+P for everything, Ctrl+Space for commands. The first character says what is searched. */
 export function Palette({
@@ -55,9 +68,10 @@ export function Palette({
     onError: (error: unknown) => void;
     onClose: () => void;
 }) {
-    const dialog = useRef<HTMLDialogElement>(null),
-        box = useRef<HTMLInputElement>(null),
-        hidden = useRef<HTMLDivElement>(null);
+    const dialog = useRef<HTMLDialogElement>(null);
+    const box = useRef<HTMLInputElement>(null);
+    const hidden = useRef<HTMLDivElement>(null);
+
     const [query, setQuery] = useState<string>(start);
     const [steps, setSteps] = useState<Step[]>([]);
     const [at, setAt] = useState(0);
@@ -68,6 +82,7 @@ export function Palette({
     const [recent] = useState(readRecent);
     const step = steps.at(-1);
     const [mode, text] = step ? (["", query] as const) : split(query);
+
     useEffect(() => {
         setQuery(start);
         setSteps([]);
@@ -77,33 +92,49 @@ export function Palette({
     useEffect(() => {
         dialog.current!.showModal();
         box.current!.focus();
+
         api<ServerList>("GET", "/servers").then(
             (list) => setServers(list.servers),
             () => {}
         );
+
         const timer = setTimeout(() => setReading(true), 30); // The box is there first.
         const el = dialog.current!;
+
         return () => {
             clearTimeout(timer);
             el.close();
         };
     }, []);
+
     useLayoutEffect(() => {
-        if (reading && hidden.current && !known) setKnown(settingsIn(hidden.current));
+        if (reading && hidden.current && !known) {
+            setKnown(settingsIn(hidden.current));
+        }
     }, [reading, known]);
+
     useEffect(() => {
         const q = text.trim();
+
         setHits([]);
-        if (steps.length || mode !== "#" || q.length < 2) return;
+
+        if (steps.length || mode !== "#" || q.length < 2) {
+            return;
+        }
+
         let current = true;
+
         const timer = setTimeout(() => {
             api<SearchHit[]>("GET", `/search?q=${encodeURIComponent(q)}`).then(
                 (found) => {
-                    if (current) setHits(found);
+                    if (current) {
+                        setHits(found);
+                    }
                 },
                 () => {}
             );
         }, 150);
+
         return () => {
             current = false;
             clearTimeout(timer);
@@ -113,6 +144,7 @@ export function Palette({
     const all = useMemo<Command[]>(() => {
         const call = (method: string, path: string, body: object) => void api(method, path, body).catch(onError);
         const active = chat?.servers ?? servers.filter((s) => s.by_default).map((s) => s.id);
+
         return [
             ...commands,
             ...servers.flatMap((s): Command[] => [
@@ -184,14 +216,19 @@ export function Palette({
     }, [commands, servers, known, chats, chat]);
 
     const groups = useMemo(() => {
-        if (step?.ask) return [];
-        if (step)
+        if (step?.ask) {
+            return [];
+        }
+
+        if (step) {
             return find(
                 step.list!.map((c) => ({ ...c, quiet: false })),
                 query,
                 [],
                 400
             );
+        }
+
         if (mode === "?") {
             return [
                 {
@@ -208,7 +245,9 @@ export function Palette({
                 }
             ];
         }
+
         const found = find(forMode(all, mode), text, !mode || mode === ">" ? recent : [], !mode ? 7 : 200);
+
         const said = hits
             .flatMap((h) =>
                 h.messages
@@ -224,7 +263,8 @@ export function Palette({
                     }))
             )
             .slice(0, 40);
-        if (!mode && text.trim().length > 1)
+
+        if (!mode && text.trim().length > 1) {
             found.push({
                 name: "Messages",
                 items: [
@@ -237,10 +277,14 @@ export function Palette({
                     }
                 ]
             });
+        }
+
         return said.length ? [...found, { name: chat ? "In other chats" : "In chats", items: said }] : found;
     }, [all, hits, query, step, mode]);
+
     const flat = groups.flatMap((g) => g.items);
     const chosen = flat[Math.min(at, flat.length - 1)];
+
     useEffect(() => {
         document.getElementById("palette-at")?.scrollIntoView({ block: "nearest" });
     }, [chosen]);
@@ -252,35 +296,56 @@ export function Palette({
         box.current!.focus();
         requestAnimationFrame(() => box.current?.select());
     };
+
     const back = () => {
         setSteps(steps.slice(0, -1));
         setQuery(steps.length > 1 ? "" : start);
         setAt(0);
     };
+
     const pick = (c: Command | undefined) => {
-        if (!c || c.off) return;
+        if (!c || c.off) {
+            return;
+        }
+
         if (c.id === "mode-messages") {
             setQuery(`#${text.trim()}`);
             setAt(0);
             return box.current!.focus();
         }
+
         if (c.id.startsWith("mode ")) {
             setQuery(c.id.slice(5));
             setAt(0);
             return box.current!.focus();
         }
-        if (!/^(hit|chat|message) /.test(c.id) && !steps.length)
+
+        if (!/^(hit|chat|message) /.test(c.id) && !steps.length) {
             localStorage.setItem(RECENT, JSON.stringify([c.id, ...recent.filter((id) => id !== c.id)].slice(0, 12)));
-        if (c.list) return enter({ title: c.title.replace(/…$/, ""), list: c.list() });
-        if (c.ask) return enter({ title: c.title, ask: c.ask });
+        }
+
+        if (c.list) {
+            return enter({ title: c.title.replace(/…$/, ""), list: c.list() });
+        }
+
+        if (c.ask) {
+            return enter({ title: c.title, ask: c.ask });
+        }
+
         onClose();
         c.run?.();
     };
+
     const onKey = (e: React.KeyboardEvent) => {
-        if (e.nativeEvent.isComposing) return;
+        if (e.nativeEvent.isComposing) {
+            return;
+        }
+
         const move = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+
         if (move && flat.length) {
             const next = Math.min(at, flat.length - 1) + move;
+
             setAt(
                 Math.abs(move) === 1 ? (next + flat.length) % flat.length : Math.max(0, Math.min(flat.length - 1, next))
             );
@@ -290,12 +355,21 @@ export function Palette({
                     onClose();
                     step.ask.run(query.trim());
                 }
-            } else pick(chosen);
+            } else {
+                pick(chosen);
+            }
         } else if (e.key === "Escape") {
-            if (steps.length) back();
-            else onClose();
-        } else if (e.key === "Backspace" && !query && steps.length) back();
-        else return;
+            if (steps.length) {
+                back();
+            } else {
+                onClose();
+            }
+        } else if (e.key === "Backspace" && !query && steps.length) {
+            back();
+        } else {
+            return;
+        }
+
         e.preventDefault();
         e.stopPropagation();
     };

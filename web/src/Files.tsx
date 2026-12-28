@@ -8,12 +8,13 @@ import type { Chat } from "./types";
 import { Dialog, Picture } from "./ui";
 
 /** Where a file is used, as far as this user may know. */
-export type Uses = {
+export interface Uses {
     /** By item, the chats that can be opened. */ uses: Record<string, string[]>;
     /** By item, how many more there are that cannot be opened now. */ hidden: Record<string, number>;
     chats: Record<string, string>;
-};
-type Item = {
+}
+
+interface Item {
     id: string;
     path: string;
     kind: "text" | "image";
@@ -22,10 +23,17 @@ type Item = {
     start: string;
     keep: string;
     updated_at: number;
-};
-type Stray = { name: string; kind: "text" | "image"; size: number; changed: number };
+}
+
+interface Stray {
+    name: string;
+    kind: "text" | "image";
+    size: number;
+    changed: number;
+}
+
 /** One line of a list. */
-type File = {
+interface File {
     id: string;
     name: string;
     kind: "text" | "image";
@@ -33,14 +41,16 @@ type File = {
     facts: string[];
     start?: string;
     used?: { chats: [string, string][]; hidden: number };
-};
+}
 
 const nameOf = (path: string) => path.split("/").pop()!;
 const many = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
+
 /** "14 images, 12 text files" */
 export const kinds = (files: { kind: string }[]) => {
-    const images = files.filter((f) => f.kind === "image").length,
-        texts = files.length - images;
+    const images = files.filter((f) => f.kind === "image").length;
+    const texts = files.length - images;
+
     return [images && many(images, "image"), texts && many(texts, "text file")].filter(Boolean).join(", ") || "None";
 };
 
@@ -48,31 +58,46 @@ export const kinds = (files: { kind: string }[]) => {
 export function useChosen(list: string[] | { current: string[] }) {
     const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
     const last = useRef<string | null>(null);
+
     const pick = useCallback(
         (id: string, range: boolean) =>
             setChosen((old) => {
                 const order = Array.isArray(list) ? list : list.current;
-                const now = new Set(old),
-                    from = last.current === null ? -1 : order.indexOf(last.current),
-                    to = order.indexOf(id);
+
+                const now = new Set(old);
+                const from = last.current === null ? -1 : order.indexOf(last.current);
+                const to = order.indexOf(id);
+
                 if (range && from >= 0) {
                     const on = old.has(order[from]); // As the one it began with is.
-                    for (const one of order.slice(Math.min(from, to), Math.max(from, to) + 1))
-                        if (on) now.add(one);
-                        else now.delete(one);
+
+                    for (const one of order.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+                        if (on) {
+                            now.add(one);
+                        } else {
+                            now.delete(one);
+                        }
+                    }
                 } else {
-                    if (now.has(id)) now.delete(id);
-                    else now.add(id);
+                    if (now.has(id)) {
+                        now.delete(id);
+                    } else {
+                        now.add(id);
+                    }
+
                     last.current = id;
                 }
+
                 return now;
             }),
         [list]
     );
+
     const set = useCallback((ids: Iterable<string>) => {
         last.current = null;
         setChosen(new Set(ids));
     }, []);
+
     return { chosen, pick, set };
 }
 
@@ -133,15 +158,20 @@ function Line({
 }) {
     const [text, setText] = useState<string | null>(null);
     const range = useRef(false);
+
     return (
         <li className={checked ? "chosen" : undefined}>
             <div
                 className="file-line"
                 onMouseDown={(e) => {
-                    if (e.shiftKey) e.preventDefault(); /* Or it marks the text. */
+                    if (e.shiftKey) {
+                        e.preventDefault();
+                    } /* Or it marks the text. */
                 }}
                 onClick={(e) => {
-                    if (onPick && !(e.target as Element).closest("button, input, a")) onPick(e.shiftKey);
+                    if (onPick && !(e.target as Element).closest("button, input, a")) {
+                        onPick(e.shiftKey);
+                    }
                 }}
             >
                 {onPick && (
@@ -173,8 +203,11 @@ function Line({
                         className="link"
                         aria-expanded={text !== null}
                         onClick={() => {
-                            if (text !== null) setText(null);
-                            else void onLook(file).then(setText, (e: Error) => setText(e.message));
+                            if (text !== null) {
+                                setText(null);
+                            } else {
+                                void onLook(file).then(setText, (e: Error) => setText(e.message));
+                            }
                         }}
                     >
                         {text === null ? "View" : "Hide"}
@@ -209,6 +242,7 @@ function Ticks({
 }) {
     const some = files.filter((f) => chosen.has(f.id)).length;
     const others = [...chosen].filter((id) => !files.some((f) => f.id === id));
+
     return (
         <>
             <label className="file-all">
@@ -216,7 +250,9 @@ function Ticks({
                     type="checkbox"
                     checked={some === files.length}
                     ref={(el) => {
-                        if (el) el.indeterminate = some > 0 && some < files.length;
+                        if (el) {
+                            el.indeterminate = some > 0 && some < files.length;
+                        }
                     }}
                     onChange={() => set(some === files.length ? others : [...others, ...files.map((f) => f.id)])}
                 />
@@ -241,7 +277,12 @@ function Ticks({
     );
 }
 
-type Heap = { title: string; hint: string; files: File[]; look: (file: File) => Promise<string> };
+interface Heap {
+    title: string;
+    hint: string;
+    files: File[];
+    look: (file: File) => Promise<string>;
+}
 
 /** A window with one or more heaps of files, some of them ticked. What is ticked goes for good. */
 function Cleaning({
@@ -263,16 +304,21 @@ function Cleaning({
 }) {
     const order = (heaps ?? []).flatMap((h) => h.files.map((f) => f.id));
     const { chosen, pick, set } = useChosen(order);
-    const [sure, setSure] = useState(false),
-        [busy, setBusy] = useState(false),
-        [error, setError] = useState("");
+
+    const [sure, setSure] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+
     useEffect(() => {
         set(ticked);
     }, [ticked, set]);
+
     const files = (heaps ?? []).flatMap((h) => h.files).filter((f) => chosen.has(f.id));
+
     const go = () => {
         setBusy(true);
         setError("");
+
         void onDelete(files.map((f) => f.id)).then(
             () => {
                 setBusy(false);
@@ -285,6 +331,7 @@ function Cleaning({
             }
         );
     };
+
     return (
         <Dialog title={title} wide className="cleaning" onClose={onClose}>
             <div className="cleaning-body">
@@ -378,9 +425,11 @@ export function UnusedFiles({
     onChanged: () => void;
     onClose: () => void;
 }) {
-    const [items, setItems] = useState<Item[] | null>(null),
-        [ticked, setTicked] = useState<string[]>([]);
+    const [items, setItems] = useState<Item[] | null>(null);
+    const [ticked, setTicked] = useState<string[]>([]);
+
     const [failed, setFailed] = useState("");
+
     const load = useCallback(
         () =>
             api<{ items: Item[] }>("GET", `/library/unused?workspace=${workspace}`).then(
@@ -392,11 +441,14 @@ export function UnusedFiles({
             ),
         [workspace]
     );
+
     useEffect(() => {
         void load();
     }, [load]);
-    const came = (items ?? []).filter((i) => !i.keep),
-        own = (items ?? []).filter((i) => i.keep);
+
+    const came = (items ?? []).filter((i) => !i.keep);
+    const own = (items ?? []).filter((i) => i.keep);
+
     return (
         <Cleaning
             title="Clean up unused files"
@@ -445,9 +497,11 @@ export function DiskFiles({
     onChanged: () => void;
     onClose: () => void;
 }) {
-    const [found, setFound] = useState<{ strays: Stray[]; missing: Item[]; view: boolean; all: boolean } | null>(null),
-        [ticked, setTicked] = useState<string[]>([]);
+    const [found, setFound] = useState<{ strays: Stray[]; missing: Item[]; view: boolean; all: boolean } | null>(null);
+    const [ticked, setTicked] = useState<string[]>([]);
+
     const [failed, setFailed] = useState("");
+
     const load = useCallback(
         () =>
             api<NonNullable<typeof found>>("GET", `/library/disk?workspace=${workspace}`).then(
@@ -459,9 +513,11 @@ export function DiskFiles({
             ),
         [workspace]
     );
+
     useEffect(() => {
         void load();
     }, [load]);
+
     const stray = (s: Stray): File => ({
         id: s.name,
         name: s.kind === "image" ? `Picture ${s.name.slice(0, 8)}` : `Text ${s.name.slice(0, 8)}`,
@@ -469,6 +525,7 @@ export function DiskFiles({
         url: s.kind === "image" && found!.view ? `/api/library/disk/${s.name}` : null,
         facts: [weight(s.size), ago(s.changed)]
     });
+
     return (
         <Cleaning
             title="Clean up removed files"
@@ -513,10 +570,12 @@ export function DiskFiles({
             }
             onDelete={async (ids) => {
                 const names = new Set(found!.strays.map((s) => s.name));
+
                 await api("POST", `/library/disk?workspace=${workspace}`, {
                     files: ids.filter((i) => names.has(i)),
                     items: ids.filter((i) => !names.has(i))
                 });
+
                 onChanged();
                 await load();
             }}
@@ -525,6 +584,7 @@ export function DiskFiles({
 }
 
 type Related = { mine: boolean; go: Item[]; stay: Item[] } & Uses;
+
 const REMEMBERED = "delete-files-too";
 
 /** Asks before a chat is deleted, and shows what it has in the Library. */
@@ -539,13 +599,16 @@ export function DeleteChat({
     onDelete: (files: boolean) => void;
     onClose: () => void;
 }) {
-    const [found, setFound] = useState<Related | null>(null),
-        [failed, setFailed] = useState("");
+    const [found, setFound] = useState<Related | null>(null);
+    const [failed, setFailed] = useState("");
+
     const [also, setAlso] = useState(() => localStorage.getItem(REMEMBERED) !== "no");
     const [more, setMore] = useState<"go" | "stay" | null>(null);
+
     useEffect(() => {
         void api<Related>("GET", `/chats/${chat.id}/files`).then(setFound, (e: Error) => setFailed(e.message));
     }, [chat.id]);
+
     const list = (which: "go" | "stay") =>
         found![which].map((i): File => ({
             ...fileOf(i),
@@ -554,7 +617,9 @@ export function DeleteChat({
                 hidden: found!.hidden[i.id] ?? 0
             }
         }));
+
     const any = !!found && found.go.length + found.stay.length > 0;
+
     const row = (which: "go" | "stay", title: string) =>
         !!found![which].length && (
             <div className="chat-files">
@@ -579,6 +644,7 @@ export function DeleteChat({
                 )}
             </div>
         );
+
     return (
         <Dialog title="Delete this chat?" className="delete-chat" onClose={onClose}>
             <p className="confirm-text">

@@ -36,6 +36,7 @@ function Section({
     children: ReactNode;
 }) {
     const [open, setOpen] = useState(() => !closed().includes(id));
+
     return (
         <section className="facts">
             <button
@@ -43,6 +44,7 @@ function Section({
                 aria-expanded={open}
                 onClick={() => {
                     setOpen(!open);
+
                     localStorage.setItem(
                         "session-closed",
                         [...closed().filter((c) => c !== id), ...(open ? [id] : [])].join(",")
@@ -87,23 +89,28 @@ export function SessionView({
     onUnpin: (m: Message) => void;
 }) {
     const [servers, setServers] = useState<Server[] | null>(null);
+
     const load = useCallback(() => {
         api<ServerList>("GET", "/servers").then(
             (l) => setServers(l.servers.filter((s) => s.enabled)),
             () => {}
         );
     }, []);
+
     useEffect(() => {
         load();
         const timer = setInterval(() => !document.hidden && load(), 5000);
+
         return () => clearInterval(timer);
     }, [load]);
+
     const active = chat?.servers ?? (servers ?? []).filter((s) => s.by_default).map((s) => s.id);
     const written = path.reduce((n, m) => n + (m.role === "assistant" ? (m.usage?.completion_tokens ?? 0) : 0), 0);
     const calls = path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool").length, 0);
     const last = size?.last;
     const pins = path.filter((m) => m.pinned);
     const used = size?.context_length ? (size.tokens / size.context_length) * 100 : null;
+
     return (
         <div className="page session">
             {!chat && <p className="hint">Send a message to see what fills the context.</p>}

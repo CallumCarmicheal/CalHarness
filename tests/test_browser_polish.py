@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say
 
 BARS = 'BarChart(["Jan", "Feb", "Mar"], [Series("North", [12, 18, 9]), Series("South", [7, 11, 15])], "grouped")'
 

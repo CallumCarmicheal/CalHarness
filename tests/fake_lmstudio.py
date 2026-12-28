@@ -348,10 +348,13 @@ async def completions(request: Request):
                 int(re.findall(r"^Selected: (\d+)", text_of(messages[-1]["content"]), re.M)[0]) - 1
             ]
         )
-        one = lambda colour: {
-            "title": f"{colour.capitalize()} bike",
-            key: re.sub(r"\b(blue racing car|red bike|red)\b", f"{colour} bike", chosen[key]),
-        }  # noqa: E731
+
+        def one(colour):
+            return {
+                "title": f"{colour.capitalize()} bike",
+                key: re.sub(r"\b(blue racing car|red bike|red)\b", f"{colour} bike", chosen[key]),
+            }
+
         prompt, full = (
             "",
             "I would rather not."

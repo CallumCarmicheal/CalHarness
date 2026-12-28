@@ -12,19 +12,27 @@ const WHY: Record<string, string> = {
 };
 
 export function stateOf(goal: Goal): string {
-    if (goal.state === "on") return goal.last ? "At the limit, sums up" : "Working on it";
-    if (goal.state === "paused") return WHY[goal.why] ?? "Paused";
+    if (goal.state === "on") {
+        return goal.last ? "At the limit, sums up" : "Working on it";
+    }
+
+    if (goal.state === "paused") {
+        return WHY[goal.why] ?? "Paused";
+    }
+
     return { done: "Reached", blocked: "Needs you", limit: `Stopped at the limit of ${goal.said}` }[goal.state];
 }
 
 export function spent(goal: Goal): string {
     const minutes = Math.round(goal.seconds / 60);
+
     const time =
         goal.seconds < 60
             ? `${goal.seconds} s`
             : minutes < 60
               ? `${minutes} min`
               : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+
     return `${goal.turns} turn${goal.turns === 1 ? "" : "s"} · ${time}`;
 }
 
@@ -51,14 +59,17 @@ export function GoalBar({
     const [folded, setFolded] = useState(() => localStorage.getItem("goal") === "folded");
     const [text, setText] = useState(goal.text);
     const box = useRef<HTMLTextAreaElement>(null);
+
     useEffect(() => {
         if (editing) {
             setText(goal.text);
             box.current?.focus();
         }
-    }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [editing]);
+
     const over = goal.state === "done" || goal.state === "blocked" || goal.state === "limit";
     const checking = goal.state === "on" && !running;
+
     return (
         <section className={`queue-bar goal-bar ${goal.state}`} aria-label="Goal">
             <header>
@@ -120,8 +131,11 @@ export function GoalBar({
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
+
                             void onSet(text).then((ok) => {
-                                if (ok) onEditing(false);
+                                if (ok) {
+                                    onEditing(false);
+                                }
                             });
                         }}
                         onKeyDown={(e) => {

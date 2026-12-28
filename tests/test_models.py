@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from .fake_lmstudio import LOADED
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def test_what_is_refused(client, changes):
     assert [w for w, _ in changes] == ["load"]
 
 
-def test_on_the_page(page, client, changes):  # noqa: F811
+def test_on_the_page(page, client, changes):
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Model:").click()
     page.get_by_role("button", name="Load or unload models").click()

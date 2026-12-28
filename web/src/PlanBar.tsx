@@ -4,7 +4,11 @@ import { Icon } from "./icons";
 import type { Message, Part, PlanStep } from "./types";
 import { IconButton } from "./ui";
 
-export type PlanNow = { id: string; steps: PlanStep[] };
+export interface PlanNow {
+    id: string;
+    steps: PlanStep[];
+}
+
 const LABEL: Record<PlanStep["state"], string> = { todo: "Not started", now: "In progress", done: "Done" };
 
 export const planIn = (part: Part): PlanStep[] | null =>
@@ -15,16 +19,24 @@ export function planOf(path: Message[]): PlanNow | null {
     for (let m = path.length - 1; m >= 0; m--) {
         const { parts, plan } = path[m];
         const last = parts.findLast((p) => planIn(p)) as { call_id: string } | undefined;
+
         const over = (steps: PlanStep[]) =>
             steps.every((s) => s.state === "done") && path.slice(m + 1).some((later) => later.role === "user");
-        if (plan && plan.after === (last?.call_id ?? ""))
+
+        if (plan && plan.after === (last?.call_id ?? "")) {
             return over(plan.steps) ? null : { id: `user:${plan.at}`, steps: plan.steps };
+        }
+
         for (let i = parts.length - 1; i >= 0; i--) {
             const steps = planIn(parts[i]);
+
             // A plan that was finished is over with the next question.
-            if (steps) return over(steps) ? null : { id: (parts[i] as { call_id: string }).call_id, steps };
+            if (steps) {
+                return over(steps) ? null : { id: (parts[i] as { call_id: string }).call_id, steps };
+            }
         }
     }
+
     return null;
 }
 
@@ -58,6 +70,7 @@ export function PlanList({
 
 /** `id` is 0 for a new one until it is saved. */
 type Row = PlanStep & { key: number };
+
 let keys = 0;
 const row = (s?: PlanStep): Row => ({ id: 0, text: "", state: "todo", ...s, key: ++keys });
 
@@ -68,37 +81,48 @@ function PlanEditor({ plan, chat, onDone }: { plan: PlanNow; chat: string; onDon
     const [error, setError] = useState("");
     const [focus, setFocus] = useState<number | null>(() => rows.at(plan.steps.length ? -1 : 0)!.key);
     const list = useRef<HTMLOListElement>(null);
+
     useEffect(() => {
         if (focus !== null) {
             list.current?.querySelector<HTMLInputElement>(`[data-row="${focus}"] input[type=text]`)?.focus();
             setFocus(null);
         }
     }, [focus]);
+
     const set = (key: number, change: Partial<Row>) =>
         setRows((all) => all.map((r) => (r.key === key ? { ...r, ...change } : r)));
+
     const addBelow = (at: number) => {
         const next = row();
+
         setRows((all) => [...all.slice(0, at + 1), next, ...all.slice(at + 1)]);
         setFocus(next.key);
     };
+
     const move = (at: number, by: number) =>
         setRows((all) => {
             const next = [...all];
             const [it] = next.splice(at, 1);
+
             next.splice(at + by, 0, it);
             return next;
         });
+
     const remove = (at: number) => {
         setRows((all) => all.filter((_, i) => i !== at));
         setFocus(rows[at - 1]?.key ?? rows[at + 1]?.key ?? null);
     };
+
     const save = (steps: PlanStep[]) =>
         void api("PUT", `/chats/${chat}/plan`, { from: plan.id, steps }).then(onDone, (e: Error) =>
             setError(e.message)
         );
+
     const kept = () =>
         rows.filter((r) => r.text.trim()).map(({ id, text, state }) => ({ id, text: text.trim(), state }));
+
     const changedMeanwhile = from !== plan.id;
+
     return (
         <form
             className="plan-editor"
@@ -221,10 +245,16 @@ export function PlanBar({
     const [folded, setFolded] = useState(() => localStorage.getItem("plan") === "folded");
     // Taken away until the model changes the plan again.
     const [hidden, setHidden] = useState(() => sessionStorage.getItem("plan-hidden"));
-    if (!editing && (hidden === plan.id || !plan.steps.length)) return null;
-    const done = plan.steps.filter((s) => s.state === "done").length,
-        all = plan.steps.length;
+
+    if (!editing && (hidden === plan.id || !plan.steps.length)) {
+        return null;
+    }
+
+    const done = plan.steps.filter((s) => s.state === "done").length;
+    const all = plan.steps.length;
+
     const now = plan.steps.find((s) => s.state === "now");
+
     return (
         <section className="queue-bar plan-bar" aria-label="Plan">
             <header>

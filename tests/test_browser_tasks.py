@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import time
 
-from .test_background import WORK, summing  # noqa: F401
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_background import WORK, summing
+from .test_browser import SHOTS, browser, expect, page
 from .test_tasks import lacking
-from .tool_helpers import fake_server  # noqa: F401
+from .tool_helpers import fake_server
 
 
-def test_the_view_of_tasks(summing, page):  # noqa: F811
+def test_the_view_of_tasks(summing, page):
     client = summing
     chat = client.new_chat()
     lacking(client, chat)
@@ -47,7 +47,7 @@ def test_the_view_of_tasks(summing, page):  # noqa: F811
     expect(page.get_by_role("switch", name="Describe the files of the Library")).to_be_in_viewport()
 
 
-def test_one_thought_summed_up_by_hand(client, page):  # noqa: F811
+def test_one_thought_summed_up_by_hand(client, page):
     chat = client.new_chat()
     client.send(chat, "think field")
     page.goto(f"{client.base}/#/chat/{chat}")
@@ -57,7 +57,7 @@ def test_one_thought_summed_up_by_hand(client, page):  # noqa: F811
     expect(page.locator(".thinking .summed")).to_be_visible(timeout=10_000)
 
 
-def test_what_waits_for_the_user(client, page):  # noqa: F811
+def test_what_waits_for_the_user(client, page):
     client.call("PATCH", "/api/servers/user", {"enabled": True})
     page.goto(client.base)
     bell = page.get_by_role("button", name="Nothing waits for you")

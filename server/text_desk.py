@@ -133,6 +133,7 @@ class Desk:
         if text == self.originals[key]:
             return self.put(key, "", "")
         self.put(key, "replace", text)
+        return None
 
 
 def pattern(find: str, match_case: bool, whole_words: bool) -> re.Pattern[str]:

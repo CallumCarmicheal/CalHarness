@@ -41,18 +41,25 @@ export function phrase(tool: string): string {
         .toLowerCase()
         .split(/[\s_.-]+/)
         .filter(Boolean);
+
     return Object.hasOwn(PAST, first ?? "") && rest.length ? `${PAST[first]} ${rest.join(" ")}` : `used ${tool}`;
 }
 
 export function tally(parts: (TextPart | ToolPart)[]): string {
     const counts = new Map<string, number>();
-    for (const t of parts)
-        if (t.type === "tool" && t.status !== "denied" && t.status !== "cancelled")
+
+    for (const t of parts) {
+        if (t.type === "tool" && t.status !== "denied" && t.status !== "cancelled") {
             counts.set(phrase(t.tool ?? t.name), (counts.get(phrase(t.tool ?? t.name)) ?? 0) + 1);
+        }
+    }
+
     const seconds = parts.reduce((n, p) => n + (p.type === "reasoning" ? (p.seconds ?? 0) : 0), 0);
+
     const text =
         [...counts].map(([what, n]) => (n > 1 ? `${what} ×${n}` : what)).join(", ") ||
         (seconds ? `thought for ${duration(seconds)}` : "");
+
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -72,18 +79,27 @@ export function Steps({
     const [asked, setAsked] = useState(false);
     const openMenu = useContext(MenuContext);
     const worked = !live && parts[0].worked?.steps === parts.length ? parts[0].worked.text : "";
+
     useEffect(() => {
-        if (!asked) return;
+        if (!asked) {
+            return;
+        }
+
         const timer = setTimeout(() => setAsked(false), 90_000);
+
         return () => clearTimeout(timer);
     }, [asked]);
+
     useEffect(() => {
-        if (worked) setAsked(false);
+        if (worked) {
+            setAsked(false);
+        }
     }, [worked]);
 
     const tools = parts.filter((p): p is ToolPart => p.type === "tool");
     const failed = tools.filter((t) => t.status === "error" || t.status === "denied").length;
     const line = [tally(parts), worked].filter(Boolean).join(" – ");
+
     return (
         <>
             <section

@@ -1,6 +1,10 @@
 import type { UserKey } from "./settingKeys";
+
 /** On the first of several steps: what they got done together. Only valid while there are that many. */
-type Worked = { worked?: { text: string; steps: number } };
+interface Worked {
+    worked?: { text: string; steps: number };
+}
+
 export type TextPart = {
     type: "text" | "reasoning";
     text: string;
@@ -8,8 +12,13 @@ export type TextPart = {
     /** A sentence about it, made in the background. */ summary?: string;
     /** In a copy that shows no more of it than that. */ brief?: boolean;
 } & Worked;
+
 /** One step of the plan the model keeps, see server/plan.py. */
-export type PlanStep = { id: number; text: string; state: "todo" | "now" | "done" };
+export interface PlanStep {
+    id: number;
+    text: string;
+    state: "todo" | "now" | "done";
+}
 
 export type ToolPart = {
     type: "tool";
@@ -70,15 +79,17 @@ export type ToolPart = {
     images?: string[];
     seconds?: number;
 } & Worked;
-export type ImagePart = {
+
+export interface ImagePart {
     type: "image";
     url: string;
     name?: string;
     /** Its id in this chat, such as `img:3`. */ tag?: string;
     /** What a plugin made, and below which reply. */ made?: { message: string; extra: string };
-};
+}
+
 /** What a plugin still makes, for a message that waits for it. */
-export type MadePart = {
+export interface MadePart {
     type: "made";
     message: string;
     extra: string;
@@ -87,8 +98,9 @@ export type MadePart = {
     name?: string;
     status?: Extra["status"];
     images?: string[];
-};
-export type FilePart = {
+}
+
+export interface FilePart {
     type: "file";
     name: string;
     text: string;
@@ -96,15 +108,28 @@ export type FilePart = {
     /** It goes along in full, however long it is. */ whole?: boolean;
     /** Also through every compaction. */ keep?: boolean;
     /** It was changed in the Library since. */ newer?: boolean;
-};
+}
+
 /** For a file that the text of an unsent message names: it goes along in full. */
-export type MarkPart = { type: "whole"; id: string; name: string; keep?: boolean };
-export type WholeFlags = { whole?: boolean; keep?: boolean; newest?: boolean };
+export interface MarkPart {
+    type: "whole";
+    id: string;
+    name: string;
+    keep?: boolean;
+}
+
+export interface WholeFlags {
+    whole?: boolean;
+    keep?: boolean;
+    newest?: boolean;
+}
+
 export type Attachment = (ImagePart | FilePart) & {
     /** It came along because the text names it, and has its place there. */ named?: string;
     /** Stays the same for good. Older files have none. */ id?: string;
 };
-export type AskControl = {
+
+export interface AskControl {
     id: string;
     kind: "choice" | "choices" | "text" | "switch";
     label: string;
@@ -112,17 +137,19 @@ export type AskControl = {
     other: boolean;
     default: unknown;
     required: boolean;
-};
+}
+
 /** A message that waits for the reply before it. */
-export type Queued = {
+export interface Queued {
     id: string;
     text: string;
     attachments: (Attachment | MadePart | MarkPart)[];
     created_at: number;
     /** The chat whose model wrote it. */ from?: ContextPart["from"] | null;
-};
+}
+
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
-export type ContextPart = {
+export interface ContextPart {
     type: "context";
     /** Tells the model what the user did to the plan. */ plan_at?: number;
     /** The app sends the model on with the goal. */ goal?: string;
@@ -150,18 +177,20 @@ export type ContextPart = {
         kind: "agent" | "chat";
         /** The chat that is asked. */ about?: { id: string; title: string };
     };
-};
+}
+
 /** In a copy: one line for all the work, or only the pictures it made. */
-export type WorkedPart = {
+export interface WorkedPart {
     type: "worked";
     text: string;
     images: string[];
     /** It was only thinking, for so many seconds. */ thought?: number;
-};
+}
+
 export type Part = WorkedPart | TextPart | ToolPart | Attachment | ContextPart;
 
 /** Something a plugin made from a reply. */
-export type Extra = {
+export interface Extra {
     /** Stopped or failed: the pictures are how far it got. */ partial?: boolean;
     id: string;
     plugin: string;
@@ -189,9 +218,9 @@ export type Extra = {
     /** Kept until it is finished, to run it again as it was. */ again?: {
         saved?: { body?: { seed?: number } };
     } | null;
-};
+}
 
-export type PluginSetting = {
+export interface PluginSetting {
     key: string;
     /** The most letters of a text. */ limit?: number;
     /** How tall the box of a long text is. */ rows?: number;
@@ -227,8 +256,9 @@ export type PluginSetting = {
     /** It picks an entry of this list, by its id. Only those where `with` is on. The picked one shows `mark`. */ of?: string;
     with?: string;
     mark?: string;
-};
-export type Plugin = {
+}
+
+export interface Plugin {
     id: string;
     name: string;
     description: string;
@@ -282,10 +312,14 @@ export type Plugin = {
         /** It works on a text. */ input?: boolean;
         placeholder?: string;
     }[];
-};
-export type PluginList = { folder: string; plugins: Plugin[] };
+}
 
-export type Usage = {
+export interface PluginList {
+    folder: string;
+    plugins: Plugin[];
+}
+
+export interface Usage {
     prompt_tokens: number | null;
     completion_tokens: number;
     estimated: boolean;
@@ -294,9 +328,9 @@ export type Usage = {
     context_changed?: string[];
     /** Messages from the start of the chat that no longer fitted. */
     left_out?: number;
-};
+}
 
-export type Message = {
+export interface Message {
     id: string;
     chat_id: string;
     parent_id: string | null;
@@ -336,38 +370,53 @@ export type Message = {
     reading?: Reading & { at: number };
     /** How full the context is, while the reply is written. */
     size?: LiveSize;
-};
+}
 
 /** `exact` when the model server counted, which it does at the end of each step. */
-export type LiveSize = { tokens: number; exact: boolean; context_length: number | null; left_out: number };
+export interface LiveSize {
+    tokens: number;
+    exact: boolean;
+    context_length: number | null;
+    left_out: number;
+}
 
 /** Measured in this one request, so the time left is no guess from earlier ones. */
-export type Reading = { read: number; total: number; reused: number; speed: number; seconds_left: number };
+export interface Reading {
+    read: number;
+    total: number;
+    reused: number;
+    speed: number;
+    seconds_left: number;
+}
 
 export type Sampling = Partial<Record<string, number>>;
 
 /** What the user decided about a tool. */
 export type Policy = "allow" | "ask" | "deny";
+
 /** A folder of this computer that belongs to a workspace. `access` is any of the letters r, w and x, and what new chats start with. */
-export type Mount = {
+export interface Mount {
     id: string;
     name: string;
     path: string;
     access: string;
     /** Null: that of the workspace. */ system_prompt: string | null;
-};
+}
+
 /** What a user may do with something. */
 export type Level = "read" | "interact" | "full" | "own";
-export type Person = {
+
+export interface Person {
     id: string;
     name: string;
     /** Only of oneself, and all of them for whoever runs the app. */ email: string | null;
     /** Runs the app. */ admin: boolean;
     /** May use its files, programs and tool servers. */ computer: boolean;
     has_password: boolean;
-};
+}
+
 /** Sorts chats. What is null comes from the folder around it, or else the mount, or else the workspace. */
-export type ChatFolder = {
+export interface ChatFolder {
     level?: Level;
     id: string;
     mount_id: string | null;
@@ -375,8 +424,9 @@ export type ChatFolder = {
     name: string;
     access: string | null;
     system_prompt: string | null;
-};
-export type Workspace = {
+}
+
+export interface Workspace {
     /** Empty when only something in it is shared. */ level: Level | "";
     /** Null when it is yours. */ owner: string | null;
     has_password: boolean;
@@ -397,10 +447,10 @@ export type Workspace = {
     system_prompt: string | null;
     mounts: Mount[];
     folders: ChatFolder[];
-};
+}
 
 /** What a chat works towards. See server/goals.py. */
-export type Goal = {
+export interface Goal {
     id: string;
     text: string;
     state: "on" | "paused" | "done" | "blocked" | "limit";
@@ -411,10 +461,10 @@ export type Goal = {
     tokens: number;
     /** This turn only sums up. */ last: boolean;
     /** The user saw that it is over. */ seen?: boolean;
-};
+}
 
 /** A chat that is being rewritten, or was. See server/rewriting.py. */
-export type Rewrite = {
+export interface Rewrite {
     phase: "scan" | "ready" | "work" | "review" | "done";
     /** Why it stands still: "user", "restart" or what went wrong. */ paused: string;
     from: { id: string; title: string };
@@ -426,9 +476,9 @@ export type Rewrite = {
     /** What the app replaces by itself, and in how many places. */ words?: [string, string, number?][];
     /** Seconds, from the speed so far. */ left?: number;
     /** What the user said to it while it worked. */ said?: string[];
-};
+}
 
-export type Chat = {
+export interface Chat {
     rewrite: Rewrite | null;
     goal: Goal | null;
     /** Of its workspace. Only for the open chat. */ usual?: Usual;
@@ -468,9 +518,9 @@ export type Chat = {
     /** The tool call that waits for the user. */ waits_for?: string | null;
     /** What it asks, and whether it is a question or a tool to allow. */ waits_text?: string;
     waits_as?: "question" | "approval";
-};
+}
 
-export type Model = {
+export interface Model {
     id: string;
     name: string;
     loaded: boolean | null;
@@ -488,14 +538,16 @@ export type Model = {
         quantization: string | null;
         config: Record<string, unknown>;
     } | null;
-};
-export type ModelServer = {
+}
+
+export interface ModelServer {
     id: string;
     name: string;
     /** What it can do, see server/providers/base.py. */ features: ("load" | "at_use" | "log" | "timings")[];
     load_options: string[];
-};
-export type Status = {
+}
+
+export interface Status {
     /** What administrators called models, by id. */ names?: Record<string, string>;
     /** The program that runs the models. */ server?: ModelServer | null;
     /** What is known of the requests: how far a prompt is, and those of other apps. */ told?: {
@@ -507,17 +559,18 @@ export type Status = {
     models: Model[];
     error: string | null;
     loading?: { key: string; name: string; since: number } | null;
-};
+}
+
 /** What is left out is decided by the model server. */
-export type LoadOptions = {
+export interface LoadOptions {
     context_length?: number;
     eval_batch_size?: number;
     num_experts?: number;
     flash_attention?: boolean;
     offload_kv_cache_to_gpu?: boolean;
-};
+}
 
-export type Settings = {
+export interface Settings {
     load_options: Record<string, LoadOptions>;
     lmstudio_url: string;
     default_model: string;
@@ -583,12 +636,17 @@ export type Settings = {
     attention_sound: boolean;
     monitor_log: boolean;
     monitor_seconds: number;
-};
+}
 
 /** One file the model changed, that can be put back. */
-export type FileChange = { message_id: string; call_id: string | null; path: string; undone: boolean };
+export interface FileChange {
+    message_id: string;
+    call_id: string | null;
+    path: string;
+    undone: boolean;
+}
 
-export type Server = {
+export interface Server {
     id: string;
     title: string;
     kind: "builtin" | "mcp";
@@ -609,19 +667,26 @@ export type Server = {
         policy: string;
         /** Seconds it waits for the user. Null follows the general setting. */ limit: number | null;
     }[];
-};
-export type ServerList = { servers: Server[]; problem: string; file: string };
+}
+
+export interface ServerList {
+    servers: Server[];
+    problem: string;
+    file: string;
+}
 
 export type SentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-export type SentMessage = {
+
+export interface SentMessage {
     reasoning_content?: string;
     role: string;
     content: string | SentPart[];
     tokens: number;
     tool_call_id?: string;
     tool_calls?: { id: string; function: { name: string; arguments: string } }[];
-};
-export type ChatContext = {
+}
+
+export interface ChatContext {
     sections: { id: string; title: string; text: string; tokens: number }[];
     messages: SentMessage[];
     message_tokens: number;
@@ -635,9 +700,9 @@ export type ChatContext = {
     /** Which parts of the fixed start are no longer as last sent. Null before the first reply. */
     changed: string[] | null;
     options: Record<string, unknown>;
-};
+}
 
-export type ChatSize = {
+export interface ChatSize {
     /** Old messages become notes when it gets full. */ compact?: boolean;
     /** A reply is being written, so this moves. */ live?: boolean;
     tokens: number;
@@ -663,13 +728,22 @@ export type ChatSize = {
         tokens_per_second: number | null;
         time_to_first_token: number | null;
     };
-};
+}
 
-export type SearchHit = { chat_id: string; title: string; messages: { id: string; role: string; snippet: string }[] };
+export interface SearchHit {
+    chat_id: string;
+    title: string;
+    messages: { id: string; role: string; snippet: string }[];
+}
 
 /** What the model does beside replies: titles, recaps, summaries. With numbers when it goes through a whole chat. */
-export type Working = { what: string; done?: number; total?: number };
-export type LiveNotes = {
+export interface Working {
+    what: string;
+    done?: number;
+    total?: number;
+}
+
+export interface LiveNotes {
     phase: "reading" | "thinking" | "writing";
     thought: string;
     text: string;
@@ -680,10 +754,16 @@ export type LiveNotes = {
     /** How far the model is with the chat, when that is known. */ reading?: Reading & { at: number };
     /** How long it had taken, and when the page was told. */ seconds: number;
     at: number;
-};
+}
 
 /** Something that is remembered in one chat, see server/memories.py. */
-export type Memory = { number: number; text: string; by: "model" | "user"; created_at: number; updated_at: number };
+export interface Memory {
+    number: number;
+    text: string;
+    by: "model" | "user";
+    created_at: number;
+    updated_at: number;
+}
 
 export type ServerEvent =
     | {
@@ -713,7 +793,7 @@ export type ServerEvent =
     | { type: "deleted" };
 
 // --- the monitor ---
-export type Gpu = {
+export interface Gpu {
     name: string;
     load: number | null;
     memory: { used: number; total: number } | null;
@@ -722,14 +802,16 @@ export type Gpu = {
     power: number | null;
     power_limit: number | null;
     pcie: { gen: number | null; lanes: number | null; into: number | null; out: number | null };
-};
-export type Hardware = {
+}
+
+export interface Hardware {
     gpus: Gpu[];
     cpu: { name: string; cores: number | null; threads: number | null; load: number };
     ram: { used: number; total: number };
     disk: { read: number; write: number } | null;
-};
-export type MonitorPoint = {
+}
+
+export interface MonitorPoint {
     at: number;
     speed: number | null;
     /** Of reading prompts. */ read?: number | null;
@@ -745,9 +827,10 @@ export type MonitorPoint = {
         string,
         [number | null, number]
     >;
-};
+}
+
 /** `known` ones are the program for models, CalHarness and what plugins look for. The others just use graphics memory. */
-export type ProgramUse = {
+export interface ProgramUse {
     name: string;
     known: boolean;
     vram: number | null;
@@ -756,9 +839,10 @@ export type ProgramUse = {
     processes: { pid: number; name: string; path: string; vram: number | null; ram: number }[];
     data?: Record<string, string | number>;
     note?: string;
-};
+}
+
 /** `what` is null for a request that did not come from CalHarness. */
-export type RunningCall = {
+export interface RunningCall {
     what: string | null;
     phase: string;
     tokens: number | null;
@@ -766,8 +850,9 @@ export type RunningCall = {
     seconds: number;
     reading: Reading | null;
     /** How its prompt was read, once that is over and if it was told. */ prompt?: Reading | null;
-};
-export type RequestRow = {
+}
+
+export interface RequestRow {
     id: string;
     ended: number;
     what: string | null;
@@ -782,10 +867,12 @@ export type RequestRow = {
     accepted: number | null;
     drafted: number | null;
     /** Electricity, in watt-hours. */ wh?: number | null;
-};
+}
+
 /** By local day, such as 2026-12-26. */
 export type Energy = Record<string, { wh: number; requests: number; tokens: number }>;
-export type MonitorState = {
+
+export interface MonitorState {
     state: "idle" | "reading" | "generating" | "queued" | "error";
     running: RunningCall[];
     queued: number;
@@ -800,7 +887,10 @@ export type MonitorState = {
     history?: MonitorPoint[];
     rows?: RequestRow[];
     energy?: Energy;
-};
+}
 
 /** What a workspace sets for its chats: a model, and which one of a plugin's list, such as a preset. */
-export type Usual = { model?: string; plugins?: Record<string, Record<string, string>> };
+export interface Usual {
+    model?: string;
+    plugins?: Record<string, Record<string, string>>;
+}

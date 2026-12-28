@@ -9,7 +9,7 @@ import { People, useMe } from "./Users";
 import { Visits } from "./Visits";
 import { ago } from "./unread";
 
-export type Link = {
+export interface Link {
     token: string;
     kind: "chat" | "file";
     target: string;
@@ -31,7 +31,8 @@ export type Link = {
     over: boolean;
     /** Its address for the whole internet, while there is one. */ public: string | null;
     /** Why that does not open on this computer. */ trouble?: string;
-};
+}
+
 type Kind = "workspace" | "folder" | "chat" | "file";
 
 const ACCESS = { open: "Anyone with the link", login: "Signed-in users" };
@@ -40,6 +41,7 @@ const WORK = { batched: "Batched", each: "One by one" };
 const BATCH = { open: "Opens", line: "Summary only" };
 const THINKING: Record<Shown["thinking"], string> = { full: "Full", summary: "Summary", none: "None" };
 const TOOLS: Record<Shown["tools"], string> = { full: "Full", summaries: "Names", none: "None" };
+
 /** What each choice does, and when it is the right one. */
 const WHY = {
     access: {
@@ -65,6 +67,7 @@ const WHY = {
         none: "Left out. Pictures that a tool made are still shown."
     }
 };
+
 const ENDS = [
     ["", "Never"],
     ["1", "After a day"],
@@ -73,24 +76,34 @@ const ENDS = [
     ["365", "After a year"],
     ["at", "At a date and time…"]
 ];
-type End = {
+
+interface End {
     /** Days from now, "at" for the time in `at`, empty for never. */ after: string;
     /** As the field for a date and time has it, in the time of this place. */ at: string;
-};
+}
+
 const field = (at: number) => {
     const d = new Date(at);
+
     return new Date(at - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
+
 /** Tomorrow, at the next full hour. */
 const tomorrow = () => {
     const d = new Date();
+
     d.setDate(d.getDate() + 1);
     d.setHours(d.getHours() + 1, 0, 0, 0);
     return field(d.getTime());
 };
+
 const wrong = (end: End) => {
-    if (end.after !== "at") return "";
+    if (end.after !== "at") {
+        return "";
+    }
+
     const at = new Date(end.at).getTime();
+
     return Number.isNaN(at)
         ? "Choose a date and a time."
         : at <= Date.now()
@@ -99,8 +112,10 @@ const wrong = (end: End) => {
             ? "At most ten years from now."
             : "";
 };
+
 const until = (end: End) =>
     end.after === "at" ? { until: new Date(end.at).getTime() } : { days: end.after ? Number(end.after) : null };
+
 const START: Shown = {
     work: "batched",
     line: false,
@@ -111,20 +126,31 @@ const START: Shown = {
     raw: false,
     agents: false
 };
+
 const remembered = (): Shown => {
     try {
         const kept = JSON.parse(localStorage.getItem("shared-options") ?? "{}");
-        if (typeof kept.thinking === "boolean") kept.thinking = kept.thinking ? "full" : "none"; // From before there were batches.
-        if (kept.tools === "summary") Object.assign(kept, { tools: "full", line: true });
+
+        if (typeof kept.thinking === "boolean") {
+            kept.thinking = kept.thinking ? "full" : "none";
+        } // From before there were batches.
+
+        if (kept.tools === "summary") {
+            Object.assign(kept, { tools: "full", line: true });
+        }
+
         return { ...START, ...kept };
     } catch {
         return START;
     }
 };
+
 /** What cannot be seen in the form counts for nothing. */
 const sent = (shown: Shown): Shown =>
     shown.work !== "each" && shown.line ? { ...shown, thinking: "full", tools: "full" } : shown;
+
 const addressOf = (l: Link) => `${location.origin}/s/${l.token}`;
+
 const moment = (at: number) =>
     new Date(at).toLocaleString(undefined, {
         day: "numeric",
@@ -133,18 +159,26 @@ const moment = (at: number) =>
         hour: "2-digit",
         minute: "2-digit"
     });
+
 const day = (at: number) =>
     new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 /** Five groups of four, about 100 bits. Without letters that look alike. */
 function randomPassword(): string {
-    const letters = "abcdefghjkmnpqrstuvwxyz23456789",
-        out: string[] = [];
-    while (out.length < 20)
-        for (const n of crypto.getRandomValues(new Uint8Array(32)))
-            if (n < 248 && out.length < 20) out.push(letters[n % letters.length]); // 248 is 8 × 31, so each is as likely.
+    const letters = "abcdefghjkmnpqrstuvwxyz23456789";
+    const out: string[] = [];
+
+    while (out.length < 20) {
+        for (const n of crypto.getRandomValues(new Uint8Array(32))) {
+            if (n < 248 && out.length < 20) {
+                out.push(letters[n % letters.length]);
+            }
+        }
+    } // 248 is 8 × 31, so each is as likely.
+
     return out.join("").replace(/.{4}(?=.)/g, "$&-");
 }
+
 /** Passwords of links that were made since this page was loaded. They are kept nowhere else, so later nobody can look them up. */
 const passwords = new Map<string, string>();
 /** Opens the link without asking. What stands after # is not sent to a server, and the page takes it out of the address at once, see `keyAway`. */
@@ -153,13 +187,16 @@ const withPassword = (address: string, password: string) => `${address}#key=${en
 /** How many sub-agents a chat has. */
 function useAgents(chat: string): number {
     const [count, setCount] = useState(0);
+
     useEffect(() => {
-        if (chat)
+        if (chat) {
             api<unknown[]>("GET", `/chats/${chat}/agents`).then(
                 (a) => setCount(a.length),
                 () => {}
             );
+        }
     }, [chat]);
+
     return count;
 }
 
@@ -194,6 +231,7 @@ function Ends({ value, onChange }: { value: End; onChange: (next: End) => void }
 function WhatToShow({ value, agents, onChange }: { value: Shown; agents: number; onChange: (next: Shown) => void }) {
     const whole = value.work === "each" || !value.line;
     const hides = !whole || value.thinking !== "full" || value.tools !== "full";
+
     return (
         <div className="share-rows">
             <Row name="Steps" why={WHY.work[value.work ?? "batched"]}>
@@ -275,11 +313,15 @@ const CopyPreview = lazy(() => import("./SharedPage").then((m) => ({ default: m.
 function Preview({ id, shown }: { id: string; shown: Shown }) {
     const [copy, setCopy] = useState<(Copy & { kind: "chat" }) | null>(null);
     const [error, setError] = useState("");
-    const pane = useRef<HTMLDivElement>(null),
-        first = useRef(true);
+
+    const pane = useRef<HTMLDivElement>(null);
+    const first = useRef(true);
+
     const wanted = JSON.stringify(sent(shown));
+
     useEffect(() => {
         let over = false;
+
         const timer = setTimeout(
             () => {
                 api<{ copy: Copy & { kind: "chat" } }>("POST", `/chats/${id}/copy.json`, {
@@ -292,19 +334,25 @@ function Preview({ id, shown }: { id: string; shown: Shown }) {
                         }
                     },
                     (e: Error) => {
-                        if (!over) setError(e.message);
+                        if (!over) {
+                            setError(e.message);
+                        }
                     }
                 );
             },
             first.current ? 0 : 200
         );
+
         first.current = false;
+
         return () => {
             over = true;
             clearTimeout(timer);
         };
     }, [id, wanted]);
+
     const look = useMemo(() => readAppearance(copy?.look), [copy]);
+
     return (
         <section className="share-preview" aria-label="Preview">
             <header>
@@ -347,10 +395,12 @@ export function ShareDialog({
         ...(kind === "chat" ? ["file" as const] : []),
         ...(kind !== "file" ? ["people" as const] : [])
     ];
+
     const [tab, setTab] = useState(tabs[0]);
     const [adding, setAdding] = useState(false);
     const large = kind === "chat" && (tab === "file" || (tab === "link" && adding));
     const names = { link: "Link", file: "HTML or PDF", people: "People here" };
+
     return (
         <Dialog title={`Share “${name}”`} className={`share-dialog${large ? " with-preview" : ""}`} onClose={onClose}>
             {tabs.length > 1 && (
@@ -393,13 +443,17 @@ function LinkRow({
     const [who, setWho] = useState(visits);
     const [end, setEnd] = useState<End | null>(null);
     const { computer } = useMe();
+
     const publish = (on: boolean, again = false) => {
         setOpening(on);
         act(api<{ links: Link[] }>("POST", `/links/${l.token}/public`, { on, again }).finally(() => setOpening(false)));
     };
+
     const atProxy = (on: boolean) => act(api<{ links: Link[] }>("POST", `/links/${l.token}/proxy`, { on }));
+
     const act = (work: Promise<{ links: Link[] }>) => {
         setBusy(true);
+
         void work
             .then(
                 (r) => onChange(r.links),
@@ -407,6 +461,7 @@ function LinkRow({
             )
             .finally(() => setBusy(false));
     };
+
     const askPublic = () =>
         setConfirm({
             title: "Open this link to the internet?",
@@ -414,6 +469,7 @@ function LinkRow({
             text: `${l.locked ? "Whoever has the address and the password can read it from anywhere." : "Whoever has the address can read it from anywhere, without a password."} Only this link can be reached, not CalHarness itself. It goes through Cloudflare, with an address that ends when you stop it or CalHarness closes. The first time, Cloudflare's program for it is downloaded (about 60 MB).`,
             run: () => publish(true)
         });
+
     const facts = [
         l.locked ? `${ACCESS[l.access]}, with a password${l.sealed ? ", encrypted" : ""}` : ACCESS[l.access],
         ...(l.kind === "chat"
@@ -425,6 +481,7 @@ function LinkRow({
             : []),
         l.over ? "Over" : l.expires_at ? `until ${moment(l.expires_at)}` : ""
     ].filter(Boolean);
+
     return (
         <li className={l.over ? "over" : ""}>
             <Icon name={l.locked ? "lock" : l.access === "login" ? "user" : "link"} size={16} />
@@ -534,6 +591,7 @@ function LinkRow({
                     className="link-end"
                     onSubmit={(e) => {
                         e.preventDefault();
+
                         act(
                             api<{ links: Link[] }>("PATCH", `/links/${l.token}`, until(end)).then((r) => {
                                 setEnd(null);
@@ -614,12 +672,15 @@ function LinkRow({
 
 function CopyWords({ text, label }: { text: string; label: string }) {
     const [copied, setCopied] = useState(false);
+
     useEffect(() => {
         if (copied) {
             const timer = setTimeout(() => setCopied(false), 1500);
+
             return () => clearTimeout(timer);
         }
     }, [copied]);
+
     return (
         <button
             type="button"
@@ -638,12 +699,15 @@ function CopyWords({ text, label }: { text: string; label: string }) {
 
 function CopyPublic({ address }: { address: string }) {
     const [copied, setCopied] = useState(false);
+
     useEffect(() => {
         if (copied) {
             const timer = setTimeout(() => setCopied(false), 1500);
+
             return () => clearTimeout(timer);
         }
     }, [copied]);
+
     return (
         <button
             type="button"
@@ -685,9 +749,12 @@ function Links({
     const [end, setEnd] = useState<End>({ after: "", at: "" });
     const [shown, setShown] = useState(remembered);
     const [made, setMade] = useState("");
-    const [proxy, setProxy] = useState<string | null>(null),
-        [outside, setOutside] = useState(localStorage.getItem("share-outside") === "on");
+
+    const [proxy, setProxy] = useState<string | null>(null);
+    const [outside, setOutside] = useState(localStorage.getItem("share-outside") === "on");
+
     const agents = useAgents(kind === "chat" ? id : "");
+
     useEffect(() => {
         api<{ links: Link[]; proxy: string | null }>("GET", `/links?kind=${kind}&target=${id}`).then(
             (r) => {
@@ -697,10 +764,16 @@ function Links({
             (e: Error) => setError(e.message)
         );
     }, [kind, id]);
+
     const least = sealed && kind === "chat" ? 8 : 4;
+
     const make = () => {
         setError("");
-        if (kind === "chat") localStorage.setItem("shared-options", JSON.stringify(shown));
+
+        if (kind === "chat") {
+            localStorage.setItem("shared-options", JSON.stringify(shown));
+        }
+
         api<{ token: string; links: Link[] }>("POST", "/links", {
             kind,
             target: id,
@@ -712,31 +785,44 @@ function Links({
         }).then(
             async (r) => {
                 let all = r.links;
-                if (proxy) localStorage.setItem("share-outside", outside ? "on" : "off");
-                if (proxy && outside && access === "open")
+
+                if (proxy) {
+                    localStorage.setItem("share-outside", outside ? "on" : "off");
+                }
+
+                if (proxy && outside && access === "open") {
                     await api<{ links: Link[] }>("POST", `/links/${r.token}/proxy`, { on: true }).then(
                         (next) => {
                             all = next.links;
                         },
                         (e: Error) => setError(e.message)
                     );
+                }
+
                 setLinks(all);
-                if (locked) passwords.set(r.token, password);
+
+                if (locked) {
+                    passwords.set(r.token, password);
+                }
+
                 setPassword("");
                 setVisible(false);
+
                 const copied = await copyText(
                     all.find((l) => l.token === r.token)?.at_proxy ?? `${location.origin}/s/${r.token}`
                 ).then(
                     () => true,
                     () => false
                 );
+
                 setMade(copied ? "The link is made and copied." : "The link is made.");
                 onAdd(false);
             },
             (e: Error) => setError(e.message)
         );
     };
-    if (!adding)
+
+    if (!adding) {
         return (
             <div className="share-list">
                 {!!links?.length && (
@@ -783,6 +869,8 @@ function Links({
                 </footer>
             </div>
         );
+    }
+
     const form = (
         <form
             onSubmit={(e) => {
@@ -881,6 +969,7 @@ function Links({
             </footer>
         </form>
     );
+
     return kind === "chat" ? (
         <div className="share-new">
             {form}
@@ -896,17 +985,21 @@ function AsFile({ id }: { id: string }) {
     const [busy, setBusy] = useState("");
     const [error, setError] = useState("");
     const agents = useAgents(id);
+
     const save = async (kind: "html" | "pdf") => {
         localStorage.setItem("shared-options", JSON.stringify(shown));
         setBusy(kind);
         setError("");
+
         try {
             await download(`/chats/${id}/copy.${kind}`, { options: sent(shown) }, `chat.${kind}`);
         } catch (e) {
             setError((e as Error).message);
         }
+
         setBusy("");
     };
+
     return (
         <div className="share-new">
             <form onSubmit={(e) => e.preventDefault()}>
@@ -939,6 +1032,7 @@ export function LinksGroup() {
     const [links, setLinks] = useState<Link[] | null>(null);
     const [error, setError] = useState("");
     const [proxy, setProxy] = useState<string | null>(null);
+
     const load = () =>
         api<{ links: Link[]; proxy: string | null }>("GET", "/links").then(
             (r) => {
@@ -947,6 +1041,7 @@ export function LinksGroup() {
             },
             (e: Error) => setError(e.message)
         );
+
     useEffect(() => void load(), []);
     return (
         <Group title="Shared links">

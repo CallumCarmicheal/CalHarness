@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 
-from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, page, say
 from .test_browser_palette import palette
-from .test_browser_plugin_ui import PRESETS, forge_on, fresh  # noqa: F401
-from .test_plugins import chance, forge  # noqa: F401
+from .test_browser_plugin_ui import PRESETS, forge_on, fresh
+from .test_plugins import chance, forge
 
 PROMPT = (
     "best quality, highres, a blue racing car parked on a wet harbour quay, three quarter front view, low camera angle, 35mm lens, glossy paint with crisp reflections of the warehouse lamps, "
@@ -27,7 +27,7 @@ BLOCK = f"""show me
 ```"""
 
 
-def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
+def test_a_card_with_sets(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -71,10 +71,11 @@ def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
     tabs.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sets-dark.png")
     page.emulate_media(color_scheme="light")
+
     # Only what failed, only some, only one.
-    count = lambda n: page.wait_for_function(
-        f"() => document.querySelectorAll('.forge-side section.extra').length === {n}"
-    )  # noqa: E731
+    def count(n):
+        return page.wait_for_function(f"() => document.querySelectorAll('.forge-side section.extra').length === {n}")
+
     card.get_by_role("button", name="Only the one that failed").click()
     count(5)
     tabs.get_by_label("Make Fails too").uncheck()
@@ -103,7 +104,7 @@ def test_a_card_with_sets(page, client, forge_on, forge):  # noqa: F811
     expect(tabs.get_by_role("checkbox")).to_have_count(4)
 
 
-def test_the_model_makes_sets(page, client, forge_on, forge):  # noqa: F811
+def test_the_model_makes_sets(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -131,7 +132,7 @@ def test_the_model_makes_sets(page, client, forge_on, forge):  # noqa: F811
     expect(page.locator("section.extra")).to_have_count(3)  # Each stands once.
 
 
-def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, forge, fake):  # noqa: F811
+def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, forge, fake):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -218,7 +219,7 @@ def test_taking_out_and_saying_what_should_be_different(page, client, forge_on, 
     expect(card.get_by_role("button", name="Bring back Fails")).to_be_visible()
 
 
-def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
+def test_two_pictures_side_by_side(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -248,10 +249,13 @@ def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
     for _ in range(4):
         page.mouse.wheel(0, -300)
     page.wait_for_timeout(200)
-    inside = lambda: [
-        (round((b["x"] - h["x"]) / b["width"], 2), round((b["y"] - h["y"]) / b["height"], 2), round(b["width"]))
-        for b, h in zip(boxes(), [halves.nth(i).bounding_box() for i in (0, 1)])
-    ]  # noqa: E731
+
+    def inside():
+        return [
+            (round((b["x"] - h["x"]) / b["width"], 2), round((b["y"] - h["y"]) / b["height"], 2), round(b["width"]))
+            for b, h in zip(boxes(), [halves.nth(i).bounding_box() for i in (0, 1)])
+        ]
+
     one, two = inside()
     assert one[2] > left["width"] * 1.5 and all(abs(a - b) <= 0.02 for a, b in zip(one[:2], two[:2])), (one, two)
     under = (right["x"] + right["width"] / 4 - boxes()[1]["x"]) / boxes()[1]["width"]
@@ -278,7 +282,7 @@ def test_two_pictures_side_by_side(page, client, forge_on, forge):  # noqa: F811
     expect(names).to_have_count(0)
 
 
-def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # noqa: F811
+def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -338,7 +342,7 @@ def test_going_on_from_one_and_finishing_it(page, client, forge_on, forge):  # n
     page.screenshot(path=SHOTS / "forge-finish-phone.png")
 
 
-def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noqa: F811
+def test_saved_sets_and_every_combination(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -427,7 +431,7 @@ def test_saved_sets_and_every_combination(page, client, forge_on, forge):  # noq
     expect(fox.get_by_role("button", name="Generate all 3")).to_be_visible()
 
 
-def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):  # noqa: F811
+def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS}}
     )
@@ -490,7 +494,7 @@ def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge): 
 KLEIN = {"id": "k", "name": "Klein 4B", "kind": "Flux.2 Klein", "width": 1024, "height": 1024, "edit": True}
 
 
-def test_edits_with_sets(page, client, forge_on, forge):  # noqa: F811
+def test_edits_with_sets(page, client, forge_on, forge):
     client.call(
         "PATCH",
         "/api/plugins/forge",
@@ -558,7 +562,7 @@ Change the fur to deep red. Keep everything else as it is.
     assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_one_edit_becomes_several(page, client, forge_on, forge):  # noqa: F811
+def test_one_edit_becomes_several(page, client, forge_on, forge):
     kept = {
         "id": "s1",
         "name": "Colours",
@@ -598,7 +602,7 @@ def test_one_edit_becomes_several(page, client, forge_on, forge):  # noqa: F811
     ] and {r["seed"] for r in forge.app.state.requests} == {77}
 
 
-def test_the_model_edits_with_sets(page, client, forge_on, forge):  # noqa: F811
+def test_the_model_edits_with_sets(page, client, forge_on, forge):
     client.call(
         "PATCH",
         "/api/plugins/forge",

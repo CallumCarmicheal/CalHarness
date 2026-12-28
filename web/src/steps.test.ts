@@ -10,6 +10,7 @@ const call = (tool: string, status: ToolPart["status"] = "done"): ToolPart => ({
     args: {},
     status
 });
+
 const thought: TextPart = { type: "reasoning", text: "x", seconds: 4 };
 
 test("tool names become words", () => {
@@ -21,9 +22,11 @@ test("tool names become words", () => {
         "used constructor"
     ]);
 });
+
 test("the line counts what really ran", () => {
     expect(
         tally([thought, call("list_images"), call("view_images"), call("view_images"), call("run_command", "denied")])
     ).toBe("Listed images, viewed images ×2");
+
     expect(tally([thought, call("run_command", "denied")])).toBe("Thought for 4.0 seconds");
 });

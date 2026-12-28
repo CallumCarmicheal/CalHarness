@@ -24,7 +24,7 @@ import { CopyButton, IconButton, Menu, Picture } from "./ui";
 // It brings OpenUI with it, which is loaded when it is needed.
 const PluginView = lazy(() => import("./PluginView"));
 
-export type MessageActions = {
+export interface MessageActions {
     edit: (m: Message, texts: Record<string, string | null>, regenerate: boolean) => Promise<boolean>;
     regenerate: (m: Message, model?: string) => void;
     resume: (m: Message) => void;
@@ -55,9 +55,9 @@ export type MessageActions = {
     compose: (text: string) => void;
     openLink: (url: string) => void;
     notify: (text: string) => void;
-};
+}
 
-type Props = {
+interface Props {
     message: Message;
     versions: string[];
     isLast: boolean;
@@ -74,7 +74,7 @@ type Props = {
     /** Where the new text starts, when the reader was away. */ news: { part: number; chars: number } | null;
     actions: MessageActions;
     /** It is a copy for others, with nothing to change. */ copy?: { raw: boolean };
-};
+}
 
 const WAITING: Record<NonNullable<Message["phase"]>, string> = {
     waiting: "Waiting for the model…",
@@ -90,14 +90,18 @@ const WAITING: Record<NonNullable<Message["phase"]>, string> = {
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
 export function ReadingPrompt({ reading: r }: { reading: NonNullable<Message["reading"]> }) {
     const [now, setNow] = useState(Date.now);
+
     useEffect(() => {
         const timer = setInterval(() => setNow(Date.now()), 250);
+
         return () => clearInterval(timer);
     }, []);
+
     const passed = Math.max(0, now - r.at) / 1000;
     const read = Math.min(r.total, r.read + Math.min(passed * r.speed, 2048)); // LM Studio reports every 2,048 tokens.
     const part = Math.min(0.99, read / r.total);
     const left = Math.ceil(Math.max(0, r.seconds_left - passed));
+
     return (
         <div className="prompt-read">
             <div className="waiting" role="status">
@@ -124,6 +128,7 @@ function Outcome({ message }: { message: Message }) {
     const [code, detail] = message.error
         ? [message.error.split(": ", 1)[0], message.error.slice(message.error.indexOf(": ") + 2)]
         : [];
+
     if (message.status === "error") {
         return (
             <div className="outcome error" role="alert">
@@ -135,27 +140,48 @@ function Outcome({ message }: { message: Message }) {
             </div>
         );
     }
+
     const empty = !plainText(message) && !message.parts.some((p) => p.type === "tool");
-    if (message.status === "stopped")
+
+    if (message.status === "stopped") {
         return (
             <div className="outcome">{empty ? "Stopped before any text was written." : "You stopped this reply."}</div>
         );
-    if (message.status === "interrupted")
+    }
+
+    if (message.status === "interrupted") {
         return <div className="outcome">CalHarness closed during this reply. The text so far was kept.</div>;
-    if (message.status === "done" && message.usage?.finish_reason === "length")
+    }
+
+    if (message.status === "done" && message.usage?.finish_reason === "length") {
         return <div className="outcome">This reply reached the token limit, or the model's context is full.</div>;
-    if (message.usage?.finish_reason === "max_steps")
+    }
+
+    if (message.usage?.finish_reason === "max_steps") {
         return <div className="outcome">Stopped at the limit for tool steps in one reply. Continue gives it more.</div>;
-    if (message.status === "done" && empty) return <div className="outcome">The model returned an empty reply.</div>;
+    }
+
+    if (message.status === "done" && empty) {
+        return <div className="outcome">The model returned an empty reply.</div>;
+    }
+
     return null;
 }
 
 function Stats({ message, showModel }: { message: Message; showModel: boolean }) {
-    const { usage } = message,
-        called = useNames();
+    const { usage } = message;
+    const called = useNames();
+
     const bits: string[] = [];
-    if (usage?.completion_tokens) bits.push(`${usage.estimated ? "~" : ""}${usage.completion_tokens} tokens`);
-    if (usage?.tokens_per_second) bits.push(`${usage.tokens_per_second} tok/s`);
+
+    if (usage?.completion_tokens) {
+        bits.push(`${usage.estimated ? "~" : ""}${usage.completion_tokens} tokens`);
+    }
+
+    if (usage?.tokens_per_second) {
+        bits.push(`${usage.tokens_per_second} tok/s`);
+    }
+
     return (
         <span className="stats">
             {showModel && message.model && (
@@ -174,6 +200,7 @@ function Stats({ message, showModel }: { message: Message; showModel: boolean })
 /** What stands behind a message: its text as the model wrote it, and everything else that was shared of it. */
 function RawData({ message }: { message: Message }) {
     const { chat_id: _, undo: _1, suggestions: _2, compact: _3, pinned: _4, form_state: _5, ...rest } = message;
+
     return (
         <section className="raw-data" aria-label="Raw data">
             {message.parts.map(
@@ -210,16 +237,20 @@ export const MessageView = memo(function MessageView({
     const at = versions.indexOf(message.id);
     const lastPart = message.parts.length - 1;
     const [claimed, setClaimed] = useState<string[]>([]);
+
     const claim = useCallback((source: string) => {
         setClaimed((all) => [...all, source]);
         return () => setClaimed((all) => all.filter((_, i) => i !== all.indexOf(source)));
     }, []);
+
     const below = message.extras?.filter((e) => !claimed.includes(claimOf(e)));
 
     const show = (part: Part, i: number): ReactNode => {
-        if (part.type === "reasoning" && part.brief)
+        if (part.type === "reasoning" && part.brief) {
             return <ThoughtLine key={i} summary={part.summary} seconds={part.seconds} />;
-        if (part.type === "reasoning")
+        }
+
+        if (part.type === "reasoning") {
             return (
                 <Thinking
                     key={i}
@@ -231,13 +262,17 @@ export const MessageView = memo(function MessageView({
                     onSummarise={copy || live ? undefined : () => actions.summarise(message.id, i)}
                 />
             );
-        if (part.type === "context" && part.gone)
+        }
+
+        if (part.type === "context" && part.gone) {
             return (
                 <p key={i} className="hint">
                     Picture deleted
                 </p>
             );
-        if (part.type === "context" && part.goal)
+        }
+
+        if (part.type === "context" && part.goal) {
             return (
                 <p key={i} className="hint goal-turn">
                     {part.turn ? (
@@ -250,17 +285,32 @@ export const MessageView = memo(function MessageView({
                     )}
                 </p>
             );
-        if (part.type === "context" && part.plan_at)
+        }
+
+        if (part.type === "context" && part.plan_at) {
             return (
                 <p key={i} className="hint">
                     You changed the plan
                 </p>
             );
-        if (part.type === "context" && part.from) return <FromChat key={i} from={part.from} />;
-        if (part.type === "context" && part.tag) return null; // Its picture is in the text already, where it is named.
-        if (part.type === "context" && part.about) return <Quoted key={i} about={part.about} onGo={actions.goToCard} />;
-        if (part.type === "context" && !part.at && !part.quiet)
+        }
+
+        if (part.type === "context" && part.from) {
+            return <FromChat key={i} from={part.from} />;
+        }
+
+        if (part.type === "context" && part.tag) {
+            return null;
+        } // Its picture is in the text already, where it is named.
+
+        if (part.type === "context" && part.about) {
+            return <Quoted key={i} about={part.about} onGo={actions.goToCard} />;
+        }
+
+        if (part.type === "context" && !part.at && !part.quiet) {
             return <Quoted key={i} about={olderQuote(part, message.parent_id ?? "")} onGo={actions.goToCard} />;
+        }
+
         if (part.type === "tool") {
             const card = (
                 <ToolCard
@@ -270,7 +320,9 @@ export const MessageView = memo(function MessageView({
                     onCompose={actions.compose}
                 />
             );
+
             const shown = part.data?.show;
+
             return shown ? (
                 <Fragment key={i}>
                     {card}
@@ -291,8 +343,12 @@ export const MessageView = memo(function MessageView({
                 card
             );
         }
+
         if (part.type === "worked") {
-            if (part.thought !== undefined) return <ThoughtLine key={i} summary={part.text} seconds={part.thought} />;
+            if (part.thought !== undefined) {
+                return <ThoughtLine key={i} summary={part.text} seconds={part.thought} />;
+            }
+
             return (
                 <div key={i} className="worked-line">
                     {part.text && (
@@ -312,7 +368,11 @@ export const MessageView = memo(function MessageView({
                 </div>
             );
         }
-        if (part.type !== "text") return null;
+
+        if (part.type !== "text") {
+            return null;
+        }
+
         return mine ? (
             <Asked key={i} text={part.text} />
         ) : (
@@ -328,16 +388,28 @@ export const MessageView = memo(function MessageView({
             />
         );
     };
+
     const isStep = (p?: Part): p is TextPart | ToolPart =>
         p?.type === "reasoning" || (p?.type === "tool" && !isQuestion(p) && !p.data?.show);
+
     const body: ReactNode[] = [];
+
     for (let i = 0; i < message.parts.length;) {
         let end = i;
-        while (isStep(message.parts[end])) end++;
+
+        while (isStep(message.parts[end])) {
+            end++;
+        }
+
         // Work that went on is not cut in two, so the line stands above all of it.
         const inText = news?.part === i && news.chars > 0 && message.parts[i].type === "text";
-        if (news && news.part >= i && news.part < Math.max(end, i + 1) && !inText) body.push(<NewLine key="new" />);
+
+        if (news && news.part >= i && news.part < Math.max(end, i + 1) && !inText) {
+            body.push(<NewLine key="new" />);
+        }
+
         const run = message.parts.slice(i, end) as (TextPart | ToolPart)[];
+
         if (
             steps === "grouped" &&
             ((run.length > 1 && run.some((p) => p.type === "tool")) || (copy && run[0]?.worked))
@@ -348,8 +420,10 @@ export const MessageView = memo(function MessageView({
                 (p.type === "tool"
                     ? ["waiting", "approval", "running"].includes(p.status)
                     : at === lastPart && p.seconds === undefined);
+
             const shown = run.map((p, n) => ({ p, at: i + n }));
             const done = shown.filter(({ p, at }) => !goesOn(p, at));
+
             if (done.length) {
                 body.push(
                     <Steps
@@ -362,13 +436,24 @@ export const MessageView = memo(function MessageView({
                     </Steps>
                 );
             }
-            for (const { p, at } of shown) if (goesOn(p, at)) body.push(show(p, at));
+
+            for (const { p, at } of shown) {
+                if (goesOn(p, at)) {
+                    body.push(show(p, at));
+                }
+            }
+
             i = end;
-        } else body.push(show(message.parts[i], i++));
+        } else {
+            body.push(show(message.parts[i], i++));
+        }
     }
 
     const menu = (e: React.MouseEvent) => {
-        if (live || editing || copy) return;
+        if (live || editing || copy) {
+            return;
+        }
+
         openMenu(e, [
             { label: "Copy", icon: "copy", onSelect: () => void copyText(plainText(message)).catch(() => {}) },
             {

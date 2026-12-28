@@ -8,7 +8,7 @@ from urllib.parse import quote
 import pytest
 
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 from .test_browser_live import show
 
 COLOURS = [(200, 80, 60), (60, 120, 200), (90, 160, 90)]

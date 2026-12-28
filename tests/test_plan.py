@@ -13,7 +13,7 @@ from server.tools import ToolError
 
 from .conftest import path_of
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, last, page, say
 
 
 @pytest.fixture

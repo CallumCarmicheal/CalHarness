@@ -13,23 +13,29 @@ export const WholeContext = createContext<{
     length?: number | null;
     change?: (message: string, file: string, flags: WholeFlags) => void;
 }>({ limit: 60_000 });
+
 type TextFile = Extract<Attachment, { type: "file" }>;
+
 const lengthOf = (f: TextFile) => f.size ?? f.text.length;
 /** What a longer one has in its message, as in server/attachments.py. */
 const START = 4000;
+
 /** Characters of a file that go along. */
 export const goesAlong = (f: { length: number; whole?: boolean }, limit: number) =>
     f.whole || f.length <= Math.max(limit, START) ? f.length : START;
 
 /** The size of a text for the model, whether all of it goes along, and the pin that keeps it there. */
 function Whole({ file, onFlag }: { file: TextFile; onFlag?: (flags: WholeFlags) => void }) {
-    const { limit, length } = useContext(WholeContext),
-        chars = lengthOf(file),
-        tokens = tokensOf({ kind: "text", size: chars });
+    const { limit, length } = useContext(WholeContext);
+    const chars = lengthOf(file);
+    const tokens = tokensOf({ kind: "text", size: chars });
+
     const long = file.whole
         ? chars > Math.max(limit, START)
         : goesAlong({ length: chars }, limit) < chars || !!file.size;
+
     const share = shareOf(tokens, length);
+
     return (
         <span className={`whole-file ${file.whole ? "on" : ""}`}>
             <small>
@@ -93,8 +99,12 @@ function Whole({ file, onFlag }: { file: TextFile; onFlag?: (flags: WholeFlags) 
 }
 
 const size = ({ text, size }: { text: string; size?: number }) => {
-    if (size) return `${size.toLocaleString()} characters`;
+    if (size) {
+        return `${size.toLocaleString()} characters`;
+    }
+
     const lines = text.split("\n").length;
+
     return `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}${lines > 1 ? ` in ${lines.toLocaleString()} lines` : ""}`;
 };
 
@@ -110,11 +120,16 @@ export function Attachments({
     onRemove?: (index: number) => void;
     /** Turns a text file into ordinary text of the message. */ onPutBack?: (index: number) => void;
 }) {
-    const openItem = useContext(LibraryContext),
-        write = useContext(WriteContext),
-        editor = useContext(EditContext);
-    if (!files.length) return null;
+    const openItem = useContext(LibraryContext);
+    const write = useContext(WriteContext);
+    const editor = useContext(EditContext);
+
+    if (!files.length) {
+        return null;
+    }
+
     const made = files.find((f) => f.type === "image" && f.made);
+
     return (
         <ul className="attachments" aria-label="Attached files">
             {files.map((file, i) =>

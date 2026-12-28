@@ -111,7 +111,7 @@ def mask(config: dict[str, Any]) -> dict[str, Any]:
     out = dict(config)
     for key in ("env", "headers"):
         if key in config:
-            out[key] = {k: MASK for k in config[key]}
+            out[key] = dict.fromkeys(config[key], MASK)
     if "args" in config:
         out["args"] = [text for text, _ in _masked_args(config["args"])]
     if "url" in config:

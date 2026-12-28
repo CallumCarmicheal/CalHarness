@@ -5,7 +5,7 @@ import type { Made } from "./tags";
 import { CopyButton, useMedia } from "./ui";
 
 /** How a picture was made, as the Library, a chat or its own file tells it. */
-export type Told = {
+export interface Told {
     title?: string;
     label?: string;
     prompt?: string;
@@ -14,9 +14,10 @@ export type Told = {
     from?: { tag?: string }[];
     read?: boolean;
     graph?: boolean;
-};
+}
 
 const KEY = "folded";
+
 const read = (): Record<string, boolean> => {
     try {
         return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, boolean>;
@@ -24,6 +25,7 @@ const read = (): Record<string, boolean> => {
         return {};
     }
 };
+
 export const SMALL_SCREEN = "(max-width: 900px)";
 
 /** A part that folds, and stays as the user left it, everywhere this part is shown. On a small screen it is folded until then. */
@@ -47,6 +49,7 @@ export function Fold({
     const small = useMedia("(max-width: 720px)");
     const [own, setOwn] = useState<boolean | undefined>(() => read()[id]);
     const shown = own ?? (open && !small);
+
     return (
         <section className={`foldable ${shown ? "open" : ""} ${className}`} aria-label={title}>
             <header>
@@ -69,8 +72,8 @@ export function Fold({
     );
 }
 
-const NEGATIVE = /^(negative prompt|kept out)$/i,
-    PROMPT = /^prompt$/i;
+const NEGATIVE = /^(negative prompt|kept out)$/i;
+const PROMPT = /^prompt$/i;
 
 /** The parts of a picture's story, each to fold on its own. */
 export function PictureInfo({
@@ -90,24 +93,37 @@ export function PictureInfo({
     item?: GalleryItem;
     path?: string | null;
 }) {
-    const file = behind?.made,
-        best = { ...file, ...told },
-        own = (made?.data ?? told?.data ?? {}) as Record<string, unknown>,
-        data = Object.keys(own).length ? own : (file?.data ?? {});
+    const file = behind?.made;
+    const best = { ...file, ...told };
+    const own = (made?.data ?? told?.data ?? {}) as Record<string, unknown>;
+    const data = Object.keys(own).length ? own : (file?.data ?? {});
+
     const find = (what: RegExp) => {
-        for (const from of [file?.data, own])
-            for (const [k, v] of Object.entries(from ?? {})) if (what.test(k) && String(v).trim()) return String(v);
+        for (const from of [file?.data, own]) {
+            for (const [k, v] of Object.entries(from ?? {})) {
+                if (what.test(k) && String(v).trim()) {
+                    return String(v);
+                }
+            }
+        }
+
         return "";
     };
-    const prompt = file?.prompt || told?.prompt || find(PROMPT),
-        negative = find(NEGATIVE);
+
+    const prompt = file?.prompt || told?.prompt || find(PROMPT);
+    const negative = find(NEGATIVE);
+
     const facts = Object.entries(data).filter(
-            ([k, v]) => !NEGATIVE.test(k) && !PROMPT.test(k) && String(v ?? "").trim()
-        ),
-        seconds = told?.seconds;
-    const from = (made?.from ?? told?.from ?? []).flatMap((p) => (p.tag ? [`#${p.tag}`] : [])),
-        about = [item?.about, item?.tags].filter(Boolean);
+        ([k, v]) => !NEGATIVE.test(k) && !PROMPT.test(k) && String(v ?? "").trim()
+    );
+
+    const seconds = told?.seconds;
+
+    const from = (made?.from ?? told?.from ?? []).flatMap((p) => (p.tag ? [`#${p.tag}`] : []));
+    const about = [item?.about, item?.tags].filter(Boolean);
+
     const words = (text: string) => <p className="story">{text}</p>;
+
     return (
         <aside className="picture-info" aria-label="About this picture">
             {prompt && (

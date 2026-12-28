@@ -28,6 +28,7 @@ export function Setup({
     const [step, setStep] = useState(0);
     const [name, setName] = useState("");
     const next = () => setStep((n) => n + 1);
+
     return (
         <main className="gate setup">
             <h1>
@@ -62,7 +63,10 @@ export function Setup({
                     <You
                         short={short}
                         onNext={(who) => {
-                            if (short) return onDone();
+                            if (short) {
+                                return onDone();
+                            }
+
                             setName(who);
                             next();
                         }}
@@ -81,8 +85,10 @@ function You({ short, onNext }: { short: boolean; onNext: (name: string) => void
     const [code, setCode] = useState(CODE);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+
     const send = (body: object, name: string) => {
         setBusy(true);
+
         api("POST", "/setup", body).then(
             () => onNext(name),
             (e: Error) => {
@@ -91,13 +97,19 @@ function You({ short, onNext }: { short: boolean; onNext: (name: string) => void
             }
         );
     };
+
     return (
         <form
             onSubmit={(e) => {
                 e.preventDefault();
                 const problem = checkAccount(account);
-                if (problem) return setError(problem);
+
+                if (problem) {
+                    return setError(problem);
+                }
+
                 remember({ login: account.email.trim(), name: account.name.trim() });
+
                 send(
                     { code, name: account.name, email: account.email, password: account.password },
                     account.name.trim()
@@ -157,14 +169,17 @@ function Server({ onNext }: { onNext: () => void }) {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(true);
     const asked = useRef(0); // Only the newest check counts: an older one may answer last.
+
     const look = useCallback(() => {
-        const mine = ++asked.current,
-            newest = (then: () => void) => {
-                if (mine === asked.current) {
-                    then();
-                    setBusy(false);
-                }
-            };
+        const mine = ++asked.current;
+
+        const newest = (then: () => void) => {
+            if (mine === asked.current) {
+                then();
+                setBusy(false);
+            }
+        };
+
         return api<Status>("GET", "/status").then(
             (s) =>
                 newest(() => {
@@ -174,23 +189,29 @@ function Server({ onNext }: { onNext: () => void }) {
             (e: Error) => newest(() => setError(e.message))
         );
     }, []);
+
     useEffect(() => {
         void api<Settings>("GET", "/settings").then(
             (s) => setAddress((typed) => typed || s.lmstudio_url),
             () => {}
         );
+
         void look();
     }, [look]);
+
     const check = () => {
         asked.current++;
         setBusy(true);
+
         api("PATCH", "/settings", { lmstudio_url: address.trim() }).then(look, (e: Error) => {
             setError(e.message);
             setBusy(false);
         });
     };
+
     const loaded = state?.models.filter((m) => m.loaded) ?? [];
     const name = (state?.server?.name ?? "the server").replace(/^The /, "the ");
+
     return (
         <form
             onSubmit={(e) => {
@@ -242,11 +263,13 @@ function Server({ onNext }: { onNext: () => void }) {
 
 function Look({ onNext }: { onNext: () => void }) {
     const [look, setLook] = useState<Appearance>(rememberedAppearance);
+
     const change = (next: Appearance) => {
         setLook(next);
         applyAppearance(next);
         localStorage.setItem("appearance", JSON.stringify(next));
     };
+
     return (
         <form
             onSubmit={(e) => {

@@ -24,8 +24,13 @@ export default function PluginView({
 }) {
     const { waiting } = useLibrary(plugins);
     const made = waiting ? null : viewOf(plugins, label, code);
-    if (!made) return children;
+
+    if (!made) {
+        return children;
+    }
+
     const id = given ?? (message.status === "streaming" ? "writing" : blockId(label, code));
+
     return (
         <OpenUIBlock
             key={id}

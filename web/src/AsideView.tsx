@@ -57,45 +57,73 @@ export function AsideView({
     const { state } = useChat(id, { onNotice, onGone, onChange: () => {} });
     const [editing, setEditing] = useState<string | null>(null);
     const [text, setText] = useState("");
-    const box = useRef<HTMLTextAreaElement>(null),
-        list = useRef<HTMLDivElement>(null),
-        place = useRef(newEnd()).current;
+
+    const box = useRef<HTMLTextAreaElement>(null);
+    const list = useRef<HTMLDivElement>(null);
+    const place = useRef(newEnd()).current;
+
     const path = useMemo(() => {
         const all = activePath(state?.messages ?? [], state?.chat.active_leaf_id ?? null);
+
         return all.slice(all.findIndex((m) => m.id === state?.chat.starts_after) + 1);
     }, [state?.messages, state?.chat.active_leaf_id]);
+
     const versions = useMemo(() => versionsOf(state?.messages ?? []), [state?.messages]);
     const running = !!state?.running;
+
     useEffect(() => onState?.(state), [state]);
+
     useEffect(() => {
         if (compose) {
             setText(compose.text);
             box.current?.focus();
         }
     }, [compose]);
+
     useEffect(() => {
         box.current?.focus();
         place.on = true;
         place.el = null;
     }, [id]);
+
     useLayoutEffect(() => {
-        if (list.current) stayAtEnd(list.current, place);
+        if (list.current) {
+            stayAtEnd(list.current, place);
+        }
     }, [path, after]);
+
     useLayoutEffect(() => {
         const el = box.current!;
+
         el.style.height = "auto";
         el.style.height = `${el.scrollHeight}px`;
     }, [text]);
+
     const send = async (said: string, context?: string, about?: ContextPart["about"]) => {
-        if (!said.trim() || running) return;
-        if (list.current) toEnd(list.current, place);
-        if (!context) setText("");
-        if (!(await onSend(said, context, about)) && !context) setText(said);
+        if (!said.trim() || running) {
+            return;
+        }
+
+        if (list.current) {
+            toEnd(list.current, place);
+        }
+
+        if (!context) {
+            setText("");
+        }
+
+        if (!(await onSend(said, context, about)) && !context) {
+            setText(said);
+        }
     };
+
     const sendRef = useRef(send);
+
     sendRef.current = send;
     const all = useRef(path);
+
     all.current = path;
+
     const actions = useMemo<MessageActions>(
         () => ({
             ...base,
@@ -113,6 +141,7 @@ export function AsideView({
         }),
         [base]
     );
+
     const messages = (
         <>
             {!path.length && empty}
@@ -138,6 +167,7 @@ export function AsideView({
             {!!path.length && !running && after}
         </>
     );
+
     const field = (
         <textarea
             ref={box}
@@ -147,12 +177,16 @@ export function AsideView({
             placeholder={running ? "Wait for the answer" : placeholder}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
+                if (e.nativeEvent.isComposing) {
+                    return;
+                }
+
                 if (e.key === "Enter" && (look.sendKey === "enter" ? !e.shiftKey : e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
                     e.stopPropagation();
                     void send(text);
                 }
+
                 if (e.key === "Escape" && running) {
                     e.stopPropagation();
                     onStop();
@@ -160,6 +194,7 @@ export function AsideView({
             }}
         />
     );
+
     const scrolls = {
         onScroll: (e: { currentTarget: HTMLDivElement }) => {
             lookAt(e.currentTarget, place);
@@ -168,7 +203,8 @@ export function AsideView({
             letsGo(e, e.currentTarget, place);
         }
     };
-    if (page)
+
+    if (page) {
         return (
             <div className="conversation">
                 <div className="chat-view">
@@ -212,6 +248,8 @@ export function AsideView({
                 </div>
             </div>
         );
+    }
+
     return (
         <div className="aside-view">
             <div className="aside-tools">

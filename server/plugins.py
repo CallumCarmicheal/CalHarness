@@ -464,7 +464,7 @@ class Plugin:
             ):
                 raise PluginError("plugin.py has no run or monitor function")
             self.module = module
-        except Exception as error:  # Any code can be in there.
+        except Exception as error:  # noqa: BLE001 - Any code can be in there.
             log.warning("Plugin %s could not start: %r", self.id, error)
             self.error = f"It could not start: {error}"
 
@@ -473,7 +473,7 @@ class Plugin:
         if callable(upgrade := getattr(self.module, "upgrade", None)):
             try:
                 saved = upgrade(saved)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - any code can be in a plugin
                 log.warning("Plugin %s could not bring its settings up to date: %r", self.id, error)
         for s in self.manifest.get("settings", []):
             value = saved.get(s["key"], s["default"])
@@ -489,7 +489,7 @@ class Plugin:
             return given
         try:
             return change(copy.deepcopy(given), values)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - any code can be in a plugin
             log.warning("Plugin %s could not adapt its %s: %r", self.id, how, error)
             return given
 
@@ -907,7 +907,7 @@ class Plugins:
                 return {"lists": self.lists[id], "note": ""}
         except PluginError as error:
             return {"lists": {}, "note": str(error)}
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - any code can be in a plugin
             log.warning("Plugin %s could not name its choices: %r", id, error)
             return {"lists": {}, "note": f"The plugin could not say what there is: {type(error).__name__}"}
 

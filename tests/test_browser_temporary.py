@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, page, say
 
 
 def test_a_question_on_the_side(page, client):

@@ -578,7 +578,8 @@ class Background:
         shown, by_id = {m["id"] for m in path}, {m["id"]: m for m in messages}
         replies = [m for m in messages if m["role"] == "assistant" and m["status"] != "streaming"]
         # The versions on screen first, and of those the newest, which the reader sees.
-        replies = sorted(reversed(replies), key=lambda m: m["id"] not in shown)
+        replies.reverse()
+        replies.sort(key=lambda m: m["id"] not in shown)
         progress = self.behind.setdefault(chat_id, {"done": 0, "total": 0})
         progress.update(done=0, total=len(replies))
         await self.agent.publish_state(chat_id)
@@ -625,6 +626,7 @@ class Background:
             rows, key=lambda r: -path.index(r["message_id"]) if r["message_id"] in path else 1
         ):  # The newest first.
             await self._do(chat_id, row["kind"], row["message_id"], self._one(settings, row["message_id"], row["kind"]))
+        return None
 
     @staticmethod
     def _question(path: list[dict[str, Any]]) -> str:

@@ -215,12 +215,15 @@ def test_it_locks_when_nobody_is_there(client, shut, clock):
     ids, other = shut
     work, chat = ids["workspace"], ids["chat"]
     row = lambda who=client: next(w for w in who.call("GET", "/api/workspaces")["workspaces"] if w["id"] == work)  # noqa: E731
-    here = lambda window="a", workspace=work, who=client, **more: (
-        work in who.call("POST", "/api/session/here", {"window": window, "workspace": workspace, **more})["open"]
-    )  # noqa: E731
-    auto = lambda away=None, left=False, closed=False, expect=200: client.call(
-        "PUT", f"/api/workspaces/{work}/autolock", {"away": away, "left": left, "closed": closed}, expect=expect
-    )  # noqa: E731
+
+    def here(window="a", workspace=work, who=client, **more):
+        return work in who.call("POST", "/api/session/here", {"window": window, "workspace": workspace, **more})["open"]
+
+    def auto(away=None, left=False, closed=False, expect=200):
+        return client.call(
+            "PUT", f"/api/workspaces/{work}/autolock", {"away": away, "left": left, "closed": closed}, expect=expect
+        )
+
     opened = lambda: client.call("POST", f"/api/workspaces/{work}/unlock", {"password": "pw"})  # noqa: E731
     for bad in (4, 1441, "30", True, 5.5):
         auto(bad, expect=400)

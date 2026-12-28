@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 from .conftest import path_of, text_of
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say
 
 PNG = png((60, 120, 200), (600, 400))
 

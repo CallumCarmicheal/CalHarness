@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, expect, page
 
 
 def test_naming_files(page, client):

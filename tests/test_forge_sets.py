@@ -11,7 +11,7 @@ from plugins.forge import plugin
 from server.plugins import PluginError
 
 from . import forge_today as today
-from .test_plugins import ANIMA, chance, finished, forge, forged, path_of, until, wait_part  # noqa: F401
+from .test_plugins import ANIMA, chance, finished, forge, forged, path_of, until, wait_part
 from .tool_helpers import tool_parts
 
 SHARED = json.loads((Path(__file__).parent / "forge_sets.json").read_text(encoding="utf-8"))
@@ -41,7 +41,7 @@ def test_words_are_replaced():
     assert plugin.parse('<positive>a car\n<set>{"add": "x"}</set>')[0] == "a car"
 
 
-def test_sets_from_a_prompt(chance):  # noqa: F811
+def test_sets_from_a_prompt(chance):
     reply, starts = call(
         {
             "positive": LONG,
@@ -78,7 +78,7 @@ def test_sets_from_a_prompt(chance):  # noqa: F811
     )
 
 
-def test_what_differs_at_the_top_too(chance):  # noqa: F811
+def test_what_differs_at_the_top_too(chance):
     bike = {"blue racing car": "red bike"}
     _, starts = call(
         {
@@ -96,7 +96,7 @@ def test_what_differs_at_the_top_too(chance):  # noqa: F811
         call({"positive": LONG, "size": "3:2", "sets": [{}, {}]})
 
 
-def test_from_a_picture(chance):  # noqa: F811
+def test_from_a_picture(chance):
     _, [one] = call({"from": "#forge:tower-1.1", "replace": {"early morning": "night", "lighthouse": ""}}, (MADE,))
     assert (
         one.text == LONG.replace("lighthouse, early morning", "night")
@@ -179,7 +179,7 @@ def test_mistakes_are_said_before_anything_is_made():
     ]
 
 
-def test_sets_are_made_and_reviewed_once(forged, forge, requests):  # noqa: F811
+def test_sets_are_made_and_reviewed_once(forged, forge, requests):
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate and review", "presets": [ANIMA]}})
     chat = forged.new_chat()
     ask = lambda name="generate_image", **args: "call plugin_forge__" + name + " " + json.dumps(args)  # noqa: E731
@@ -262,7 +262,7 @@ def edit(args, made=(), direct="Generate", pictures=IMAGES, answers=None, runnin
     return asked, reply, reply.start if isinstance(reply.start, list) else [reply.start] if reply.start else []
 
 
-def test_edits_by_sets(chance):  # noqa: F811
+def test_edits_by_sets(chance):
     for case in SHARED["edits"]:
         assert plugin.edits_of(case["main"], case["sets"]) == case["gives"]
     _, reply, starts = edit(
@@ -302,7 +302,7 @@ def test_edits_by_sets(chance):  # noqa: F811
     assert one.text == RED and "It is queued as {id}" in reply.text
 
 
-def test_edits_are_checked_first(chance):  # noqa: F811
+def test_edits_are_checked_first(chance):
     for args, says in (
         ({"sets": [{}, {}]}, "exactly the same"),
         ({"sets": [{}, {"replace": {"purple": "x"}}]}, "does not stand in the instruction"),
@@ -318,7 +318,7 @@ def test_edits_are_checked_first(chance):  # noqa: F811
     assert len(edit({"pictures": [], "sets": [{"pictures": ["#img:1"]}, {"pictures": ["#img:2"]}]})[2]) == 2
 
 
-def test_the_question_for_edits(chance):  # noqa: F811
+def test_the_question_for_edits(chance):
     asked, reply, starts = edit(
         {"sets": [{"title": "Red"}, {"pictures": ["#img:2"]}]}, direct="Ask me", answers={"way": ["generate"]}
     )
@@ -438,7 +438,7 @@ def test_smart_reads_what_the_model_wrote():
     )
 
 
-def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
+def test_one_of_several_is_finished(forged, forge, requests):
     """The one that is meant, with its own seed and size, as it was made and not as its card is now."""
     client, sent = forged, forge.app.state.requests
     draft = {**ANIMA, "hires": True, "hires_scale": 1.5, "upscaler": "Latent"}
@@ -460,28 +460,31 @@ def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
         until(lambda: len(extras()) == n and all(e["status"] != "running" for e in extras()))
         return extras()[-1]
 
-    make = lambda n, **data: (
-        client.call(
+    def make(n, **data):
+        return (
+            client.call(
+                "POST",
+                f"/api/messages/{message}/plugin",
+                {
+                    "plugin": "forge",
+                    "action": "generate",
+                    "text": "a red fox",
+                    "title": "Fox",
+                    "source": "Fox",
+                    "data": {"id": "fox", "negative": "fog", "seed": 40, **data},
+                },
+                expect=202,
+            ),
+            done(n),
+        )[1]
+
+    def press(extra, number=1, expect=202):
+        return client.call(
             "POST",
             f"/api/messages/{message}/plugin",
-            {
-                "plugin": "forge",
-                "action": "generate",
-                "text": "a red fox",
-                "title": "Fox",
-                "source": "Fox",
-                "data": {"id": "fox", "negative": "fog", "seed": 40, **data},
-            },
-            expect=202,
-        ),
-        done(n),
-    )[1]  # noqa: E731
-    press = lambda extra, number=1, expect=202: client.call(
-        "POST",
-        f"/api/messages/{message}/plugin",
-        {"plugin": "forge", "action": "finish", "of": extra["id"], "number": number},
-        expect=expect,
-    )  # noqa: E731
+            {"plugin": "forge", "action": "finish", "of": extra["id"], "number": number},
+            expect=expect,
+        )
 
     first = make(1, preset=draft["id"], hires="off", count=3, width=640, height=960)
     assert "enable_hr" not in sent[-1] and "Hires fix" not in first["data"]
@@ -529,12 +532,15 @@ def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
 
     # Go on: a card with what it was made with. No model is asked.
     before = len(requests)
-    on = lambda tag, expect=201: client.call(
-        "POST",
-        f"/api/chats/{chat}/send",
-        {"text": f"/forge:on {tag}", "attachments": [], "command": {"plugin": "forge", "command": "on"}},
-        expect=expect,
-    )  # noqa: E731
+
+    def on(tag, expect=201):
+        return client.call(
+            "POST",
+            f"/api/chats/{chat}/send",
+            {"text": f"/forge:on {tag}", "attachments": [], "command": {"plugin": "forge", "command": "on"}},
+            expect=expect,
+        )
+
     text = client.message(chat, on("#forge:fox-1.2")["message_id"])["parts"][0]["text"]
     assert (
         text
@@ -543,7 +549,7 @@ def test_one_of_several_is_finished(forged, forge, requests):  # noqa: F811
     assert "no picture" in on("#forge:fox-9", 400)["error"] and len(requests) == before
 
 
-def test_pictures_of_one_card_count_up_together(forged, forge):  # noqa: F811
+def test_pictures_of_one_card_count_up_together(forged, forge):
     """The model makes the first one, the user presses Generate at its card: 1.1, 1.2, 1.3, and not 2.1 and 3.1."""
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"direct": "Generate", "presets": [ANIMA]}})
     chat = forged.new_chat()
@@ -553,19 +559,22 @@ def test_pictures_of_one_card_count_up_together(forged, forge):  # noqa: F811
     extras = lambda: forged.message(chat, message)["extras"]  # noqa: E731
     until(lambda: extras()[0]["status"] == "done")
     source = extras()[0]["source"]
-    press = lambda at=message, source=source, **data: forged.call(
-        "POST",
-        f"/api/messages/{at}/plugin",
-        {
-            "plugin": "forge",
-            "action": "generate",
-            "text": "a red car",
-            "title": "Cool red car",
-            "source": source,
-            "data": {"id": "red-car", "seed": 40, **data},
-        },
-        expect=202,
-    )["tag"]  # noqa: E731
+
+    def press(at=message, source=source, **data):
+        return forged.call(
+            "POST",
+            f"/api/messages/{at}/plugin",
+            {
+                "plugin": "forge",
+                "action": "generate",
+                "text": "a red car",
+                "title": "Cool red car",
+                "source": source,
+                "data": {"id": "red-car", "seed": 40, **data},
+            },
+            expect=202,
+        )["tag"]
+
     settled = lambda: until(lambda: all(e["status"] == "done" for e in extras()))  # noqa: E731
     assert extras()[0]["tag"] == "forge:red-car-1" and press() == "forge:red-car-1.2" and press() == "forge:red-car-1.3"
     settled()
@@ -582,23 +591,29 @@ def test_pictures_of_one_card_count_up_together(forged, forge):  # noqa: F811
     ) and "is finished: #forge:red-car-1.3" in said("wait_for_picture", pictures=["#forge:red-car-1.3"])
     assert "made several pictures" in said("view_picture", pictures=["#forge:red-car-1"])
     assert "no picture #forge:red-car-1.8" in said("view_picture", pictures=["#forge:red-car-1.8"])
-    named = lambda text: [
-        p["images"]
-        for p in forged.message(chat, forged.message(chat, forged.send(chat, text))["parent_id"])["parts"]
-        if p.get("tag")
-    ]  # noqa: E731
+
+    def named(text):
+        return [
+            p["images"]
+            for p in forged.message(chat, forged.message(chat, forged.send(chat, text))["parent_id"])["parts"]
+            if p.get("tag")
+        ]
+
     assert named("like #forge:red-car-1.3, not #forge:red-car-1.6") == [pictures[2], pictures[3][2:]] and named(
         "and #forge:red-car-1"
     ) == [pictures[0]]
-    text = lambda tag: forged.message(
-        chat,
-        forged.call(
-            "POST",
-            f"/api/chats/{chat}/send",
-            {"text": f"/forge:on {tag}", "attachments": [], "command": {"plugin": "forge", "command": "on"}},
-            expect=201,
-        )["message_id"],
-    )["parts"][0]["text"]  # noqa: E731
+
+    def text(tag):
+        return forged.message(
+            chat,
+            forged.call(
+                "POST",
+                f"/api/chats/{chat}/send",
+                {"text": f"/forge:on {tag}", "attachments": [], "command": {"plugin": "forge", "command": "on"}},
+                expect=201,
+            )["message_id"],
+        )["parts"][0]["text"]
+
     assert "<seed>42</seed>" in text("#forge:red-car-1.6") and "<seed>40</seed>" in text(
         "#forge:red-car-1.7"
     )  # Its own seed, wherever its numbers begin.

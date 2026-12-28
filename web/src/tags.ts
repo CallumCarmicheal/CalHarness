@@ -7,7 +7,7 @@ import type { Extra, MadePart, Message } from "./types";
 export const TAG = /(?<![\w/#&])#([a-z][\w-]*):([\p{L}\p{N}][\p{L}\p{N}_-]*)(?:\.(\d{1,3})(?!\w))?/gu;
 
 /** Something a plugin made in this chat, or still makes. */
-export type Made = {
+export interface Made {
     /** What made it. Missing for what the user attached. */ plugin?: string;
     message: string;
     extra: string;
@@ -19,7 +19,7 @@ export type Made = {
     numbers?: number[];
     /** The pictures it was made from. */ from?: Extra["from"];
     /** How it was made. */ data?: Extra["data"];
-};
+}
 
 export const madeIn = (messages: Message[]): Made[] =>
     messages.flatMap((m) => [
@@ -83,14 +83,28 @@ export const nameOf = (m: { tag?: string; images: string[]; numbers?: number[] }
 /** The one behind an address, for what only knows the image. */
 export function byUrl(all: Made[], src: string): { made: Made; tag: string } | undefined {
     const path = new URL(src, location.href).pathname;
-    for (const made of all) for (const p of picturesIn(made)) if (p.url === path) return { made, tag: p.tag };
+
+    for (const made of all) {
+        for (const p of picturesIn(made)) {
+            if (p.url === path) {
+                return { made, tag: p.tag };
+            }
+        }
+    }
 }
 
 /** Opens a picture to change it, by its id. Missing where nothing can, or where the user may not write. */
 export const EditContext = createContext<{ label: string; hint?: string; edit: (tag: string) => void } | null>(null);
 
 /** Further buttons a plugin has for a picture it made, see `pictures` of `ui` in plugin.json. `tag` is the id of this one picture. */
-export type PictureTool = { id: string; label: string; hint?: string; icon: IconName; run: () => void };
+export interface PictureTool {
+    id: string;
+    label: string;
+    hint?: string;
+    icon: IconName;
+    run: () => void;
+}
+
 export type OfPicture = Pick<Made, "plugin" | "message" | "extra" | "status" | "partial" | "data"> & { tag: string };
 export const PictureToolsContext = createContext<(picture: OfPicture) => PictureTool[]>(() => []);
 
@@ -98,36 +112,72 @@ export const PictureToolsContext = createContext<(picture: OfPicture) => Picture
 export function findMade(all: Made[], id: string): Made | undefined {
     const [, whole, number] = id.toLowerCase().match(/^(.*?)(?:\.(\d+))?$/)!;
     const full = number ? `${whole}.${number}` : whole;
+
     for (const m of number ? all : []) {
         const i = m.images.findIndex((_, i) => numbered(m, i) === full);
-        if (i >= 0) return { ...m, images: [m.images[i]], numbers: [Number(number)] };
+
+        if (i >= 0) {
+            return { ...m, images: [m.images[i]], numbers: [Number(number)] };
+        }
     }
+
     const made = all.find((m) => m.tag === full) ?? all.find((m) => m.tag === whole);
+
     return !number || made?.status === "running" ? made : undefined;
 }
 
 /** A text in pieces: those with `made` or `item` are tags of something there is. */
-export type Piece = { text: string; at: number; made?: Made; item?: Named };
+export interface Piece {
+    text: string;
+    at: number;
+    made?: Made;
+    item?: Named;
+}
+
 export function cutTags(text: string, all: Made[], named: Named[] = []): Piece[] {
     const tags: Piece[] = findNamed(text, named).map(({ at, text, item }) => ({ at, text, item }));
+
     for (const m of text.matchAll(TAG)) {
         const made = findMade(all, m[0].slice(1));
-        if (made) tags.push({ text: m[0], at: m.index, made });
+
+        if (made) {
+            tags.push({ text: m[0], at: m.index, made });
+        }
     }
+
     const out: Piece[] = [];
     let from = 0;
+
     for (const tag of tags.sort((a, b) => a.at - b.at)) {
-        if (tag.at < from) continue;
-        if (tag.at > from) out.push({ text: text.slice(from, tag.at), at: from });
+        if (tag.at < from) {
+            continue;
+        }
+
+        if (tag.at > from) {
+            out.push({ text: text.slice(from, tag.at), at: from });
+        }
+
         out.push(tag);
         from = tag.at + tag.text.length;
     }
-    if (from < text.length || !out.length) out.push({ text: text.slice(from), at: from });
+
+    if (from < text.length || !out.length) {
+        out.push({ text: text.slice(from), at: from });
+    }
+
     return out;
 }
 
 /** Something to choose from the list below a `#`. */
-export type Choice = { key: string; tag: string; label: string; note: string; image: string | null; icon: IconName };
+export interface Choice {
+    key: string;
+    tag: string;
+    label: string;
+    note: string;
+    image: string | null;
+    icon: IconName;
+}
+
 const KINDS: Record<string, "lib" | "kb"> = { lib: "lib", library: "lib", kb: "kb", knowledge: "kb" };
 
 /** The tag that is being written before the cursor, and what fits it, newest first. */
@@ -138,19 +188,28 @@ export function readTag(
     named: Named[] = []
 ): { from: number; items: Choice[] } | null {
     const word = text.slice(0, cursor).match(/(?:^|[\s([“"'])#([\p{L}\p{N}_:./-]*)$/u);
-    if (!word || /^[\p{L}\p{N}_:./-]/u.test(text.slice(cursor))) return null;
-    const wanted = word[1].toLowerCase(),
-        from = cursor - word[1].length - 1;
+
+    if (!word || /^[\p{L}\p{N}_:./-]/u.test(text.slice(cursor))) {
+        return null;
+    }
+
+    const wanted = word[1].toLowerCase();
+    const from = cursor - word[1].length - 1;
+
     const [prefix, rest] = wanted.includes(":")
         ? [wanted.slice(0, wanted.indexOf(":")).replace(/^image$/, "img"), wanted.slice(wanted.indexOf(":") + 1)]
         : ["", wanted];
+
     // Each picture by itself. One that is still being made has only the id of its run.
     const made = (KINDS[prefix] ? [] : [...all].reverse())
         .flatMap((m) => (m.images.length ? picturesIn(m) : [{ tag: m.tag, url: null }]).map((p) => ({ ...p, made: m })))
         .filter(({ tag, made: { label } }) => {
             const [kind, name] = tag.split(":");
-            if (prefix)
+
+            if (prefix) {
                 return kind === prefix && (name.includes(rest) || label.toLowerCase().includes(rest)) && name !== rest;
+            }
+
             return (
                 !rest ||
                 kind.startsWith(rest) ||
@@ -160,10 +219,12 @@ export function readTag(
             );
         })
         .slice(0, prefix ? 12 : 8);
+
     // "#12" is a number far more often than a file.
     const mine = prefix ? KINDS[prefix] : /^\d+$/.test(rest) ? undefined : "any";
     const starts = (i: Named) => Number(i.name.toLowerCase().startsWith(rest));
     const shown = new Set<string | null>(made.map((m) => m.url)); // Its file in the Library is the same picture.
+
     const files = !mine
         ? []
         : named
@@ -182,6 +243,7 @@ export function readTag(
                       (mine === "kb" ? Number(b.kind === "folder") - Number(a.kind === "folder") : 0) ||
                       b.updated_at - a.updated_at
               );
+
     const items: Choice[] = [
         ...made.map(({ tag, url, made: m }) => ({
             key: tag,
@@ -191,36 +253,41 @@ export function readTag(
             image: url,
             icon: "picture" as const
         })),
-        ...files
-            .slice(0, 12 - made.length)
-            .map((i) => ({
-                key: i.id,
-                tag: `${KINDS[prefix] ?? (i.base ? "kb" : "lib")}:${i.name}`,
-                label: i.name,
-                note: i.base
-                    ? i.kind === "folder"
-                        ? "Knowledge Base"
-                        : "In a Knowledge Base"
-                    : i.kind === "folder"
-                      ? "Folder"
-                      : i.path.split("/").slice(0, -1).join("/") || "Library",
-                image: i.url,
-                icon: (i.kind === "folder"
-                    ? i.base
-                        ? "book"
-                        : "folder"
-                    : i.kind === "image"
-                      ? "picture"
-                      : "text") as IconName
-            }))
+        ...files.slice(0, 12 - made.length).map((i) => ({
+            key: i.id,
+            tag: `${KINDS[prefix] ?? (i.base ? "kb" : "lib")}:${i.name}`,
+            label: i.name,
+            note: i.base
+                ? i.kind === "folder"
+                    ? "Knowledge Base"
+                    : "In a Knowledge Base"
+                : i.kind === "folder"
+                  ? "Folder"
+                  : i.path.split("/").slice(0, -1).join("/") || "Library",
+            image: i.url,
+            icon: (i.kind === "folder"
+                ? i.base
+                    ? "book"
+                    : "folder"
+                : i.kind === "image"
+                  ? "picture"
+                  : "text") as IconName
+        }))
     ];
+
     return items.length ? { from, items } : null;
 }
 
 /** For the message box: the picture itself, or only its id in the text. */
-export type Use = { message: string; extra: string; tag: string; as: "image" | "reference" };
+export interface Use {
+    message: string;
+    extra: string;
+    tag: string;
+    as: "image" | "reference";
+}
+
 export const USE = "calharness:use";
-export const usePicture = (use: Use) => window.dispatchEvent(new CustomEvent<Use>(USE, { detail: use }));
+export const bringPicture = (use: Use) => window.dispatchEvent(new CustomEvent<Use>(USE, { detail: use }));
 
 export const partOf = (m: Made, ref = false): MadePart => ({
     type: "made",

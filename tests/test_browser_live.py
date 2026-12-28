@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from .conftest import path_of
-from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say
 
 
 def show(page, client, text: str):

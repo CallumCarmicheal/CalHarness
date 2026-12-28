@@ -1,6 +1,6 @@
 import type { IconName } from "./icons";
 
-export type SectionInfo = {
+export interface SectionInfo {
     title: string;
     about: string;
     icon: IconName;
@@ -10,7 +10,7 @@ export type SectionInfo = {
     /** Only about chats, so nothing of it is in General. */ chats?: boolean;
     /** Has no defaults for chats: what it says in general is what they start from. */ plain?: boolean;
     /** Also for someone who does not run the app. */ all?: boolean;
-};
+}
 
 /** All groups of settings, in the order they are on the page. A group finds its icon and its second line here. */
 export const SECTIONS: Record<string, SectionInfo[]> = {
@@ -217,9 +217,11 @@ export const SECTIONS: Record<string, SectionInfo[]> = {
         }
     ]
 };
+
 const ALL = new Map(
     Object.values(SECTIONS)
         .flat()
         .map((s) => [s.title, s])
 );
+
 export const sectionInfo = (title: string) => ALL.get(title);

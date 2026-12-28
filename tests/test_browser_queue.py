@@ -7,7 +7,7 @@ import time
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say
 from .test_browser_look import settings, too_wide, view
 
 

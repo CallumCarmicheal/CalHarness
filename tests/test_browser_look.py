@@ -7,8 +7,8 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, choose_model, finished, last, page, say  # noqa: F401  (fixtures)
-from .test_plugins import chance, forge  # noqa: F401
+from .test_browser import SHOTS, browser, choose_model, finished, last, page, say
+from .test_plugins import chance, forge
 from .tool_helpers import add, allow, config
 
 
@@ -118,7 +118,7 @@ def test_context_popover(page):
     expect(page.get_by_role("complementary", name="Session")).to_contain_text("Your messages")
 
 
-def test_plugin_buttons(page, client, forge):  # noqa: F811
+def test_plugin_buttons(page, client, forge):
     panel = settings(page, "Plugins")
     panel.get_by_role("switch", name="Forge image generator").click()
     panel.get_by_label("Forge address").fill(f"http://127.0.0.1:{forge.port}")
@@ -492,9 +492,12 @@ def test_themes_of_ones_own(page, client):
 
 def test_the_accent_goes_round_as_a_rainbow(page, client):
     box = view(page, "Appearance")
-    now = lambda: page.evaluate(
-        "getComputedStyle(document.querySelector('.bright, button.primary, .group > header svg')).color"
-    )
+
+    def now():
+        return page.evaluate(
+            "getComputedStyle(document.querySelector('.bright, button.primary, .group > header svg')).color"
+        )
+
     box.get_by_role("radio", name="Rainbow").click()
     box.get_by_role("slider", name="Rainbow speed").fill("100")
     expect(box.get_by_text("4 s a round")).to_be_visible()
@@ -688,7 +691,7 @@ def test_settings_over_the_whole_window(page):
     assert size()[0] <= 1400
 
 
-def test_what_folds_is_open_for_a_chat(page, client, forge):  # noqa: F811
+def test_what_folds_is_open_for_a_chat(page, client, forge):
     client.call("PATCH", "/api/plugins/forge", {"enabled": True})
     chat = client.new_chat()
     client.send(chat, "hello")
@@ -797,10 +800,13 @@ def test_a_look_of_its_own_for_a_workspace(page, client):
     expect(page.locator(".workspace-button")).to_contain_text("Home")
     remembers("#2255cc")
     blue = accent()
-    go = lambda name: (
-        page.locator(".workspace-button").click(),
-        page.get_by_role("menuitemradio", name=re.compile(name)).click(),
-    )  # noqa: E731
+
+    def go(name):
+        return (
+            page.locator(".workspace-button").click(),
+            page.get_by_role("menuitemradio", name=re.compile(name)).click(),
+        )
+
     go("Red")
     assert accent() == blue
     dialog = settings(page, "Where it counts")

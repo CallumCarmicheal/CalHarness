@@ -198,12 +198,15 @@ def _rows(messages: list[dict]) -> list[dict]:
 
 def whole(chat: dict, messages: list[dict], agents: list[tuple[dict, list[dict]]], scrub: Scrub) -> dict[str, Any]:
     """A chat with its sub-agents, as it is written to a file. The pictures are only named."""
-    one = lambda c, all_: {
-        "id": c["id"],
-        "chat": {k: c[k] for k in CHAT_KEYS},
-        "active": c["active_leaf_id"],
-        "messages": _rows(all_),
-    }  # noqa: E731
+
+    def one(c, all_):
+        return {
+            "id": c["id"],
+            "chat": {k: c[k] for k in CHAT_KEYS},
+            "active": c["active_leaf_id"],
+            "messages": _rows(all_),
+        }
+
     body = _walk({**one(chat, messages), **({"agents": [one(*a) for a in agents]} if agents else {})}, scrub)
     return {"format": FORMAT, "version": VERSION, **body}
 

@@ -9,24 +9,29 @@ export function MemoriesList({ chat, memories }: { chat: string; memories: Memor
     const [editing, setEditing] = useState<number | "new" | null>(null);
     const [text, setText] = useState("");
     const [error, setError] = useState("");
+
     const send = (work: Promise<unknown>) => {
         setError("");
+
         void work.then(
             () => setEditing(null),
             (e: Error) => setError(e.message)
         );
     };
+
     const save = () =>
         send(
             editing === "new"
                 ? api("POST", `/chats/${chat}/memories`, { text })
                 : api("PATCH", `/chats/${chat}/memories/${editing}`, { text })
         );
+
     const start = (which: number | "new", now = "") => {
         setEditing(which);
         setText(now);
         setError("");
     };
+
     const form = (
         <form
             onSubmit={(e) => {
@@ -46,6 +51,7 @@ export function MemoriesList({ chat, memories }: { chat: string; memories: Memor
                         e.stopPropagation();
                         setEditing(null);
                     }
+
                     if (e.key === "Enter" && !e.shiftKey && text.trim()) {
                         e.preventDefault();
                         save();
@@ -62,6 +68,7 @@ export function MemoriesList({ chat, memories }: { chat: string; memories: Memor
             </footer>
         </form>
     );
+
     return (
         <>
             <ul className="memories" aria-label="Memories">

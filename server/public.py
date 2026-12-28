@@ -101,7 +101,7 @@ class OnlyShared:
         if scope["type"] == "websocket":
             return await send({"type": "websocket.close", "code": 1008})
         if scope["type"] != "http":
-            return
+            return None
         headers, host = Headers(scope=scope), self.host()
         problem = 0
         if not host or headers.get("host", "").lower() != host:
@@ -134,6 +134,7 @@ class OnlyShared:
             await (JSONResponse({"error": "Not here"}, status_code=problem) if problem else self.app)(
                 scope, receive, guarded
             )
+        return None
 
 
 def only_shared(
@@ -231,15 +232,15 @@ def fetch() -> str:
     except ImportError:
         raise NotOpen(
             "The package pycloudflared is missing. Start CalHarness with start.bat, or install cloudflared yourself."
-        )
+        ) from None
     except RuntimeError as error:
-        raise NotOpen(f"There is no cloudflared for this computer: {error}")
+        raise NotOpen(f"There is no cloudflared for this computer: {error}") from error
     try:
         path = util.download(info)
         Path(f"{path}.whole").touch()
         return path
     except OSError as error:
-        raise NotOpen(f"cloudflared could not be fetched from GitHub: {error}")
+        raise NotOpen(f"cloudflared could not be fetched from GitHub: {error}") from error
 
 
 def tied(pid: int):
@@ -369,9 +370,9 @@ class Public:
         except BaseException as error:
             await self._stop()
             if isinstance(error, TimeoutError):
-                raise NotOpen("Cloudflare gave no address in time. Try it again in a moment.")
+                raise NotOpen("Cloudflare gave no address in time. Try it again in a moment.") from error
             if isinstance(error, OSError):
-                raise NotOpen(f"cloudflared could not be started: {error}")
+                raise NotOpen(f"cloudflared could not be started: {error}") from error
             raise
 
     async def _read(self, process: asyncio.subprocess.Process, known: asyncio.Future[str]) -> None:
@@ -381,7 +382,7 @@ class Public:
             if not address and (found := ADDRESS.search(line)):
                 address = found[0]
                 asyncio.get_running_loop().call_later(
-                    10, lambda: known.done() or known.set_result(address)
+                    10, lambda found=address: known.done() or known.set_result(found)
                 )  # If it says it in other words than below.
             if " ERR " in line:
                 last = line.split(" ERR ", 1)[1].strip()[:300]

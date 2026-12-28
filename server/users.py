@@ -78,7 +78,7 @@ class Presence:
     def hear(self, window: str, workspace: str | None, active: bool, gone: bool) -> str | None:
         """The answer is a workspace that was left on purpose, when no other window is in it."""
         now = time.time()
-        for id, (place, heard) in list(self.windows.items()):
+        for id, (_, heard) in list(self.windows.items()):
             if heard + SILENT < now:
                 self._out(id, heard + SILENT)
         place = self.windows.get(window, (None, 0))[0]
@@ -693,9 +693,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/plugins/{id}/choices"): "admin",
     ("POST", "/api/plugins/{id}/read"): "admin",
     ("GET", f"{_M}/progress"): ("message", READ),
-    **{
-        (m, p): "library"
-        for m, p in (
+    **dict.fromkeys(
+        (
             ("GET", "/api/library"),
             ("POST", "/api/library"),
             ("GET", "/api/library/names"),
@@ -721,8 +720,9 @@ RULES: dict[tuple[str, str], Any] = {
             ("DELETE", "/api/library/{id}"),
             ("POST", "/api/library/{id}/attach"),
             ("GET", "/api/library/{id}/file"),
-        )
-    },
+        ),
+        "library",
+    ),
 }
 
 
@@ -1709,3 +1709,4 @@ class WhoIsThere:
             return await self.app(scope, receive, send)
         with acting(self.users.of_request(Request(scope))):
             await self.app(scope, receive, send)
+        return None

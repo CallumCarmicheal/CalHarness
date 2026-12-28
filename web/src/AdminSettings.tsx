@@ -7,8 +7,13 @@ import type { Settings } from "./types";
 import { Field } from "./ui";
 
 type Access = "change" | "see" | "hidden";
-type Rule = { name?: string; off?: boolean };
-type Shown = {
+
+interface Rule {
+    name?: string;
+    off?: boolean;
+}
+
+interface Shown {
     /** What counts for everyone, and what the administrator at hand has. */ settings: Pick<Settings, UserKey>;
     mine: Pick<Settings, UserKey>;
     access: Partial<Record<UserKey, "see" | "hidden">>;
@@ -16,18 +21,25 @@ type Shown = {
     models: { key: string; original: string; loaded: boolean | null }[];
     rules: Record<string, Rule>;
     error: string | null;
-};
+}
+
 const ACCESS: Record<Access, string> = { change: "Can change it", see: "Can only see it", hidden: "Do not see it" };
 
 function text(value: unknown, name: (id: string) => string): string {
-    if (typeof value === "boolean") return value ? "On" : "Off";
-    if (value && typeof value === "object")
+    if (typeof value === "boolean") {
+        return value ? "On" : "Off";
+    }
+
+    if (value && typeof value === "object") {
         return (
             Object.entries(value)
                 .map(([k, v]) => `${k.replaceAll("_", " ")} ${v}`)
                 .join(", ") || "Not set"
         );
+    }
+
     const words = name(String(value)).trim();
+
     return words.length > 60 ? `${words.slice(0, 60)}…` : words || "Not set";
 }
 
@@ -37,13 +49,16 @@ export function AdminSettings({
 }: {
     /** The rest of the page reads settings and models again. */ onChanged: () => void;
 }) {
-    const [all, setAll] = useState<Shown | null>(null),
-        [error, setError] = useState(""),
-        [find, setFind] = useState("");
+    const [all, setAll] = useState<Shown | null>(null);
+    const [error, setError] = useState("");
+    const [find, setFind] = useState("");
+
     useEffect(() => {
         api<Shown>("GET", "/admin/settings").then(setAll, (e: Error) => setError(e.message));
     }, []);
+
     const last = useRef(0);
+
     /** Shown at once, so that the next change stands on this one also before the server has answered. */
     const save = (
         changes: {
@@ -52,8 +67,9 @@ export function AdminSettings({
             load_by?: Shown["load_by"];
         } & Partial<Pick<Settings, UserKey>>
     ) => {
-        const { model_rules, setting_access, load_by, ...settings } = changes,
-            mine = ++last.current;
+        const { model_rules, setting_access, load_by, ...settings } = changes;
+        const mine = ++last.current;
+
         setAll(
             (old) =>
                 old && {
@@ -64,9 +80,13 @@ export function AdminSettings({
                     settings: { ...old.settings, ...settings }
                 }
         );
+
         void api<Shown>("PATCH", "/admin/settings", changes).then(
             (s) => {
-                if (mine === last.current) setAll(s);
+                if (mine === last.current) {
+                    setAll(s);
+                }
+
                 setError("");
                 onChanged();
             },
@@ -76,10 +96,15 @@ export function AdminSettings({
             }
         );
     };
+
     /** Also those that have a rule and are not there just now, so that it can be taken back. */
     const models = useMemo(() => {
-        if (!all) return [];
+        if (!all) {
+            return [];
+        }
+
         const there = new Set(all.models.map((m) => m.key));
+
         return [
             ...all.models,
             ...Object.keys(all.rules)
@@ -87,19 +112,26 @@ export function AdminSettings({
                 .map((key) => ({ key, original: key, loaded: null }))
         ];
     }, [all]);
-    if (!all)
+
+    if (!all) {
         return error ? (
             <p className="outcome error" role="alert">
                 {error}
             </p>
         ) : null;
+    }
+
     const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+
     const shown = models.filter((m) =>
         words.every((w) => `${m.original} ${m.key} ${all.rules[m.key]?.name ?? ""}`.toLowerCase().includes(w))
     );
+
     const rule = (key: string, change: Rule) =>
         save({ model_rules: { ...all.rules, [key]: { ...all.rules[key], ...change } } });
+
     const called = (id: string) => all.rules[id]?.name ?? all.models.find((m) => m.key === id)?.original ?? id;
+
     return (
         <>
             {error && (
@@ -132,6 +164,7 @@ export function AdminSettings({
                 <ul className="admin-rows models" aria-label="Models">
                     {shown.map((m) => {
                         const own = all.rules[m.key] ?? {};
+
                         return (
                             <li key={m.key} className={own.off ? "off" : ""}>
                                 <span>
@@ -182,6 +215,7 @@ export function AdminSettings({
                             <ul className="admin-rows" aria-label={section}>
                                 {keys.map((key) => {
                                     const differs = JSON.stringify(all.mine[key]) !== JSON.stringify(all.settings[key]);
+
                                     return (
                                         <li key={key}>
                                             <span>
@@ -205,6 +239,7 @@ export function AdminSettings({
                                                 value={all.access[key] ?? "change"}
                                                 onChange={(e) => {
                                                     const { [key]: _, ...rest } = all.access;
+
                                                     save({
                                                         setting_access:
                                                             e.target.value === "change"

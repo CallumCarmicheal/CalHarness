@@ -7,7 +7,9 @@ import type { LoadOptions, Model, Settings } from "./types";
 import { Choice, Dialog, Field, Switch } from "./ui";
 
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+
 type OnOff = "auto" | "on" | "off";
+
 const three: Record<OnOff, string> = { auto: "The server decides", on: "On", off: "Off" };
 const state = (v?: boolean): OnOff => (v === undefined ? "auto" : v ? "on" : "off");
 
@@ -30,8 +32,10 @@ function LoadForm({
     const [alone, setAlone] = useState(true);
     const put = (changes: LoadOptions) => setOptions((old) => ({ ...old, ...changes }));
     const others = loaded.flatMap((m) => m.instances ?? []);
-    const { options: known, name } = useServer(),
-        can = (key: keyof LoadOptions) => known.includes(key);
+
+    const { options: known, name } = useServer();
+    const can = (key: keyof LoadOptions) => known.includes(key);
+
     const flag = (key: "flash_attention" | "offload_kv_cache_to_gpu", label: string) =>
         can(key) && (
             <Choice
@@ -41,6 +45,7 @@ function LoadForm({
                 onChange={(v) => put({ [key]: v === "auto" ? undefined : v === "on" })}
             />
         );
+
     return (
         <form
             className="load-form"
@@ -143,17 +148,28 @@ export function ModelsDialog({
     const [used, setUsed] = useState(settings.load_options);
     const [, tick] = useState(0);
     const now = work ?? loading;
+
     useEffect(() => {
-        if (!now) return;
+        if (!now) {
+            return;
+        }
+
         const timer = setInterval(() => {
             tick((n) => n + 1);
-            if (!work) onChanged();
+
+            if (!work) {
+                onChanged();
+            }
         }, 1000);
+
         return () => clearInterval(timer);
     }, [!!now, !!work]);
+
     const loaded = models.filter((m) => m.loaded);
+
     const rest = useMemo(() => {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+
         return models.filter(
             (m) => !m.loaded && words.every((w) => `${m.name} ${m.key ?? m.id}`.toLowerCase().includes(w))
         );
@@ -162,21 +178,26 @@ export function ModelsDialog({
     const run = async (key: string, call: Promise<unknown>) => {
         setWork({ key, since: Date.now() });
         setError("");
+
         try {
             await call;
             setOpen(null);
         } catch (e) {
             setError((e as Error).message);
         }
+
         setWork(null);
         onChanged();
     };
+
     const load = (m: Model, options: LoadOptions, unload: string[]) => {
         setUsed((old) => ({ ...old, [m.key!]: options }));
         void run(m.key!, api("POST", "/models/load", { model: m.key, options, unload }));
     };
+
     const facts = (m: Model) => [m.quantization, m.size && gb(m.size)].filter(Boolean).join(" · ");
     const known = server.can("load") && models.some((m) => m.key);
+
     return (
         <Dialog title={`Models in ${server.name}`} onClose={onClose} wide>
             <div className="models-dialog">

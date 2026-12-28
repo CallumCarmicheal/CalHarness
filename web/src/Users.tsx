@@ -16,9 +16,20 @@ export type Me = Person & {
     waiting: Waiting[];
     /** An administrator looks at CalHarness as this user, until then. */ looking: { by: string; until: number } | null;
 };
-export type Look = { by: string; started_at: number; ended_at: number | null };
+
+export interface Look {
+    by: string;
+    started_at: number;
+    ended_at: number | null;
+}
+
 /** Someone else who stays signed in with this browser, by their own wish. */
-export type Waiting = { id: string; name: string; login: string };
+export interface Waiting {
+    id: string;
+    name: string;
+    login: string;
+}
+
 export const MeContext = createContext<Me>({
     id: "first",
     name: "Me",
@@ -29,9 +40,11 @@ export const MeContext = createContext<Me>({
     waiting: [],
     looking: null
 });
+
 export const useMe = () => useContext(MeContext);
 
 const RANK: Record<Level | "", number> = { "": 0, read: 1, interact: 2, full: 3, own: 4 };
+
 export const atLeast = (level: Level | "" | undefined, needed: Level) => RANK[level ?? "own"] >= RANK[needed];
 
 export const LEVELS: Record<"read" | "interact" | "full", { name: string; hint: string }> = {
@@ -40,14 +53,14 @@ export const LEVELS: Record<"read" | "interact" | "full", { name: string; hint: 
     full: { name: "Full access", hint: "Can also start, change and delete chats" }
 };
 
-type Answer = {
+interface Answer {
     user: Person | null;
     waiting: Waiting[];
     looking: Me["looking"];
     /** Nobody has an account yet. */ setup: boolean;
     /** People can make their own account. */ register: boolean;
     /** Nothing was set up yet. */ new: boolean;
-};
+}
 
 /** The page that CalHarness opens at its start can have a ticket, which signs in once. */
 let ticket = fromAddress("ticket");
@@ -60,42 +73,61 @@ export function Gate({ children }: { children: ReactNode }) {
     /** The welcome goes on after its first step made the account. */
     const [welcome, setWelcome] = useState(false);
     const [secret, setSecret] = useState(invited);
+
     const look = useCallback(() => {
         api<Answer>("GET", "/me").then(
             async (a) => {
                 if (ticket && !a.user && !a.setup) {
                     const mine = ticket;
+
                     ticket = "";
+
                     a = await api("POST", "/session/ticket", { ticket: mine }).then(
                         () => api<Answer>("GET", "/me"),
                         () => a
                     );
-                    if (a.user) remember({ login: loginOf(a.user), name: a.user.name });
+
+                    if (a.user) {
+                        remember({ login: loginOf(a.user), name: a.user.name });
+                    }
                 }
+
                 setAnswer(a);
-                if (a.new) setWelcome(true);
+
+                if (a.new) {
+                    setWelcome(true);
+                }
+
                 setProblem("");
             },
             (e: Error) => setProblem(e.message)
         );
     }, []);
+
     useEffect(() => {
         look();
+
         // A link that is opened in a tab where CalHarness is open already does not load it anew.
         const moved = () => {
             const found = fromAddress("invite");
-            if (found) setSecret(found);
+
+            if (found) {
+                setSecret(found);
+            }
         };
+
         window.addEventListener("hashchange", moved);
         window.addEventListener("signed-out", look);
         window.addEventListener("users-changed", look);
+
         return () => {
             window.removeEventListener("hashchange", moved);
             window.removeEventListener("signed-out", look);
             window.removeEventListener("users-changed", look);
         };
     }, [look]);
-    if (!answer)
+
+    if (!answer) {
         return problem ? (
             <div className="gate">
                 <p role="alert">{problem}</p>
@@ -104,7 +136,9 @@ export function Gate({ children }: { children: ReactNode }) {
                 </button>
             </div>
         ) : null;
-    if (secret && !answer.setup)
+    }
+
+    if (secret && !answer.setup) {
         return (
             <InvitePage
                 key={secret}
@@ -116,7 +150,9 @@ export function Gate({ children }: { children: ReactNode }) {
                 onAway={() => setSecret("")}
             />
         );
-    if (welcome)
+    }
+
+    if (welcome) {
         return (
             <Setup
                 onDone={() => {
@@ -125,8 +161,16 @@ export function Gate({ children }: { children: ReactNode }) {
                 }}
             />
         );
-    if (answer.setup) return <Setup short onDone={look} />;
-    if (!answer.user) return <SignIn waiting={answer.waiting} register={answer.register} onDone={look} />;
+    }
+
+    if (answer.setup) {
+        return <Setup short onDone={look} />;
+    }
+
+    if (!answer.user) {
+        return <SignIn waiting={answer.waiting} register={answer.register} onDone={look} />;
+    }
+
     return (
         <MeContext.Provider
             key={answer.user.id}
@@ -140,23 +184,31 @@ export function Gate({ children }: { children: ReactNode }) {
 
 /** Stays over everything while an administrator looks at CalHarness as somebody else. */
 function LookingBar({ name, until }: { name: string; until: number }) {
-    const [left, setLeft] = useState(until - Date.now()),
-        [problem, setProblem] = useState("");
+    const [left, setLeft] = useState(until - Date.now());
+    const [problem, setProblem] = useState("");
+
     const back = () => {
         location.hash = "/admin";
         location.reload();
     };
+
     useEffect(() => {
         document.documentElement.classList.add("looking");
+
         const timer = setInterval(() => {
             setLeft(until - Date.now());
-            if (Date.now() > until) back();
+
+            if (Date.now() > until) {
+                back();
+            }
         }, 1000);
+
         return () => {
             clearInterval(timer);
             document.documentElement.classList.remove("looking");
         };
     }, [until]);
+
     return (
         <div className="looking-bar" role="status" aria-label="Proxy as">
             <Icon name="eye" size={16} />
@@ -175,11 +227,16 @@ function LookingBar({ name, until }: { name: string; until: number }) {
     );
 }
 
-type Known = { login: string; name: string };
+interface Known {
+    login: string;
+    name: string;
+}
+
 /** Who signed in with this browser before. The server tells nobody who its users are. */
 const known = (): Known[] => {
     try {
         const list = JSON.parse(localStorage.getItem("accounts") ?? "[]");
+
         return Array.isArray(list)
             ? list.filter((k) => typeof k?.login === "string" && typeof k?.name === "string")
             : [];
@@ -187,11 +244,13 @@ const known = (): Known[] => {
         return [];
     }
 };
+
 export const remember = (who: Known) =>
     localStorage.setItem(
         "accounts",
         JSON.stringify([who, ...known().filter((k) => k.login.toLowerCase() !== who.login.toLowerCase())].slice(0, 12))
     );
+
 const forget = (login: string) =>
     localStorage.setItem("accounts", JSON.stringify(known().filter((k) => k.login !== login)));
 
@@ -205,12 +264,15 @@ export function Avatar({
     size?: number;
     /** A workspace, not a person. */ place?: boolean;
 }) {
-    const words = name.trim().split(/\s+/),
-        letters = [words[0], words.length > 1 && !place ? words.at(-1)! : ""]
-            .map((w) => [...w][0] ?? "")
-            .join("")
-            .toUpperCase();
+    const words = name.trim().split(/\s+/);
+
+    const letters = [words[0], words.length > 1 && !place ? words.at(-1)! : ""]
+        .map((w) => [...w][0] ?? "")
+        .join("")
+        .toUpperCase();
+
     const hue = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)!) % 360, 7);
+
     return (
         <b
             className={place ? "avatar square" : "avatar"}
@@ -231,18 +293,23 @@ export function Avatar({
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const loginOf = (me: Person) => me.email ?? me.name;
+
 /** Who wants to stay signed in with this browser while someone else uses it. Each decides for themself. */
 const staying = (): string[] => {
     try {
         const list = JSON.parse(localStorage.getItem("stay") ?? "[]");
+
         return Array.isArray(list) ? list.filter((s) => typeof s === "string") : [];
     } catch {
         return [];
     }
 };
+
 const stays = (login: string) => staying().some((s) => same(s, login));
+
 const setStays = (login: string, on: boolean) =>
     localStorage.setItem("stay", JSON.stringify([...staying().filter((s) => !same(s, login)), ...(on ? [login] : [])]));
+
 /** Someone who stayed signed in goes on without a password. */
 const resume = (who: Waiting) => api("POST", "/session/resume", { user: who.id });
 
@@ -261,32 +328,40 @@ export function SignIn({
     const all = () => [...known(), ...waiting.filter((w) => !known().some((k) => same(k.login, w.login)))];
     const [people, setPeople] = useState<Known[]>(all);
     const there = (k: Known) => waiting.find((w) => same(w.login, k.login));
+
     const [chosen, setChosen] = useState<Known | null>(
         () =>
             people.find((k) => k.login === sessionStorage.getItem("switch-to")) ??
             (people.length === 1 && !there(people[0]) ? people[0] : null)
     );
+
     const [other, setOther] = useState(!people.length);
     const [login, setLogin] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+
     const pick = (who: Known | null) => {
         setChosen(who);
         setOther(!who);
         setPassword("");
         setError("");
     };
+
     const enter = async () => {
         const as = chosen?.login ?? login.trim();
+
         setBusy(true);
+
         try {
             await api("POST", "/session", { login: as, password });
             const { user } = await api<Answer>("GET", "/me");
+
             if (user) {
                 forget(as);
                 remember({ login: user.email ?? user.name, name: user.name });
             }
+
             sessionStorage.removeItem("switch-to");
             onDone();
         } catch (e) {
@@ -295,7 +370,11 @@ export function SignIn({
             setBusy(false);
         }
     };
-    if (registering) return <Register onDone={onDone} onBack={() => setRegistering(false)} />;
+
+    if (registering) {
+        return <Register onDone={onDone} onBack={() => setRegistering(false)} />;
+    }
+
     return (
         <main className="gate">
             <h1>CalHarness</h1>
@@ -309,8 +388,12 @@ export function SignIn({
                                 type="button"
                                 onClick={() => {
                                     const w = there(k);
-                                    if (w) resume(w).then(onDone, () => pick(k));
-                                    else pick(k);
+
+                                    if (w) {
+                                        resume(w).then(onDone, () => pick(k));
+                                    } else {
+                                        pick(k);
+                                    }
                                 }}
                             >
                                 <Avatar name={k.name} />
@@ -331,7 +414,10 @@ export function SignIn({
                                     onClick={() => {
                                         forget(k.login);
                                         setPeople(all());
-                                        if (!all().length) setOther(true);
+
+                                        if (!all().length) {
+                                            setOther(true);
+                                        }
                                     }}
                                 />
                             )}
@@ -414,7 +500,13 @@ export function SignIn({
     );
 }
 
-export type Account = { name: string; email: string; password: string; again: string };
+export interface Account {
+    name: string;
+    email: string;
+    password: string;
+    again: string;
+}
+
 /** What is wrong with it, or nothing. The server looks again. */
 export const checkAccount = (a: Account) =>
     !a.name.trim()
@@ -426,6 +518,7 @@ export const checkAccount = (a: Account) =>
             : a.password !== a.again
               ? "The two passwords are not the same."
               : "";
+
 export function PasswordFields({ value, onChange }: { value: Account; onChange: (next: Account) => void }) {
     return (
         <>
@@ -449,6 +542,7 @@ export function PasswordFields({ value, onChange }: { value: Account; onChange: 
         </>
     );
 }
+
 export function AccountFields({
     value,
     onChange,
@@ -468,6 +562,7 @@ export function AccountFields({
             <input value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} {...more} />
         </Field>
     );
+
     return (
         <>
             {field("name", "Full name", { autoFocus: true, maxLength: 60, autoComplete: other ? "off" : "name" })}
@@ -497,16 +592,24 @@ export const signOut = () =>
 /** Hands the browser to someone else, or to the page that asks who is there. */
 export async function switchUser(me: Me, to?: { login: string }) {
     const there = me.waiting.find((w) => to && same(w.login, to.login));
-    if (to) sessionStorage.setItem("switch-to", to.login);
+
+    if (to) {
+        sessionStorage.setItem("switch-to", to.login);
+    }
+
     await (stays(loginOf(me)) ? api("POST", "/session/park") : api("DELETE", "/session"));
-    if (there)
+
+    if (there) {
         await resume(there).then(
             () => sessionStorage.removeItem("switch-to"),
             () => {}
-        ); // Else the password is asked for.
+        );
+    } // Else the password is asked for.
+
     location.hash = "/";
     location.reload();
 }
+
 /** Those who can take over here, as far as this browser knows. */
 export const otherUsers = (me: Me): (Known & { ready: boolean })[] =>
     me.looking
@@ -525,11 +628,14 @@ export const otherUsers = (me: Me): (Known & { ready: boolean })[] =>
 
 /** The admin center should open with a new user. */
 let wanted = false;
+
 export const takeWanted = () => {
     const is = wanted;
+
     wanted = false;
     return is;
 };
+
 export const askForUser = () => {
     wanted = true;
     window.dispatchEvent(new Event("user-wanted"));
@@ -551,6 +657,7 @@ export function UserButton({
     const openMenu = useContext(MenuContext);
     const others = otherUsers(me);
     const go = (to?: { login: string }) => void switchUser(me, to).catch(onError);
+
     const items: MenuItem[] = [
         { heading: loginOf(me) },
         { label: "Your account", icon: "user", onSelect: onSettings },
@@ -584,6 +691,7 @@ export function UserButton({
                   { label: "Sign out", icon: "lock" as const, onSelect: () => void signOut().catch(onError) }
               ])
     ];
+
     return (
         <button
             type="button"
@@ -605,6 +713,7 @@ export function UserButton({
 /** On a workspace with a password: closed until it was given. */
 export const Padlock = ({ workspace }: { workspace: Workspace }) => {
     const says = workspace.locked ? "Locked with a password" : "Has a password, and is open";
+
     return (
         <span className={workspace.locked ? "padlock" : "padlock open"} role="img" aria-label={says} title={says}>
             <Icon name={workspace.locked ? "lock" : "unlock"} size={15} />
@@ -624,6 +733,7 @@ export function Unlock({
 }) {
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
+
     return (
         <form
             className="unlock"
@@ -635,6 +745,7 @@ export function Unlock({
             }}
             onSubmit={(e) => {
                 e.preventDefault();
+
                 api("POST", `/workspaces/${workspace.id}/unlock`, { password }).then(onOpen, (problem: Error) => {
                     setError(problem.message);
                     setPassword("");
@@ -692,13 +803,18 @@ export function PasswordDialog({
     const [again, setAgain] = useState("");
     const [error, setError] = useState("");
     const send = (password: string) => void save(current, password).then(onClose, (e: Error) => setError(e.message));
+
     return (
         <Dialog title={title} onClose={onClose}>
             <form
                 onSubmit={(e) => {
                     e.preventDefault();
-                    if (first !== again) setError("These two are not the same.");
-                    else if (first) send(first);
+
+                    if (first !== again) {
+                        setError("These two are not the same.");
+                    } else if (first) {
+                        send(first);
+                    }
                 }}
             >
                 <p className="hint">{about}</p>
@@ -763,42 +879,66 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
     const [open, setOpen] = useState(false);
     const days = workspace.relock !== null && workspace.relock % 24 === 0;
     const unit = workspace.relock === null ? "" : days ? "days" : "hours";
+
     const [many, setMany] = useState(
         String(workspace.relock === null ? 4 : days ? workspace.relock / 24 : workspace.relock)
     );
+
     const [error, setError] = useState("");
+
     const relock = (unit: string, many: string) => {
-        const n = Number(many),
-            hours = unit ? n * (unit === "days" ? 24 : 1) : null;
-        if (hours !== null && (!Number.isInteger(n) || n < 1 || hours > 8760))
+        const n = Number(many);
+        const hours = unit ? n * (unit === "days" ? 24 : 1) : null;
+
+        if (hours !== null && (!Number.isInteger(n) || n < 1 || hours > 8760)) {
             return setError("A whole number, for up to 365 days.");
-        if (hours !== null && unit === "hours" && n % 24 === 0) setMany(String(n / 24));
+        }
+
+        if (hours !== null && unit === "hours" && n % 24 === 0) {
+            setMany(String(n / 24));
+        }
+
         setError(""); // Not once it is saved: by then it can be about something newer.
+
         void api("PUT", `/workspaces/${workspace.id}/relock`, { hours }).then(onSaved, (e: Error) =>
             setError(e.message)
         );
     };
+
     const [away, setAway] = useState(String(workspace.lock_away ?? 30));
+
     const [auto, setAuto] = useState({
         away: workspace.lock_away,
         left: workspace.lock_left,
         closed: workspace.lock_closed
     });
+
     const lock = (to: Partial<typeof auto>) => {
         const next = { ...auto, ...to };
+
         setAuto(next); // At once, so that a second change right after it knows of the first.
         setError("");
+
         void api("PUT", `/workspaces/${workspace.id}/autolock`, next).then(onSaved, (e: Error) => {
             setAuto(auto);
             setError(e.message);
         });
     };
+
     const awayFor = (text: string) => {
         const n = Number(text);
-        if (!Number.isInteger(n) || n < 5 || n > 1440) return setError("A whole number of minutes, from 5 to 1440.");
+
+        if (!Number.isInteger(n) || n < 5 || n > 1440) {
+            return setError("A whole number of minutes, from 5 to 1440.");
+        }
+
         setError("");
-        if (n !== auto.away) lock({ away: n });
+
+        if (n !== auto.away) {
+            lock({ away: n });
+        }
     };
+
     return (
         <Group
             title="Password"
@@ -824,7 +964,9 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
                                 onChange={(e) => setMany(e.target.value)}
                                 onBlur={() => relock(unit, many)}
                                 onKeyDown={(e) => {
-                                    if (e.key === "Enter") relock(unit, many);
+                                    if (e.key === "Enter") {
+                                        relock(unit, many);
+                                    }
                                 }}
                             />
                         )}
@@ -859,7 +1001,9 @@ export function WorkspacePassword({ workspace, onSaved }: { workspace: Workspace
                                     onChange={(e) => setAway(e.target.value)}
                                     onBlur={() => awayFor(away)}
                                     onKeyDown={(e) => {
-                                        if (e.key === "Enter") awayFor(away);
+                                        if (e.key === "Enter") {
+                                            awayFor(away);
+                                        }
                                     }}
                                 />
                             </div>
@@ -910,7 +1054,9 @@ export function People({ kind, id }: { kind: "workspace" | "folder" | "chat"; id
     const [people, setPeople] = useState<
         { id: string; name: string; level: "read" | "interact" | "full" | null }[] | null
     >(null);
+
     const [error, setError] = useState("");
+
     const take = (work: Promise<{ users: NonNullable<typeof people> }>) =>
         void work.then(
             (r) => {
@@ -919,6 +1065,7 @@ export function People({ kind, id }: { kind: "workspace" | "folder" | "chat"; id
             },
             (e: Error) => setError(e.message)
         );
+
     useEffect(() => take(api("GET", `/shares/${kind}/${id}`)), [kind, id]);
     return (
         <>
@@ -976,12 +1123,15 @@ export function AccountGroup({ onAdmin }: { onAdmin: () => void }) {
     const me = useMe();
     const [error, setError] = useState("");
     const [password, setPassword] = useState(false);
+
     const save = (body: object) =>
         api("PATCH", `/users/${me.id}`, body).then(() => {
             setError("");
             window.dispatchEvent(new Event("users-changed"));
         });
+
     const now = (body: object) => void save(body).catch((e: Error) => setError(e.message));
+
     return (
         <Group title="Your account">
             {error && (
@@ -1044,7 +1194,14 @@ export function AccountGroup({ onAdmin }: { onAdmin: () => void }) {
     );
 }
 
-type Session = { id: string; browser: string; created_at: number; used_at: number; here: boolean };
+interface Session {
+    id: string;
+    browser: string;
+    created_at: number;
+    used_at: number;
+    here: boolean;
+}
+
 export const day = (at: number) =>
     new Date(at).toLocaleDateString(undefined, {
         day: "numeric",
@@ -1055,9 +1212,11 @@ export const day = (at: number) =>
 /** Every browser one is signed in with, to sign out of each. */
 function SignedIn({ onError }: { onError: (text: string) => void }) {
     const me = useMe();
-    const [list, setList] = useState<Session[]>([]),
-        [looks, setLooks] = useState<Look[]>([]),
-        [stay, setStay] = useState(() => stays(loginOf(me)));
+
+    const [list, setList] = useState<Session[]>([]);
+    const [looks, setLooks] = useState<Look[]>([]);
+    const [stay, setStay] = useState(() => stays(loginOf(me)));
+
     const take = (work: Promise<{ sessions: Session[]; looks: Look[] }>) =>
         void work.then(
             (r) => {
@@ -1066,6 +1225,7 @@ function SignedIn({ onError }: { onError: (text: string) => void }) {
             },
             (e: Error) => onError(e.message)
         );
+
     useEffect(() => take(api("GET", "/sessions")), [me.id]);
     return (
         <section className="signed-in" aria-label="Where you are signed in">

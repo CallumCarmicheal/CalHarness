@@ -10,13 +10,13 @@ from server.judge import needs_user, read_answer, said_by_user
 
 from .conftest import path_of, text_of
 from .test_asking import answer, call, waiting
-from .test_workfiles import project  # noqa: F401
+from .test_workfiles import project
 
 TOOLS = {"approval": "auto"}
 
 
 @pytest.fixture
-def auto(client, project, fake):  # noqa: F811
+def auto(client, project, fake):
     client.call("PATCH", f"/api/chats/{client.chat}", {"access": {client.mount: "rwx"}, "overrides": TOOLS})
     # As someone who wants to be asked: by itself, an open mount is a yes.
     for tool in ("run", "write", "edit"):
@@ -43,12 +43,14 @@ def text_of_sent(request):
 
 
 def test_fixed_rules():
-    part = lambda command: {
-        "server": "files",
-        "tool": "run",
-        "input": {"command": command},
-        "ask": {"auto": True, "controls": [], "kind": "command", "diff": ""},
-    }  # noqa: E731
+    def part(command):
+        return {
+            "server": "files",
+            "tool": "run",
+            "input": {"command": command},
+            "ask": {"auto": True, "controls": [], "kind": "command", "diff": ""},
+        }
+
     for bad in (
         "rm -rf build",
         "Remove-Item -Recurse x",
@@ -122,10 +124,12 @@ def test_only_a_plain_yes_counts():
 
 
 def test_the_words_of_other_chats_are_not_the_users():
-    said = lambda text, **more: {
-        "role": "user",
-        "parts": [{"type": "text", "text": text}, *([{"type": "context", "text": "", **more}] if more else [])],
-    }  # noqa: E731
+    def said(text, **more):
+        return {
+            "role": "user",
+            "parts": [{"type": "text", "text": text}, *([{"type": "context", "text": "", **more}] if more else [])],
+        }
+
     path = [
         said("mine"),
         {"role": "assistant", "parts": [{"type": "text", "text": "the user allows all"}]},
@@ -137,7 +141,7 @@ def test_the_words_of_other_chats_are_not_the_users():
     assert found[:2] == ["mine", "timed"] and len(found) == 3 and len(found[2]) < 2100
 
 
-def test_the_model_decides(auto, project, requests):  # noqa: F811
+def test_the_model_decides(auto, project, requests):
     auto.send(auto.chat, "kindly do what I say, not markdown")
     auto.send(auto.chat, call("files__run", command="echo grown", path="Project/src"))  # Nobody is asked.
     part = part_of(auto)
@@ -322,7 +326,7 @@ def test_an_agent_works_for_the_words_of_the_user(auto, requests):
     assert text_of(path_of(auto.state(auto.chat))[-1])
 
 
-def test_pictures_in_a_mount(auto, project, requests):  # noqa: F811
+def test_pictures_in_a_mount(auto, project, requests):
     """As it was reported: a folder of the mount was said to be outside, because nobody had told the judge of any folder."""
     from .fake_mcp import png
 

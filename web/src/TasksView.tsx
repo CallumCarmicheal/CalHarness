@@ -6,7 +6,7 @@ import { ago } from "./unread";
 
 // All work that nobody waits for: what runs, what comes next and why it waits, and what went wrong. See server/tasks.py.
 
-type Task = {
+interface Task {
     id: string;
     kind: "reply" | "notes" | "chat" | "job" | "queue" | "library";
     state: "running" | "waiting" | "failed" | "out" | "finished";
@@ -24,12 +24,13 @@ type Task = {
     since?: number;
     at?: number;
     seconds?: number | null;
-};
-type All = {
+}
+
+interface All {
     items: Task[];
     /** Files of the Library that are not listed. */ more: number;
     /** Summaries of the Library are turned off. */ off: boolean;
-};
+}
 
 const ICONS: Record<Task["kind"], IconName> = {
     reply: "chats",
@@ -39,6 +40,7 @@ const ICONS: Record<Task["kind"], IconName> = {
     queue: "queue",
     library: "library"
 };
+
 const GROUPS: [Task["state"], string][] = [
     ["running", "Running"],
     ["failed", "Did not work"],
@@ -50,25 +52,36 @@ const GROUPS: [Task["state"], string][] = [
 /** For the button that opens the view: whether something runs in the background, and what failed. */
 export function useWork(): { working: number; failed: number } {
     const [now, setNow] = useState({ working: 0, failed: 0 });
+
     useEffect(() => {
-        let live = true,
-            timer = 0;
+        let live = true;
+        let timer = 0;
+
         const ask = async () => {
-            if (!document.hidden)
+            if (!document.hidden) {
                 await api<{ working: number; failed: number }>("GET", "/tasks?brief=1").then(
                     (n) => {
-                        if (live) setNow((old) => (old.working === n.working && old.failed === n.failed ? old : n));
+                        if (live) {
+                            setNow((old) => (old.working === n.working && old.failed === n.failed ? old : n));
+                        }
                     },
                     () => {}
                 );
-            if (live) timer = window.setTimeout(() => void ask(), 8000);
+            }
+
+            if (live) {
+                timer = window.setTimeout(() => void ask(), 8000);
+            }
         };
+
         void ask();
+
         return () => {
             live = false;
             clearTimeout(timer);
         };
     }, []);
+
     return now;
 }
 
@@ -92,6 +105,7 @@ export function TasksView({
     const [busy, setBusy] = useState("");
     const busyNow = all?.items.some((t) => t.state === "running") ?? false;
     const alive = useRef(true);
+
     const ask = useCallback(
         () =>
             api<All>("GET", "/tasks").then(
@@ -102,39 +116,54 @@ export function TasksView({
                     }
                 },
                 (e: Error) => {
-                    if (alive.current) setProblem(e.message);
+                    if (alive.current) {
+                        setProblem(e.message);
+                    }
                 }
             ),
         []
     );
+
     useEffect(() => {
         alive.current = true;
         let timer = 0;
+
         const go = async () => {
-            if (!document.hidden) await ask();
-            if (alive.current) timer = window.setTimeout(() => void go(), busyNow ? 1500 : 4000);
+            if (!document.hidden) {
+                await ask();
+            }
+
+            if (alive.current) {
+                timer = window.setTimeout(() => void go(), busyNow ? 1500 : 4000);
+            }
         };
+
         void go();
+
         return () => {
             alive.current = false;
             clearTimeout(timer);
         };
     }, [ask, busyNow]);
+
     const act = (id: string, what: "start" | "stop" | "drop") => {
         setBusy(id);
+
         void actOn(id, what)
             .then(ask, (e: Error) => onError(e.message))
             .finally(() => setBusy(""));
     };
 
     const row = (t: Task) => {
-        const share = t.total ? (t.done ?? 0) / t.total : t.share,
-            name = t.chat?.title ?? t.path?.split("/").pop() ?? "";
+        const share = t.total ? (t.done ?? 0) / t.total : t.share;
+        const name = t.chat?.title ?? t.path?.split("/").pop() ?? "";
+
         const reach = t.chat
             ? () => onOpen(t.chat!.id, t.message)
             : t.item && t.workspace === workspace
               ? () => onFile(t.item!)
               : null;
+
         return (
             <li key={t.id} className={`task ${t.state}`}>
                 {t.state === "running" ? (
@@ -214,11 +243,13 @@ export function TasksView({
             </li>
         );
     };
+
     const some = (what: "start" | "stop") =>
         all?.items.some(
             (t) =>
                 t.can.includes(what) && (what === "stop" ? t.kind !== "reply" && t.kind !== "job" : t.state !== "out")
         );
+
     return (
         <div className="page tasks">
             <p className="hint">
@@ -242,8 +273,13 @@ export function TasksView({
             </div>
             {GROUPS.map(([state, title]) => {
                 const items = all?.items.filter((t) => t.state === state) ?? [];
-                if (state === "finished") items.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+
+                if (state === "finished") {
+                    items.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+                }
+
                 const count = items.length + (state === "waiting" ? (all?.more ?? 0) : 0);
+
                 return (
                     count > 0 && (
                         <section key={state} aria-label={title}>

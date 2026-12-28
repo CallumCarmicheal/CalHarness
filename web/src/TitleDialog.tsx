@@ -30,36 +30,50 @@ export function TitleDialog({
 
     useEffect(() => {
         const stop = new AbortController();
+
         setAsk(null);
         setSaid({ reasoning: "", text: "" });
         setTitle(null);
         setError("");
+
         stream<Event>(
             `/chats/${chat.id}/suggest-title`,
             { avoid: tried.current.slice(-20) },
             (e) => {
-                if (stop.signal.aborted) return;
-                if (e.type === "ask") setAsk(e);
-                else if (e.type === "delta") setSaid((old) => ({ ...old, [e.kind]: old[e.kind] + e.text }));
-                else if (e.type === "title") {
+                if (stop.signal.aborted) {
+                    return;
+                }
+
+                if (e.type === "ask") {
+                    setAsk(e);
+                } else if (e.type === "delta") {
+                    setSaid((old) => ({ ...old, [e.kind]: old[e.kind] + e.text }));
+                } else if (e.type === "title") {
                     tried.current.push(e.title);
                     setTitle(e.title);
-                } else setError(e.text);
+                } else {
+                    setError(e.text);
+                }
             },
             stop.signal
         ).catch((e: Error) => {
-            if (!stop.signal.aborted) setError(e.message);
+            if (!stop.signal.aborted) {
+                setError(e.message);
+            }
         });
+
         return () => stop.abort();
     }, [chat.id, round]);
 
     const done = title !== null || !!error;
+
     return (
         <Dialog title="Regenerate smart title" onClose={onClose}>
             <form
                 className="title-dialog"
                 onSubmit={(e) => {
                     e.preventDefault();
+
                     if (title?.trim()) {
                         onRename(title.trim());
                         onClose();

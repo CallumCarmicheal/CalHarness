@@ -9,7 +9,8 @@ import type { Chat, Rewrite } from "./types";
 import { IconButton, Menu } from "./ui";
 
 type Kind = "mine" | "replies" | "thoughts" | "notes" | "title" | "files";
-type Item = {
+
+interface Item {
     n: number;
     message_id: string;
     who: string;
@@ -21,18 +22,21 @@ type Item = {
     changes: string;
     /** Only words were replaced in it, by the app. */ plain: boolean;
     /** Which ones, and how often. */ words: Record<string, number>;
-};
+}
+
 type Shown = Rewrite & {
     items: Item[];
     /** Left out, kept on the server. */ off: number[];
     /** Words that stay as they were. */ words_off: string[];
 };
+
 /** Sent while the model answers. */
-export type Writing = {
+export interface Writing {
     step: "reading" | "thinking" | "writing";
     texts: { n: number; who: string; message_id: string }[];
     text: string;
-};
+}
+
 export const WRITING = "calharness:rewriting";
 
 const KINDS: Record<Kind, string> = {
@@ -43,10 +47,13 @@ const KINDS: Record<Kind, string> = {
     title: "The title",
     files: "Attached texts"
 };
+
 const many = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
+
 const places = (i: Item) =>
     (i.changes.match(/^[-+]/gm)?.length ?? 0) &&
     Math.max(i.changes.match(/^-/gm)?.length ?? 0, i.changes.match(/^\+/gm)?.length ?? 0);
+
 const nameOf = (who: string) => who.replace(/, message \d+$/, "");
 
 /** What an answer holds so far, also while a part of it is still being written. */
@@ -59,15 +66,21 @@ export function parts(text: string): { n: number; old?: string; new?: string; al
 }
 
 function Live({ now, rewrite }: { now: Writing | null; rewrite: Rewrite }) {
-    const end = useRef<HTMLDivElement>(null),
-        box = useRef<HTMLDivElement>(null),
-        stay = useRef(true);
+    const end = useRef<HTMLDivElement>(null);
+    const box = useRef<HTMLDivElement>(null);
+    const stay = useRef(true);
+
     useEffect(() => {
-        if (stay.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+        if (stay.current && box.current) {
+            box.current.scrollTop = box.current.scrollHeight;
+        }
     }, [now?.text]);
-    const scan = rewrite.phase === "scan",
-        found = now && !scan ? parts(now.text) : [];
+
+    const scan = rewrite.phase === "scan";
+    const found = now && !scan ? parts(now.text) : [];
+
     const who = (n: number) => now!.texts.find((t) => t.n === n)?.who ?? "";
+
     return (
         <section className="rewrite-live" aria-label="What it does now">
             <p className="shimmer">
@@ -99,6 +112,7 @@ function Live({ now, rewrite }: { now: Writing | null; rewrite: Rewrite }) {
                     ref={box}
                     onScroll={(e) => {
                         const b = e.currentTarget;
+
                         stay.current = b.scrollHeight - b.scrollTop - b.clientHeight < 30;
                     }}
                 >
@@ -144,12 +158,17 @@ function Say({
     onSay: (text: string) => Promise<boolean>;
 }) {
     const [text, setText] = useState("");
+
     const send = () => {
-        if (text.trim())
+        if (text.trim()) {
             void onSay(text.trim()).then((ok) => {
-                if (ok) setText("");
+                if (ok) {
+                    setText("");
+                }
             });
+        }
     };
+
     return (
         <form
             className="rewrite-say"
@@ -187,7 +206,9 @@ function Tick({ label, on, of, onChange }: { label: string; on: number; of: numb
             aria-label={label}
             checked={on === of}
             ref={(el) => {
-                if (el) el.indeterminate = on > 0 && on < of;
+                if (el) {
+                    el.indeterminate = on > 0 && on < of;
+                }
             }}
             onChange={() => onChange(on < of)}
         />
@@ -205,15 +226,17 @@ export function RewriteView({
     onGo: (message: string) => void;
     onNotice: (text: string) => void;
 }) {
-    const rewrite = chat.rewrite!,
-        { phase, done } = rewrite,
-        path = `/chats/${chat.id}/rewrite`;
+    const rewrite = chat.rewrite!;
+    const { phase, done } = rewrite;
+    const path = `/chats/${chat.id}/rewrite`;
+
     const [shown, setShown] = useState<Shown | null>(null);
     const [now, setNow] = useState<Writing | null>(null);
     const [error, setError] = useState("");
     const [off, setOff] = useState<ReadonlySet<number>>(new Set());
-    const works = phase === "scan" || phase === "work",
-        halted = works && !!rewrite.paused;
+
+    const works = phase === "scan" || phase === "work";
+    const halted = works && !!rewrite.paused;
 
     const load = useMemo(
         () => () =>
@@ -227,9 +250,14 @@ export function RewriteView({
             ),
         [path]
     );
+
     const asked = useRef(0);
+
     useEffect(() => {
-        if (phase === "done") return;
+        if (phase === "done") {
+            return;
+        }
+
         // A long chat takes a moment to compare, so not after each step.
         const wait = setTimeout(
             () => {
@@ -238,14 +266,18 @@ export function RewriteView({
             },
             works ? Math.max(0, asked.current + 3000 - Date.now()) : 0
         );
+
         return () => clearTimeout(wait);
     }, [phase, done, works, load]);
+
     useEffect(() => {
         setNow(null);
         const hear = (e: Event) => setNow((e as CustomEvent<Writing>).detail);
+
         window.addEventListener(WRITING, hear);
         return () => window.removeEventListener(WRITING, hear);
     }, [chat.id, phase]);
+
     const send = (method: string, body: object, to = path) =>
         api<{ done?: number; left?: number }>(method, to, body).then(
             (r) => {
@@ -257,7 +289,9 @@ export function RewriteView({
                 return null;
             }
         );
+
     const act = (action: string, more: object = {}) => send("PATCH", { action, ...more });
+
     /** What was left out is kept, also when this is closed. */
     const leave = (next: ReadonlySet<number>) => {
         setOff(next);
@@ -337,6 +371,7 @@ export function RewriteView({
                             ...shown,
                             words_off: on ? shown.words_off.filter((w) => w !== word) : [...shown.words_off, word]
                         });
+
                         void act("word", { word, on }).then(load);
                     }}
                 />
@@ -355,10 +390,11 @@ export function RewriteView({
                     off={off}
                     onAccept={(taken) =>
                         void send("POST", { taken }, `${path}/apply`).then((r) => {
-                            if (r)
+                            if (r) {
                                 onNotice(
                                     `${many(r.done!, "text")} changed${r.left ? `, ${r.left} left alone because they are different now` : ""}.`
                                 );
+                            }
                         })
                     }
                 />
@@ -382,24 +418,36 @@ function Ready({
     onGo: (message: string) => void;
     onWrite: (body: object) => void;
 }) {
-    const [words, setWords] = useState(asLines(shown.words)),
-        [rules, setRules] = useState(shown.rules);
+    const [words, setWords] = useState(asLines(shown.words));
+    const [rules, setRules] = useState(shown.rules);
+
     const [byModel, setByModel] = useState<ReadonlySet<number>>(
         () => new Set(shown.items.filter((i) => i.state === "touched").map((i) => i.n))
     );
+
     const [taken, setTaken] = useState<ReadonlySet<number>>(
         () => new Set(shown.items.filter((i) => i.state === "touched" || i.state === "words").map((i) => i.n))
     );
+
     const flip = (set: ReadonlySet<number>, n: number) => {
         const next = new Set(set);
-        if (next.has(n)) next.delete(n);
-        else next.add(n);
+
+        if (next.has(n)) {
+            next.delete(n);
+        } else {
+            next.add(n);
+        }
+
         return next;
     };
+
     const [rest, setRest] = useState(false);
-    const touched = shown.items.filter((i) => i.state !== "same" || taken.has(i.n)),
-        others = shown.items.length - touched.length;
+
+    const touched = shown.items.filter((i) => i.state !== "same" || taken.has(i.n));
+    const others = shown.items.length - touched.length;
+
     const model = [...taken].filter((n) => byModel.has(n)).length;
+
     return (
         <>
             <label className="rewrite-field">
@@ -508,8 +556,9 @@ function Accept({
     off: ReadonlySet<number>;
     onAccept: (taken: number[]) => void;
 }) {
-    const all = shown.items.filter(changed),
-        taken = all.filter((i) => !off.has(i.n)).map((i) => i.n);
+    const all = shown.items.filter(changed);
+    const taken = all.filter((i) => !off.has(i.n)).map((i) => i.n);
+
     return (
         <div className="rewrite-end">
             <button type="button" className="primary" onClick={() => onAccept(taken)}>
@@ -543,18 +592,24 @@ function Changes({
     onWord: (word: string, on: boolean) => void;
     onGo: (message: string) => void;
 }) {
-    const [query, setQuery] = useState(""),
-        [searching, setSearching] = useState(false);
-    const [hidden, setHidden] = useState<ReadonlySet<Kind>>(new Set()),
-        [only, setOnly] = useState<Only>("");
+    const [query, setQuery] = useState("");
+    const [searching, setSearching] = useState(false);
+
+    const [hidden, setHidden] = useState<ReadonlySet<Kind>>(new Set());
+    const [only, setOnly] = useState<Only>("");
+
     /** Folds the user opened or closed. The rest is as it starts. */
-    const [folds, setFolds] = useState<Record<string, boolean>>({}),
-        [every, setEvery] = useState<boolean | null>(null);
+    const [folds, setFolds] = useState<Record<string, boolean>>({});
+    const [every, setEvery] = useState<boolean | null>(null);
+
     const list = useRef<HTMLDivElement>(null);
     const all = shown.items.filter((i) => changed(i) || i.state === "failed");
-    const failed = all.filter((i) => i.state === "failed"),
-        there = [...new Set(all.map((i) => i.kind))];
+
+    const failed = all.filter((i) => i.state === "failed");
+    const there = [...new Set(all.map((i) => i.kind))];
+
     const words = query.trim().toLowerCase();
+
     const seen = all.filter(
         (i) =>
             !hidden.has(i.kind) &&
@@ -566,29 +621,47 @@ function Changes({
                       : !off.has(i.n) && changed(i))) &&
             (!words || `${i.who}\n${i.changes}`.toLowerCase().includes(words))
     );
+
     const groups = new Map<string, Item[]>();
-    for (const i of seen) groups.set(i.message_id, [...(groups.get(i.message_id) ?? []), i]);
+
+    for (const i of seen) {
+        groups.set(i.message_id, [...(groups.get(i.message_id) ?? []), i]);
+    }
+
     const set = (items: Item[], on: boolean) => {
         const next = new Set(off);
-        for (const i of items)
-            if (on) next.delete(i.n);
-            else next.add(i.n);
+
+        for (const i of items) {
+            if (on) {
+                next.delete(i.n);
+            } else {
+                next.add(i.n);
+            }
+        }
+
         onLeave(next);
     };
+
     const open = (key: string, start: boolean) => folds[key] ?? every ?? (start || !!words);
     const fold = (key: string, to: boolean) => setFolds({ ...folds, [key]: to });
     const messages = new Set(all.filter((i) => changed(i) && i.message_id).map((i) => i.message_id)).size;
 
     const cards = () => [...(list.current?.querySelectorAll<HTMLElement>(".rewrite-change") ?? [])];
+
     const step = (by: number) => {
-        const them = cards(),
-            at = them.indexOf(document.activeElement?.closest(".rewrite-change") as HTMLElement),
-            next = them[at < 0 ? (by > 0 ? 0 : them.length - 1) : at + by];
+        const them = cards();
+        const at = them.indexOf(document.activeElement?.closest(".rewrite-change") as HTMLElement);
+        const next = them[at < 0 ? (by > 0 ? 0 : them.length - 1) : at + by];
+
         next?.focus();
         next?.scrollIntoView({ block: "nearest" });
     };
+
     const keys = (i: Item) => (e: KeyboardEvent) => {
-        if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) {
+            return;
+        }
+
         const does: Record<string, () => void> = {
             ArrowDown: () => step(1),
             ArrowUp: () => step(-1),
@@ -608,11 +681,13 @@ function Changes({
                   }
                 : {})
         };
+
         if (does[e.key]) {
             e.preventDefault();
             does[e.key]();
         }
     };
+
     const card = (i: Item): ReactNode => (
         <Change
             key={i.n}
@@ -643,12 +718,18 @@ function Changes({
             checked: !hidden.has(k),
             onSelect: () => {
                 const next = new Set(hidden);
-                if (next.has(k)) next.delete(k);
-                else next.add(k);
+
+                if (next.has(k)) {
+                    next.delete(k);
+                } else {
+                    next.add(k);
+                }
+
                 setHidden(next);
             }
         }))
     ];
+
     return (
         <section className="rewrite-changes" aria-label="Changes">
             <p className="rewrite-sum">
@@ -752,9 +833,10 @@ function Changes({
                     <h3>Replaced everywhere</h3>
                     <ul>
                         {shown.words.map(([a, b, n]) => {
-                            const on = !shown.words_off.includes(a),
-                                key = `word ${a}`,
-                                at = shown.items.filter((i) => i.words[a]);
+                            const on = !shown.words_off.includes(a);
+                            const key = `word ${a}`;
+                            const at = shown.items.filter((i) => i.words[a]);
+
                             return (
                                 <li key={a}>
                                     <div>
@@ -808,13 +890,16 @@ function Changes({
             <div ref={list} className="rewrite-messages">
                 {[...groups].map(([id, items]) => {
                     const loud = items.filter(
-                            (i) => i.state === "failed" || shown.find || (!i.plain && i.kind !== "thoughts")
-                        ),
-                        quiet = items.filter((i) => !loud.includes(i)),
-                        can = items.filter(changed),
-                        key = `message ${id}`,
-                        whole = open(key, true);
+                        (i) => i.state === "failed" || shown.find || (!i.plain && i.kind !== "thoughts")
+                    );
+
+                    const quiet = items.filter((i) => !loud.includes(i));
+                    const can = items.filter(changed);
+                    const key = `message ${id}`;
+                    const whole = open(key, true);
+
                     const number = items[0].who.match(/message (\d+)$/)?.[1];
+
                     return (
                         <section key={id} aria-label={number ? `Message ${number}` : KINDS.title}>
                             <header>
@@ -854,9 +939,10 @@ function Changes({
                             {whole &&
                                 quiet.length > 0 &&
                                 (() => {
-                                    const inner = `quiet ${id}`,
-                                        wide = open(inner, false),
-                                        only = quiet.every((i) => i.plain);
+                                    const inner = `quiet ${id}`;
+                                    const wide = open(inner, false);
+                                    const only = quiet.every((i) => i.plain);
+
                                     return (
                                         <>
                                             <button
@@ -910,6 +996,7 @@ function Change({
     onAgain: (hint: string) => void;
 }) {
     const [hint, setHint] = useState<string | null>(null);
+
     return (
         <article
             className={`rewrite-change ${off ? "out" : ""}`}

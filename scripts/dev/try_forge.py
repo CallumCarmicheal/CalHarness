@@ -12,10 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from server.app import create_app  # noqa: E402
-from server.config import Config  # noqa: E402
-from tests.conftest import Client, Served, free_port  # noqa: E402
-from tests.fake_lmstudio import create_fake  # noqa: E402
+from server.app import create_app
+from server.config import Config
+from tests.conftest import Client, Served, free_port
+from tests.fake_lmstudio import create_fake
 
 out, db, which = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:] or ["finish", "edits", "shape"]
 out.mkdir(parents=True, exist_ok=True)

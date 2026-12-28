@@ -10,17 +10,26 @@ import {
 import { sizeIn } from "./sizes";
 import { IconButton } from "./ui";
 
-type Text = { value: string | number; onSave: (value: string) => void };
+interface Text {
+    value: string | number;
+    onSave: (value: string) => void;
+}
 
 /** Saves when the reader is done with a field, not on every letter. */
 function useText({ value, onSave }: Text) {
     const [text, setText] = useState(String(value));
     const state = useRef({ text, value: String(value), onSave, valid: true });
+
     Object.assign(state.current, { text, value: String(value), onSave });
+
     const commit = () => {
         const { text, value, onSave, valid } = state.current;
-        if (text !== value && valid) onSave(text);
+
+        if (text !== value && valid) {
+            onSave(text);
+        }
     };
+
     useEffect(() => setText(String(value)), [value]);
     useEffect(() => commit, []); // Closing the window with a half-finished field saves it too.
     return {
@@ -31,7 +40,9 @@ function useText({ value, onSave }: Text) {
             setText(e.target.value);
         },
         onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-            if (e.key === "Enter" && e.currentTarget.tagName === "INPUT") commit();
+            if (e.key === "Enter" && e.currentTarget.tagName === "INPUT") {
+                commit();
+            }
         }
     };
 }
@@ -44,12 +55,13 @@ export function Area({ value, onSave, ...rest }: Text & Omit<ComponentPropsWitho
     return <textarea {...rest} {...useText({ value, onSave })} />;
 }
 
-export type NumberRange = {
+export interface NumberRange {
     min: number;
     max: number;
     /** For the arrow keys and the bar. */ step?: number;
     /** No decimals. */ whole?: boolean;
-};
+}
+
 /** The nearest number that is allowed. */
 export function within(value: number, { min, max, whole }: NumberRange): number {
     return Math.min(max, Math.max(min, whole ? Math.round(value) : value));
@@ -82,17 +94,25 @@ export function NumberBox({
     const box = useRef<HTMLInputElement>(null);
     const now = { text, value, optional, onSave, range: { min, max, whole } };
     const state = useRef(now);
+
     state.current = now;
+
     const commit = () => {
         const { text, value, optional, onSave, range } = state.current;
+
         const typed = text.trim()
             ? within(Number(text), range)
             : optional && !box.current?.validity.badInput
               ? undefined
               : value;
+
         setText(String(typed ?? ""));
-        if (typed !== value) onSave(typed);
+
+        if (typed !== value) {
+            onSave(typed);
+        }
     };
+
     useEffect(() => setText(String(value ?? "")), [value]);
     useEffect(() => commit, []);
     return (
@@ -108,11 +128,13 @@ export function NumberBox({
             value={text}
             onBeforeInput={(e) => {
                 const data = (e.nativeEvent as InputEvent).data;
+
                 if (
                     data?.length === 1 &&
                     !(whole ? /^[\d-]*$/ : /^[\d.,-]*$/).test(min < 0 ? data : data.replaceAll("-", "x"))
-                )
+                ) {
                     e.preventDefault();
+                }
             }}
             onChange={(e) => {
                 setText(e.target.value);
@@ -120,6 +142,7 @@ export function NumberBox({
             }}
             onPaste={(e) => {
                 const size = onSize && sizeIn(e.clipboardData.getData("text"));
+
                 if (size) {
                     e.preventDefault();
                     setText(String(value ?? ""));
@@ -128,7 +151,9 @@ export function NumberBox({
             }}
             onBlur={commit}
             onKeyDown={(e) => {
-                if (e.key === "Enter") commit();
+                if (e.key === "Enter") {
+                    commit();
+                }
             }}
         />
     );
@@ -158,17 +183,22 @@ export function Dial({
     const [dragged, setDragged] = useState<number>();
     const line = useRef<HTMLInputElement>(null);
     const save = useRef(onSave);
+
     save.current = onSave;
     useEffect(() => setDragged(undefined), [value]);
+
     useEffect(() => {
         // React has no event for the end of a drag.
         const el = line.current;
         const done = () => save.current(el!.valueAsNumber);
+
         el?.addEventListener("change", done);
         return () => el?.removeEventListener("change", done);
     }, [bar]);
-    const shown = dragged ?? value,
-        at = within(shown ?? rest ?? range.min, range);
+
+    const shown = dragged ?? value;
+    const at = within(shown ?? rest ?? range.min, range);
+
     return (
         <div className="dial">
             <label>

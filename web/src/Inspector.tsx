@@ -21,6 +21,7 @@ export const VIEWS = {
     /** The settings window, moved here. The gear opens and closes it. */
     settings: { title: "Settings", icon: "gear" }
 } satisfies Record<string, { title: string; icon: IconName }>;
+
 export type View = keyof typeof VIEWS;
 
 const [MIN, MAX] = [280, 900];
@@ -44,17 +45,21 @@ export function Inspector({
         view === "settings" || view === "library" || view === "made" || view === "rewrite"
             ? `inspector-${view}`
             : "inspector";
+
     const [width, setWidth] = useState(
         () =>
             Number(localStorage.getItem(key)) ||
             ({ settings: 460, library: 480, made: 480, rewrite: 480 } as Partial<Record<View, number>>)[view] ||
             350
     );
+
     const resize = (to: number) => {
         const next = Math.round(Math.min(MAX, Math.max(MIN, to)));
+
         setWidth(next);
         localStorage.setItem(key, String(next));
     };
+
     return (
         <aside className="inspector" aria-label={VIEWS[view].title} style={{ width }}>
             <div
@@ -70,12 +75,17 @@ export function Inspector({
                     e.currentTarget.setPointerCapture(e.pointerId);
                 }}
                 onPointerMove={(e) => {
-                    if (e.currentTarget.hasPointerCapture(e.pointerId))
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                         resize(e.currentTarget.parentElement!.getBoundingClientRect().right - e.clientX);
+                    }
                 }}
                 onKeyDown={(e) => {
                     const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key];
-                    if (!step) return;
+
+                    if (!step) {
+                        return;
+                    }
+
                     e.preventDefault();
                     resize(width + step);
                 }}
@@ -129,6 +139,7 @@ export function Rail({
     onPalette: () => void;
 }) {
     const { admin } = useMe();
+
     const views = (Object.keys(VIEWS) as View[]).filter(
         (id) =>
             id !== "settings" &&
@@ -139,6 +150,7 @@ export function Rail({
             (id !== "rewrite" || rewriting) &&
             (id !== "made" || made !== "none" || view === "made")
     );
+
     // On a phone the strip would take width from the chat, so it is one button in the top bar.
     if (useMedia("(max-width: 720px)")) {
         return (
@@ -188,6 +200,7 @@ export function Rail({
             </div>
         );
     }
+
     return (
         <div className="rail" role="toolbar" aria-label="Right sidebar" aria-orientation="vertical">
             {agents && (
@@ -197,7 +210,9 @@ export function Rail({
                     aria-label={`Sub-agents (${agents.count})`}
                     aria-pressed={!monitor && view === "agents"}
                     onPointerEnter={(e) => {
-                        if (e.pointerType === "mouse") agents.onHover(true);
+                        if (e.pointerType === "mouse") {
+                            agents.onHover(true);
+                        }
                     }}
                     onPointerLeave={() => agents.onHover(false)}
                     onClick={() => onView(!monitor && view === "agents" ? null : "agents")}

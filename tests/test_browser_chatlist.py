@@ -7,8 +7,8 @@ import sqlite3
 import time
 
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, page, say  # noqa: F401
-from .test_workfiles import project  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page, say
+from .test_workfiles import project
 from .test_workspaces import make
 
 
@@ -18,7 +18,7 @@ def title(client, name, **place):
     return chat
 
 
-def test_dragging_and_unmounting(page, client, project):  # noqa: F811
+def test_dragging_and_unmounting(page, client, project):
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
     inside = title(client, "Seeds", mount_id=client.mount)
     loose = title(client, "Loose one")
@@ -76,7 +76,7 @@ def test_dragging_and_unmounting(page, client, project):  # noqa: F811
     expect(page.get_by_role("button", name="Access to mounts: Read", exact=True)).to_be_visible()
 
 
-def test_the_list_by_last_use(page, client, project, tmp_path):  # noqa: F811
+def test_the_list_by_last_use(page, client, project, tmp_path):
     days = {"Now": 0, "Old": 400, "Very old": 800}
     chats = {name: title(client, name, **({"mount_id": client.mount} if name == "Old" else {})) for name in days}
     client.call("DELETE", f"/api/chats/{client.chat}")

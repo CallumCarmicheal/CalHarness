@@ -7,7 +7,7 @@ import json
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import SHOTS, browser, finished, last, page, say  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, finished, last, page, say
 from .tool_helpers import SECRET, add, allow, config
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from urllib.parse import quote, unquote
 
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 from .test_browser_look import settings
 
 
@@ -21,7 +21,7 @@ def until(page, wanted):
     assert any(size(page) == wanted or page.wait_for_timeout(100) for _ in range(50)), size(page)
 
 
-def test_only_in_this_browser(page, client, browser):  # noqa: F811
+def test_only_in_this_browser(page, client, browser):
     client.call("PATCH", "/api/settings", {"appearance": {"theme": "tokyo", "size": 17, "css": ".mine{}"}})
     page.reload()
     until(page, "17px")
@@ -64,7 +64,7 @@ def test_only_in_this_browser(page, client, browser):  # noqa: F811
     assert cookie(page) is None
 
 
-def test_a_cookie_that_somebody_else_wrote(page, client):  # noqa: F811
+def test_a_cookie_that_somebody_else_wrote(page, client):
     """Another program at another port of this computer can write cookies for it."""
     asked = []
     page.on("request", lambda r: asked.append(r.url) if not r.url.startswith((client.base, "data:", "blob:")) else None)

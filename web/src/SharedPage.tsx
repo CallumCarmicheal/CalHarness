@@ -38,10 +38,17 @@ export type Copy = {
       }
     | { kind: "file"; text: string | null; image: string | null }
 );
+
 /** A chat that worked for the shared one. */
-type SharedAgent = { id: string; title: string; messages: Message[]; leaf: string | null };
+interface SharedAgent {
+    id: string;
+    title: string;
+    messages: Message[];
+    leaf: string | null;
+}
+
 /** What of a chat others see. */
-export type Shown = {
+export interface Shown {
     /** Thinking and tool calls between two texts in one batch. Missing in older links, which look as the owner has it. */ work?:
         "batched" | "each";
     /** A batch is nothing but its summary. */ line?: boolean;
@@ -51,11 +58,14 @@ export type Shown = {
     versions: boolean;
     raw: boolean;
     agents?: boolean;
-};
+}
 
 /** The newest message below this one. */
 function endOf(messages: Message[], id: string): string {
-    for (let next: Message | undefined; (next = messages.findLast((m) => m.parent_id === id));) id = next.id;
+    for (let next: Message | undefined; (next = messages.findLast((m) => m.parent_id === id));) {
+        id = next.id;
+    }
+
     return id;
 }
 
@@ -84,14 +94,19 @@ export function SharedPage({
 }) {
     const [look, setLook] = useState<Appearance>(() => {
         const l = readAppearance(copy.look);
+
         return { ...l, rainbow: print ? "" : l.rainbow, motion: l.motion && !print, mode: print ? "light" : l.mode };
     });
+
     const system = useMedia("(prefers-color-scheme: dark)");
+
     useEffect(() => {
         applyAppearance(look);
         document.title = copy.title;
     }, [look, copy.title]);
+
     const dark = look.mode === "system" ? system : look.mode === "dark";
+
     const context = useMemo(
         () => ({
             chartColours: charts(look),
@@ -101,32 +116,45 @@ export function SharedPage({
         }),
         [look, system, print]
     );
+
     const agents = copy.kind === "chat" ? (copy.agents ?? []) : [];
     /** The agent that is shown in place of the chat. */
     const [at, setAt] = useState("");
-    const agent = agents.find((a) => a.id === at),
-        scroller = useRef<HTMLElement>(null),
-        left = useRef(0);
+
+    const agent = agents.find((a) => a.id === at);
+    const scroller = useRef<HTMLElement>(null);
+    const left = useRef(0);
+
     const go = useCallback(
         (id: string) =>
             setAt((now) => {
-                if (!now) left.current = scroller.current?.scrollTop ?? 0;
+                if (!now) {
+                    left.current = scroller.current?.scrollTop ?? 0;
+                }
+
                 return id;
             }),
         []
     );
+
     useLayoutEffect(() => {
-        if (scroller.current) scroller.current.scrollTop = at ? 0 : left.current;
+        if (scroller.current) {
+            scroller.current.scrollTop = at ? 0 : left.current;
+        }
     }, [at]);
+
     // In print all of them follow the chat, so there is nowhere to go.
     const links = useMemo(() => ({ chats: [], open: go, reload: () => {} }), [go]);
     const [notice, setNotice] = useState("");
+
     useEffect(() => {
         if (notice) {
             const timer = setTimeout(() => setNotice(""), 6000);
+
             return () => clearTimeout(timer);
         }
     }, [notice]);
+
     return (
         <LookContext.Provider value={context}>
             <OpenContext.Provider value={print}>
@@ -238,16 +266,20 @@ export function SharedPage({
 /** The newest messages of a copy, as others would see them, beside what decides about it. */
 export function CopyPreview({ copy, look }: { copy: Copy & { kind: "chat" }; look: Appearance }) {
     const [notice, setNotice] = useState("");
+
     useEffect(() => {
         if (notice) {
             const timer = setTimeout(() => setNotice(""), 4000);
+
             return () => clearTimeout(timer);
         }
     }, [notice]);
+
     const nowhere = useMemo(
         () => ({ chats: [], open: () => setNotice("In the link this opens the sub-agent."), reload: () => {} }),
         []
     );
+
     return (
         <ChatsContext.Provider value={nowhere}>
             <SharedChat copy={copy} look={look} onNotice={setNotice} newest={30} />
@@ -275,12 +307,15 @@ function SharedChat({
     const [leaf, setLeaf] = useState(copy.leaf);
     const path = useMemo(() => activePath(messages, leaf), [messages, leaf]);
     const versions = useMemo(() => versionsOf(messages), [messages]);
+
     const actions = useMemo<MessageActions>(() => {
-        const no = () => onNotice("This is a copy to read. Nothing in it reaches the model."),
-            never = async () => {
-                no();
-                return false;
-            };
+        const no = () => onNotice("This is a copy to read. Nothing in it reaches the model.");
+
+        const never = async () => {
+            no();
+            return false;
+        };
+
         return {
             edit: never,
             regenerate: no,
@@ -304,17 +339,22 @@ function SharedChat({
             goToCard: (about) => goToCard(about, () => {}),
             openLink: (url) => {
                 let target: URL | null = null;
+
                 try {
                     target = new URL(url);
                 } catch {
                     /* handled below */
                 }
-                if (target && /^https?:$/.test(target.protocol))
+
+                if (target && /^https?:$/.test(target.protocol)) {
                     window.open(target.href, "_blank", "noopener,noreferrer");
-                else onNotice("This link was not opened. Only web addresses are allowed.");
+                } else {
+                    onNotice("This link was not opened. Only web addresses are allowed.");
+                }
             }
         };
     }, [messages, path, onNotice]);
+
     return (
         <div className="thread">
             {!!newest && path.length > newest && (
@@ -350,8 +390,13 @@ function SharedChat({
 }
 
 /** A copy that only its password opens. */
-type Sealed = { lock: { salt: string; cost: number; private: string }; data: string; look: unknown };
-type Answer = {
+interface Sealed {
+    lock: { salt: string; cost: number; private: string };
+    data: string;
+    look: unknown;
+}
+
+interface Answer {
     copy?: Copy;
     sealed?: Sealed;
     wants?: "password" | "login";
@@ -359,33 +404,48 @@ type Answer = {
         salt: string;
         cost: number;
     };
-};
+}
+
 /** The key of an encrypted link, for as long as this tab is open. It never leaves the browser. */
 const keyName = (token: string) => `link-key ${token}`;
 
 /** Opens an encrypted copy here, with the key that is kept in this tab. Null without the right one. */
 async function unsealed(token: string, sealed: Sealed): Promise<Copy | null> {
     const kept = sessionStorage.getItem(keyName(token));
-    if (!kept) return null;
+
+    if (!kept) {
+        return null;
+    }
+
     const { bytes, open, privateOf } = await import("./unseal");
+
     try {
         const key = privateOf(sealed.lock.private, bytes(kept));
+
         const copy = JSON.parse(new TextDecoder().decode(open(key, bytes(sealed.data)))) as Omit<
             Copy & { kind: "chat" },
             "given" | "look"
         > & { given: Record<string, Locked> };
+
         unlockWith(async (name) => {
             const answer = await fetch(`/api/s/${token}/sealed/${name}`);
-            if (!answer.ok) throw new Error("This picture is not there any more.");
-            const data = open(key, new Uint8Array(await answer.arrayBuffer())),
-                type = Object.values(copy.given).find((p) => p.name === name)!.type;
+
+            if (!answer.ok) {
+                throw new Error("This picture is not there any more.");
+            }
+
+            const data = open(key, new Uint8Array(await answer.arrayBuffer()));
+            const type = Object.values(copy.given).find((p) => p.name === name)!.type;
+
             return new Promise((done, failed) => {
                 const reader = new FileReader();
+
                 reader.onload = () => done(reader.result as string);
                 reader.onerror = () => failed(reader.error);
                 reader.readAsDataURL(new Blob([data as BlobPart], { type }));
             });
         });
+
         return {
             ...copy,
             look: sealed.look,
@@ -402,35 +462,55 @@ export function SharedLink({ token }: { token: string }) {
     const [answer, setAnswer] = useState<Answer | null>(null);
     const [problem, setProblem] = useState("");
     const [given] = useState(() => keptKey(token));
+
     useEffect(() => {
         // The same link with a password, while it is open already.
         const changed = () => void keyAway(token);
+
         window.addEventListener("hashchange", changed);
         return () => window.removeEventListener("hashchange", changed);
     }, [token]);
+
     useEffect(() => forgetKey(token), [token]);
+
     const look = useCallback(() => {
         api<Answer>("GET", `/s/${token}`)
             .then(async (a) => {
                 const copy = a.copy ?? (a.sealed ? await unsealed(token, a.sealed) : null);
-                if (copy) showGiven(copy.given);
+
+                if (copy) {
+                    showGiven(copy.given);
+                }
+
                 setAnswer(copy ? { copy } : a.sealed ? { wants: "password", lock: a.sealed.lock } : a);
             })
             .catch((e: Error) => setProblem(e.message));
     }, [token]);
+
     useEffect(look, [look]);
     useEffect(() => watch(), []);
-    if (problem)
+
+    if (problem) {
         return (
             <main className="gate">
                 <Icon name="link" size={28} />
                 <p role="alert">{problem}</p>
             </main>
         );
-    if (!answer) return null;
-    if (answer.wants === "login")
+    }
+
+    if (!answer) {
+        return null;
+    }
+
+    if (answer.wants === "login") {
         return <SignIn note="This link is for people who have an account here." onDone={look} />;
-    if (answer.wants) return <LinkPassword token={token} key={given} given={given} lock={answer.lock} onOpen={look} />;
+    }
+
+    if (answer.wants) {
+        return <LinkPassword token={token} key={given} given={given} lock={answer.lock} onOpen={look} />;
+    }
+
     return (
         <SharedPage copy={answer.copy!} download={answer.copy!.kind === "file" ? `/api/s/${token}/file` : undefined} />
     );
@@ -448,17 +528,25 @@ function LinkPassword({
     onOpen: () => void;
 }): ReactNode {
     const [busy, setBusy] = useState(false);
+
     const enter = async (password: string) => {
-        if (!lock) return void (await api("POST", `/s/${token}`, { password }));
-        const { fromPassword, text } = await import("./unseal"),
-            { key, proof } = await fromPassword(password, lock);
+        if (!lock) {
+            return void (await api("POST", `/s/${token}`, { password }));
+        }
+
+        const { fromPassword, text } = await import("./unseal");
+        const { key, proof } = await fromPassword(password, lock);
+
         await api("POST", `/s/${token}`, { password: proof }); // The password itself stays here.
         sessionStorage.setItem(keyName(token), text(key));
     };
+
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
+
     const attempt = (password: string) => {
         setBusy(true);
+
         enter(password)
             .then(onOpen, (problem: Error) => {
                 setError(problem.message);
@@ -466,13 +554,16 @@ function LinkPassword({
             })
             .finally(() => setBusy(false));
     };
+
     const tried = useRef(false);
+
     useEffect(() => {
         if (given && !tried.current) {
             tried.current = true;
             attempt(given);
         }
     }, []);
+
     return (
         <form
             className="unlock"

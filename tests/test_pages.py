@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from .test_plugins import forge, forged, reply_with, until  # noqa: F401
+from .test_plugins import forge, forged, reply_with, until
 from .test_users import share, visitor
 
 MANIFEST = {
@@ -67,9 +67,10 @@ def test_a_page_its_steps_and_its_buttons(pantry):
     chat, message = reply_with(pantry, "Hello")
     url = f"/api/chats/{chat}/pages/pantry/jars"
     show = lambda *path, expect=None: pantry.call("GET", url + "?" + "&".join(f"path={p}" for p in path), expect=expect)  # noqa: E731
-    press = lambda action, expect=202, **more: pantry.call(
-        "POST", f"{url}/press", {"action": action, **more}, expect=expect
-    )  # noqa: E731
+
+    def press(action, expect=202, **more):
+        return pantry.call("POST", f"{url}/press", {"action": action, **more}, expect=expect)
+
     assert (
         next(p for p in pantry.call("GET", "/api/plugins")["plugins"] if p["id"] == "pantry")["pages"]
         == MANIFEST["pages"]
@@ -156,7 +157,7 @@ def test_a_temporary_chat_keeps_its_page(pantry):
     assert pantry.call("GET", url)["page"]["body"][0]["value"] is True
 
 
-def test_the_saved_sets_of_forge(forged):  # noqa: F811
+def test_the_saved_sets_of_forge(forged):
     given = [
         {
             "id": "s1",
@@ -170,12 +171,15 @@ def test_the_saved_sets_of_forge(forged):  # noqa: F811
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"saved_sets": given}})
     chat = forged.new_chat()
     url = f"/api/chats/{chat}/pages/forge/sets"
-    press = lambda action, expect=202, **more: forged.call(
-        "POST", f"{url}/press", {"action": action, **more}, expect=expect
-    )  # noqa: E731
-    saved = lambda: next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"][
-        "saved_sets"
-    ]  # noqa: E731
+
+    def press(action, expect=202, **more):
+        return forged.call("POST", f"{url}/press", {"action": action, **more}, expect=expect)
+
+    def saved():
+        return next(p for p in forged.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"][
+            "saved_sets"
+        ]
+
     page = forged.call("GET", url)["page"]
     assert [(r["title"], r["about"], r["facts"]) for r in rows(page)] == [
         ("Weathers", "Night, Snow", {"For": "Prompts", "Sets": 2}),

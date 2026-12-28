@@ -16,9 +16,14 @@ const SharedLink = lazy(() => import("./SharedPage").then((m) => ({ default: m.S
 const LivePage = lazy(() => import("./LivePage").then((m) => ({ default: m.LivePage })));
 const view = location.pathname.match(/^\/view\/([0-9a-f]{32})\/([0-9a-f]{32})\/(\d+\.\d+)$/);
 const shared = location.pathname.match(/^\/s\/([\w-]+)\/?$/)?.[1];
+
 installTips();
-if (!shared) watchRestarts();
-if (!shared || !keyAway(shared))
+
+if (!shared) {
+    watchRestarts();
+}
+
+if (!shared || !keyAway(shared)) {
     createRoot(document.getElementById("root")!).render(
         <StrictMode>
             {view ? (
@@ -38,3 +43,4 @@ if (!shared || !keyAway(shared))
             )}
         </StrictMode>
     );
+}

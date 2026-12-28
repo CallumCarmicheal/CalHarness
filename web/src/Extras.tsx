@@ -7,7 +7,12 @@ import type { Extra, MadePart, Message } from "./types";
 import { Confirm, IconButton, Picture } from "./ui";
 
 type Share = (extra: string, shared: boolean) => void;
-type Progress = { /** From 0 to 1. */ share?: number; note?: string; picture?: string };
+
+interface Progress {
+    /** From 0 to 1. */ share?: number;
+    note?: string;
+    picture?: string;
+}
 
 /** A component that shows what it started says so here, so that it is not below the reply too. */
 export const ClaimContext = createContext<((source: string) => () => void) | null>(null);
@@ -16,37 +21,59 @@ export const claimOf = (e: { plugin: string; source?: string }) => (e.source ? `
 /** How far something is. Asked for only while it is looked at, and kept nowhere. */
 export function useProgress(message = "", extra = ""): Progress | null {
     const [now, setNow] = useState<Progress | null>(null);
+
     useEffect(() => {
-        if (!message) return;
-        let timer = 0,
-            here = true;
+        if (!message) {
+            return;
+        }
+
+        let timer = 0;
+        let here = true;
+
         const ask = async () => {
             if (!document.hidden) {
                 const all = await api<Record<string, Progress>>("GET", `/messages/${message}/progress`).catch(
                     () => null
                 );
-                if (here && all?.[extra]) setNow(all[extra]);
+
+                if (here && all?.[extra]) {
+                    setNow(all[extra]);
+                }
             }
-            if (here) timer = window.setTimeout(() => void ask(), 1000);
+
+            if (here) {
+                timer = window.setTimeout(() => void ask(), 1000);
+            }
         };
+
         void ask();
+
         return () => {
             here = false;
             clearTimeout(timer);
             setNow(null);
         };
     }, [message, extra]);
+
     return now;
 }
 
 /** Tells the large view what came of a picture it was opened on while that was being made. */
 export const DONE = "made-done";
-export type Done = { id: string; images: string[]; alt: string; note: string };
+
+export interface Done {
+    id: string;
+    images: string[];
+    alt: string;
+    note: string;
+}
+
 export function useTellDone(extras: Extra[]) {
-    const over = extras.filter((e) => e.status !== "running"),
-        stamp = over.map((e) => e.id + e.images.length + (e.preview ?? "")).join();
+    const over = extras.filter((e) => e.status !== "running");
+    const stamp = over.map((e) => e.id + e.images.length + (e.preview ?? "")).join();
+
     useEffect(() => {
-        for (const e of over)
+        for (const e of over) {
             window.dispatchEvent(
                 new CustomEvent<Done>(DONE, {
                     detail: {
@@ -57,16 +84,21 @@ export function useTellDone(extras: Extra[]) {
                     }
                 })
             );
+        }
     }, [stamp]);
 }
 
 export function Running({ message, extra }: { message: string; extra: Extra }) {
     const now = useProgress(message, extra.id);
-    const [stopping, setStopping] = useState(false),
-        [problem, setProblem] = useState("");
+
+    const [stopping, setStopping] = useState(false);
+    const [problem, setProblem] = useState("");
+
     const write = useContext(WriteContext);
+
     const stop = () => {
         setStopping(true);
+
         api("POST", `/messages/${message}/extras/${extra.id}/stop`).then(
             () => setProblem(""),
             (e: Error) => {
@@ -75,7 +107,9 @@ export function Running({ message, extra }: { message: string; extra: Extra }) {
             }
         );
     };
+
     const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
+
     return (
         <div className="making">
             {now?.picture?.startsWith("data:image/") && (
@@ -120,6 +154,7 @@ export const WriteContext = createContext<((use: Use) => void) | null>(null);
 
 /** Which results are folded, kept in this browser. */
 const FOLDED = "folded-pictures";
+
 const foldedNow = (): string[] => {
     try {
         return JSON.parse(localStorage.getItem(FOLDED) ?? "[]") as string[];
@@ -144,10 +179,11 @@ export function Extras({
     /** Say what each belongs to. */ titled?: boolean;
     /** Missing in a copy. */ onShare?: Share;
 }) {
-    const write = useContext(WriteContext),
-        may = useContext(DeleteContext),
-        editor = useContext(EditContext),
-        toolsOf = useContext(PictureToolsContext);
+    const write = useContext(WriteContext);
+    const may = useContext(DeleteContext);
+    const editor = useContext(EditContext);
+    const toolsOf = useContext(PictureToolsContext);
+
     /** What the plugin itself offers for one picture. */
     const more = (e: Extra, tag: string, name = "") =>
         toolsOf({ ...e, message, extra: e.id, tag }).map((t) => (
@@ -160,31 +196,44 @@ export function Extras({
                 onClick={t.run}
             />
         ));
+
     const place = `${message} ${extras[0]?.source ?? ""}`;
+
     useTellDone(extras);
     const [shut, setShut] = useState(() => foldedNow().includes(place));
     const [about, setAbout] = useState<string | null>(null);
+
     const fold = (to: boolean) => {
         const rest = foldedNow().filter((f) => f !== place);
+
         localStorage.setItem(FOLDED, JSON.stringify(to ? [...rest, place].slice(-300) : rest));
         setShut(to);
     };
+
     const [peek, setPeek] = useState(false); // Opened alone, while the rest is folded.
+
     useEffect(() => {
-        if (!folds) setPeek(false);
+        if (!folds) {
+            setPeek(false);
+        }
     }, [folds]);
-    const pictures = extras.reduce((n, e) => n + e.images.length, 0),
-        running = extras.filter((e) => e.status === "running").length;
-    const plugin = extras[0]?.plugin ?? "",
-        all = useTold(chat, plugin, "pictures", place);
+
+    const pictures = extras.reduce((n, e) => n + e.images.length, 0);
+    const running = extras.filter((e) => e.status === "running").length;
+
+    const plugin = extras[0]?.plugin ?? "";
+    const all = useTold(chat, plugin, "pictures", place);
+
     const folded = (all ?? (folds ? !peek : shut)) && pictures > 0; // Without a picture there is no line to open it with.
     const told = extras.find((e) => e.id === about);
+
     const factsOf = (e: Extra) => [
         ...(e.tag ? [["Id", `#${nameOf(e)}`]] : []),
         ...(e.seconds ? [["Time", `${e.seconds} s`]] : []),
         ...(e.from?.length ? [["Edited from", e.from.map((p) => `#${p.tag}`).join(", ")]] : []),
         ...Object.entries(e.data ?? {})
     ];
+
     return (
         <div className="extras">
             {pictures > 0 && (
@@ -195,7 +244,10 @@ export function Extras({
                     onClick={() => {
                         goOwnWay(chat, plugin, "pictures", [place]);
                         fold(!folded);
-                        if (folds) setPeek(folded); /* The last press counts, also once the rest is open again. */
+
+                        if (folds) {
+                            setPeek(folded);
+                        } /* The last press counts, also once the rest is open again. */
                     }}
                 >
                     <Icon name={folded ? "right" : "down"} size={13} />
@@ -207,6 +259,7 @@ export function Extras({
                 <div className={`collage ${pictures + running === 1 ? "single" : pictures > 2 ? "many" : ""}`}>
                     {extras.map((e) => {
                         const shared = e.shared !== false;
+
                         return (
                             <section
                                 key={e.id}
@@ -239,24 +292,32 @@ export function Extras({
                                     <div className="tool-images">
                                         {e.images.map((url, i) => {
                                             const picture = (
-                                                    <Picture
-                                                        key={url}
-                                                        src={url}
-                                                        alt={`${e.partial ? "Not finished:" : "Made from"} ${e.label}`}
-                                                    />
-                                                ),
-                                                n = numberOf(e, i),
-                                                tag = numbered(e, i);
-                                            if (e.partial)
+                                                <Picture
+                                                    key={url}
+                                                    src={url}
+                                                    alt={`${e.partial ? "Not finished:" : "Made from"} ${e.label}`}
+                                                />
+                                            );
+
+                                            const n = numberOf(e, i);
+                                            const tag = numbered(e, i);
+
+                                            if (e.partial) {
                                                 return (
                                                     <span key={url} className="unfinished">
                                                         {picture}
                                                     </span>
                                                 );
-                                            if ((e.images.length === 1 && !e.numbers) || !onShare) return picture;
+                                            }
+
+                                            if ((e.images.length === 1 && !e.numbers) || !onShare) {
+                                                return picture;
+                                            }
+
                                             const seed = String(e.data?.Seeds ?? "").split(", ")[
                                                 n - numberOf({ tag: e.tag }, 0)
                                             ];
+
                                             return (
                                                 <span key={url} className="one-of">
                                                     {picture}
@@ -447,15 +508,18 @@ export function DeletePicture({
     label?: string;
     onGone?: () => void;
 }) {
-    const [asking, setAsking] = useState(false),
-        [problem, setProblem] = useState("");
+    const [asking, setAsking] = useState(false);
+    const [problem, setProblem] = useState("");
+
     const many = !url && extra.images.length > 1;
+
     const drop = () => {
         api("DELETE", `/messages/${message}/extras/${extra.id}/pictures/${url ? url.split("/").pop() : "all"}`).then(
             onGone,
             (e: Error) => setProblem(e.message)
         );
     };
+
     return (
         <>
             <IconButton
@@ -486,15 +550,18 @@ export function DeletePicture({
 
 /** Takes away what went wrong. */
 function Dismiss({ message, extra }: { message: string; extra: Extra }) {
-    const [busy, setBusy] = useState(false),
-        [problem, setProblem] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState("");
+
     const drop = () => {
         setBusy(true);
+
         api("DELETE", `/messages/${message}/extras/${extra.id}`).catch((e: Error) => {
             setBusy(false);
             setProblem(e.message);
         });
     };
+
     return (
         <>
             <IconButton icon="close" size={14} label="Remove this note" disabled={busy} onClick={drop} />
@@ -509,9 +576,11 @@ function Dismiss({ message, extra }: { message: string; extra: Extra }) {
 
 /** For something that was cut off or went wrong. */
 export function Again({ message, extra }: { message: string; extra: Extra }) {
-    const [busy, setBusy] = useState(false),
-        [problem, setProblem] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState("");
+
     const seed = extra.again?.saved?.body?.seed;
+
     return (
         <p className="again">
             <button
@@ -520,6 +589,7 @@ export function Again({ message, extra }: { message: string; extra: Extra }) {
                 title="With the same prompt, settings and seed"
                 onClick={() => {
                     setBusy(true);
+
                     api("POST", `/messages/${message}/extras/${extra.id}/again`).then(
                         () => setProblem(""),
                         (e: Error) => {
@@ -560,6 +630,7 @@ export function MadePreview({ part }: { part: MadePart }) {
 function Growing({ part }: { part: MadePart }) {
     const now = useProgress(part.message, part.extra);
     const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
+
     return (
         <span className="made-preview growing" title={now?.note || "Waiting for its turn"}>
             {now?.picture?.startsWith("data:image/") ? (
@@ -590,8 +661,10 @@ export function Results({
     folded?: boolean;
 }) {
     const claim = useContext(ClaimContext);
+
     useEffect(() => claim?.(claimOf({ plugin, source })), [claim, plugin, source]);
     const mine = (message.extras ?? []).filter((e) => e.plugin === plugin && e.source === source);
+
     return mine.length ? (
         <Extras
             message={message.id}

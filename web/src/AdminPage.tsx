@@ -21,19 +21,26 @@ type User = Person & {
     looks: Look[];
     storage: Sizes;
 };
-type Sizes = {
+
+interface Sizes {
     /** Texts of the chats. */ chats: number;
     /** Texts of the Library. */ library: number;
     pictures: number;
-};
-type Overview = { users: User[]; storage: { database: number; pictures: number; library: number } };
+}
+
+interface Overview {
+    users: User[];
+    storage: { database: number; pictures: number; library: number };
+}
 
 const size = (bytes: number) => {
-    const units = ["B", "KB", "MB", "GB", "TB"],
-        at = bytes < 1 ? 0 : Math.min(4, Math.floor(Math.log2(bytes) / 10)),
-        n = bytes / 1024 ** at;
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const at = bytes < 1 ? 0 : Math.min(4, Math.floor(Math.log2(bytes) / 10));
+    const n = bytes / 1024 ** at;
+
     return `${n.toLocaleString(undefined, { maximumFractionDigits: at > 1 && n < 100 ? 1 : 0 })} ${units[at]}`;
 };
+
 const sumOf = (s: Sizes) => s.chats + s.library + s.pictures;
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 const ago = (at: number | null) => (!at ? "Never" : Date.now() - at < 3_600_000 ? "Just now" : day(at));
@@ -51,12 +58,16 @@ export function AdminPage({
     /** Shows the hidden chat list. */ onChats?: () => void;
 }) {
     const me = useMe();
-    const [all, setAll] = useState<Overview | null>(null),
-        [problem, setProblem] = useState("");
-    const [open, setOpen] = useState<string | null>(null),
-        [find, setFind] = useState("");
+
+    const [all, setAll] = useState<Overview | null>(null);
+    const [problem, setProblem] = useState("");
+
+    const [open, setOpen] = useState<string | null>(null);
+    const [find, setFind] = useState("");
+
     const [adding, setAdding] = useState(false);
     const [invites, setInvites] = useState<Invite[]>([]);
+
     const look = () =>
         Promise.all([api<Overview>("GET", "/admin"), api<{ invites: Invite[] }>("GET", "/invites")]).then(
             ([o, i]) => {
@@ -66,26 +77,37 @@ export function AdminPage({
             },
             (e: Error) => setProblem(e.message)
         );
+
     /** Something was changed, so it is read again, also by the rest of the page. */
     const after = (work: Promise<unknown>) =>
         work.then(() => {
             window.dispatchEvent(new Event("users-changed"));
             return look();
         });
+
     const act = (work: Promise<unknown>) => void after(work).catch((e: Error) => setProblem(e.message));
+
     useEffect(() => {
         void look();
+
         const add = () => {
-            if (takeWanted()) setAdding(true);
+            if (takeWanted()) {
+                setAdding(true);
+            }
         };
+
         add();
         window.addEventListener("user-wanted", add);
         return () => window.removeEventListener("user-wanted", add);
     }, []);
+
     const user = all?.users.find((u) => u.id === open);
+
     const shown =
         all?.users.filter((u) => `${u.name} ${u.email ?? ""}`.toLowerCase().includes(find.trim().toLowerCase())) ?? [];
+
     const most = Math.max(1, ...(all?.users.map((u) => sumOf(u.storage)) ?? []));
+
     return (
         <div className="monitor admin">
             <div className="inner">
@@ -252,15 +274,18 @@ function OneUser({
     after: (work: Promise<unknown>) => Promise<unknown>;
     onGone: () => void;
 }) {
-    const me = useMe(),
-        self = user.id === me.id,
-        last = user.admin && !user.off && admins < 2,
-        path = `/users/${user.id}`;
-    const [asking, setAsking] = useState<ConfirmRequest | null>(null),
-        [password, setPassword] = useState(false),
-        [looking, setLooking] = useState(false),
-        [secret, setSecret] = useState("");
+    const me = useMe();
+    const self = user.id === me.id;
+    const last = user.admin && !user.off && admins < 2;
+    const path = `/users/${user.id}`;
+
+    const [asking, setAsking] = useState<ConfirmRequest | null>(null);
+    const [password, setPassword] = useState(false);
+    const [looking, setLooking] = useState(false);
+    const [secret, setSecret] = useState("");
+
     const change = (body: object) => act(api("PATCH", path, body));
+
     return (
         <div className="admin-one">
             <Card title="Account">
@@ -471,8 +496,9 @@ function OneUser({
 }
 
 function ProxyDialog({ user, told, onClose }: { user: User; told: boolean; onClose: () => void }) {
-    const [password, setPassword] = useState(""),
-        [problem, setProblem] = useState("");
+    const [password, setPassword] = useState("");
+    const [problem, setProblem] = useState("");
+
     const start = () =>
         void api("POST", `/users/${user.id}/look`, { password }).then(
             () => {
@@ -481,6 +507,7 @@ function ProxyDialog({ user, told, onClose }: { user: User; told: boolean; onClo
             },
             (e: Error) => setProblem(e.message)
         );
+
     return (
         <Dialog title={`Proxy as ${user.name}?`} onClose={onClose}>
             <form
@@ -526,6 +553,7 @@ function ProxyDialog({ user, told, onClose }: { user: User; told: boolean; onClo
 /** When an administrator looked at CalHarness as somebody. */
 export function Looks({ looks }: { looks: Look[] }) {
     const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+
     return (
         <ul className="people looks">
             {looks.map((l) => (

@@ -12,10 +12,9 @@ import pytest
 from server.cards import block_id
 
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
-
+from .test_browser import SHOTS, browser, expect, page
 from .test_panels import cards, field
-from .test_plugins import ANIMA, KLEIN, PLAIN, forge, forged, reply_with, until  # noqa: F401
+from .test_plugins import ANIMA, KLEIN, PLAIN, forge, forged, reply_with, until
 from .test_users import share, visitor
 
 FOX = "<id>Fox snow</id>\n<title>{title}</title>\n<positive>\na red fox, snow\n</positive>"
@@ -69,7 +68,7 @@ def text_of(n):
 
 
 @pytest.fixture
-def deck(forged):  # noqa: F811
+def deck(forged):
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS}})
     chat, message = reply_with(forged, "\n\n".join(f"```forgeui\n{text_of(n)}\n```" for n in range(len(CASES))))
     for n, (_, state) in enumerate(CASES):
@@ -91,16 +90,19 @@ def jobs(tmp_path, message):
     return [(e["source"], e["label"], e.get("job")) for e in extras]
 
 
-def test_the_page_and_the_panel_start_the_same(deck, page, forge, tmp_path):  # noqa: F811
+def test_the_page_and_the_panel_start_the_same(deck, page, forge, tmp_path):
     client, chat, message = deck
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
-    done = lambda n: until(
-        lambda: (
-            len(there := client.message(chat, message)["extras"] or []) == n
-            and all(e["status"] == "done" for e in there)
+
+    def done(n):
+        return until(
+            lambda: (
+                len(there := client.message(chat, message)["extras"] or []) == n
+                and all(e["status"] == "done" for e in there)
+            )
         )
-    )  # noqa: E731
+
     for n in range(
         len(CASES)
     ):  # On the page a card remembers in the browser what was picked last, so nothing is picked there.
@@ -150,11 +152,14 @@ def test_the_fields_of_a_card(deck):
         "The model asked for the size “9000x9000”, which is not possible here, so this takes that of the preset.",
         "The model asked for the quality “Splendid”, which is not possible here, so this takes the usual one.",
     ]
-    put = lambda card, state: client.call(
-        "PATCH",
-        f"/api/messages/{message}/panels/{card['id']}",
-        {"state": {f"{card['panel']['title']}: {k}": v for k, v in state.items()}},
-    )  # noqa: E731
+
+    def put(card, state):
+        return client.call(
+            "PATCH",
+            f"/api/messages/{message}/panels/{card['id']}",
+            {"state": {f"{card['panel']['title']}: {k}": v for k, v in state.items()}},
+        )
+
     # A size with the quality on it, and the fields that come with a choice.
     card = put(first, {"size": SIZE, "quality": "Draft"})
     assert (
@@ -190,7 +195,7 @@ def test_the_fields_of_a_card(deck):
     client.call("POST", f"/api/messages/{message}/panels/{first['id']}/press", {"action": "generate"}, expect=400)
 
 
-def test_other_blocks_and_tools(forged, forge):  # noqa: F811
+def test_other_blocks_and_tools(forged, forge):
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS, "direct": "Generate"}})
     _, message = reply_with(forged, "```imagegen\na lighthouse\n```")
     assert cards(forged, message) == []  # A plain block with the buttons of `blocks`.
@@ -245,7 +250,7 @@ def edit_of(n):
 
 
 @pytest.fixture
-def edits(forged, forge):  # noqa: F811
+def edits(forged, forge):
     forged.call(
         "PATCH",
         "/api/plugins/forge",
@@ -293,16 +298,20 @@ def edits(forged, forge):  # noqa: F811
     return forged, chat, message
 
 
-def test_the_page_and_the_panel_start_the_same_edit(edits, page, tmp_path):  # noqa: F811
+def test_the_page_and_the_panel_start_the_same_edit(edits, page, tmp_path):
     client, chat, message = edits
     before = cards(client, message)[1:]
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
-    done = lambda n: until(
-        lambda: (
-            len(there := client.message(chat, message)["extras"]) == n + 1 and all(e["status"] == "done" for e in there)
+
+    def done(n):
+        return until(
+            lambda: (
+                len(there := client.message(chat, message)["extras"]) == n + 1
+                and all(e["status"] == "done" for e in there)
+            )
         )
-    )  # noqa: E731
+
     for n in range(len(EDITS)):
         card = page.get_by_role("region", name=f"Edit {n}", exact=True)
         expect(card.locator(".forge-state")).to_contain_text(
@@ -326,11 +335,14 @@ def test_the_page_and_the_panel_start_the_same_edit(edits, page, tmp_path):  # n
 def test_the_fields_of_an_edit(edits):
     client, _, message = edits
     shown = cards(client, message)[1:]
-    put = lambda n, state: client.call(
-        "PATCH",
-        f"/api/messages/{message}/panels/{shown[n]['id']}",
-        {"state": {f"Edit {n}: {k}": v for k, v in state.items()}},
-    )  # noqa: E731
+
+    def put(n, state):
+        return client.call(
+            "PATCH",
+            f"/api/messages/{message}/panels/{shown[n]['id']}",
+            {"state": {f"Edit {n}: {k}": v for k, v in state.items()}},
+        )
+
     offs = lambda card: {a["off"] if "off" in a else "" for a in card["panel"]["actions"] if a["id"].startswith("edit")}  # noqa: E731
     first = shown[0]
     assert [f["name"].removeprefix("Edit 0: ") for f in first["panel"]["body"] if f.get("name")] == [
@@ -466,7 +478,7 @@ SETS = [
 
 
 @pytest.fixture
-def many_sets(forged, forge):  # noqa: F811
+def many_sets(forged, forge):
     forged.call(
         "PATCH",
         "/api/plugins/forge",
@@ -500,7 +512,7 @@ def many_sets(forged, forge):  # noqa: F811
     return forged, chat, message
 
 
-def test_the_page_and_the_panel_start_the_same_sets(many_sets, page, tmp_path):  # noqa: F811
+def test_the_page_and_the_panel_start_the_same_sets(many_sets, page, tmp_path):
     client, chat, message = many_sets
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
@@ -555,16 +567,17 @@ def test_the_page_and_the_panel_start_the_same_sets(many_sets, page, tmp_path): 
     assert shown[1]["panel"]["body"][0]["options"][-1]["value"] == "Bike 2"
 
 
-def test_what_can_be_done_with_sets(many_sets, forge, fake, requests):  # noqa: F811
+def test_what_can_be_done_with_sets(many_sets, forge, fake, requests):
     client, chat, message = many_sets
     first = cards(client, message)[0]
     url = f"/api/messages/{message}/panels/{first['id']}"
-    press = lambda action, expect=202, **more: client.call(
-        "POST", f"{url}/press", {"action": action, **more}, expect=expect
-    )  # noqa: E731
-    put = lambda **state: client.call(
-        "PATCH", url, {"state": {f"S0: {k.replace('_', ' ')}": v for k, v in state.items()}}
-    )  # noqa: E731
+
+    def press(action, expect=202, **more):
+        return client.call("POST", f"{url}/press", {"action": action, **more}, expect=expect)
+
+    def put(**state):
+        return client.call("PATCH", url, {"state": {f"S0: {k.replace('_', ' ')}": v for k, v in state.items()}})
+
     tabs = lambda card: [o["value"] for o in card["panel"]["body"][0]["options"]]  # noqa: E731
     open_ = lambda card: card["panel"]["body"][0]["value"]  # noqa: E731
     ids = lambda card: {a["id"]: a for a in card["panel"]["actions"]}  # noqa: E731
@@ -648,11 +661,15 @@ def test_what_can_be_done_with_sets(many_sets, forge, fake, requests):  # noqa: 
     put(left_out=[], open="Night")
     client.call("PATCH", url, {"state": {"S0, Night: prompt": "refuse"}})
     press("this")
-    ended = lambda n: until(
-        lambda: (
-            len(there := client.message(chat, message)["extras"]) == n and all(e["status"] != "running" for e in there)
+
+    def ended(n):
+        return until(
+            lambda: (
+                len(there := client.message(chat, message)["extras"]) == n
+                and all(e["status"] != "running" for e in there)
+            )
         )
-    )  # noqa: E731
+
     ended(1)
     card = cards(client, message)[0]
     assert "failed" in ids(card) and card["panel"]["body"][0]["options"][2]["hint"] == "failed"

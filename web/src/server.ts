@@ -6,7 +6,10 @@ let server: ModelServer | null = null;
 const listeners = new Set<() => void>();
 
 export function setServer(next: ModelServer | null | undefined) {
-    if (!next || JSON.stringify(next) === JSON.stringify(server)) return; // Not reachable: it still is the one from before.
+    if (!next || JSON.stringify(next) === JSON.stringify(server)) {
+        return;
+    } // Not reachable: it still is the one from before.
+
     server = next;
     listeners.forEach((tell) => tell());
 }
@@ -15,7 +18,10 @@ export function setServer(next: ModelServer | null | undefined) {
 let answer: Status | null = null;
 
 export function setAnswer(next: Status) {
-    if (JSON.stringify(next) === JSON.stringify(answer)) return;
+    if (JSON.stringify(next) === JSON.stringify(answer)) {
+        return;
+    }
+
     answer = next;
     listeners.forEach((tell) => tell());
 }
@@ -24,6 +30,7 @@ export const useAnswer = () =>
     useSyncExternalStore(
         (tell) => {
             listeners.add(tell);
+
             return () => {
                 listeners.delete(tell);
             };
@@ -34,6 +41,7 @@ export const useAnswer = () =>
 /** What a server can add to chatting, and which of it this one does. */
 export function extrasOf(status: Status): { there: string[]; missing: string[] } {
     const can = (f: ModelServer["features"][number]) => !!status.server?.features.includes(f);
+
     const all: [string, boolean][] = [
         ["progress and time left while a prompt is read", !!status.told?.timing],
         ["reading speed and reused tokens", !!status.told?.timing],
@@ -45,31 +53,35 @@ export function extrasOf(status: Status): { there: string[]; missing: string[] }
         ["loading a model when a chat asks for it", can("at_use")],
         ["requests of other apps in the monitor", !!status.told?.others]
     ];
+
     return {
         there: all.filter(([, on]) => on).map(([name]) => name),
         missing: all.filter(([, on]) => !on).map(([name]) => name)
     };
 }
 
-export type ServerNow = {
+export interface ServerNow {
     /** Within a sentence. */ name: string;
     /** At the start of one. */ Name: string;
     can: (feature: ModelServer["features"][number]) => boolean;
     options: string[];
     /** It has answered at least once. */ known: boolean;
-};
+}
 
 export function useServer(): ServerNow {
     const now = useSyncExternalStore(
         (tell) => {
             listeners.add(tell);
+
             return () => {
                 listeners.delete(tell);
             };
         },
         () => server
     );
+
     const Name = now?.name ?? "The model server";
+
     return {
         Name,
         name: Name.replace(/^The /, "the "),

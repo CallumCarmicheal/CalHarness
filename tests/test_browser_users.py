@@ -8,10 +8,17 @@ import time
 from server.app import create_app
 from server.config import Config
 
-from .test_browser import SHOTS, browser, expect, finished, page, say  # noqa: F401
-from .test_browser import choose_model  # noqa: F401
-from .test_users import PASSWORD, share, visitor
 from .conftest import Served, free_port
+from .test_browser import (
+    SHOTS,
+    browser,
+    choose_model,
+    expect,
+    finished,
+    page,
+    say,
+)
+from .test_users import PASSWORD, share, visitor
 from .test_workspaces import every, make
 
 
@@ -236,7 +243,7 @@ def test_the_menu_of_the_first_user(page, client):
     expect(page.get_by_role("dialog", name="Add a user")).to_be_visible()
 
 
-def test_two_users_at_once(page, browser, client):  # noqa: F811
+def test_two_users_at_once(page, browser, client):
     """Two browsers, one server: nothing of one shows in the other."""
     client.call("PATCH", "/api/admin/settings", {"default_model": "fake-good"})
     bob = visitor(client, "Bob")
@@ -467,10 +474,13 @@ def test_a_workspace_locks_by_itself(page, client, monkeypatch):
     page.set_viewport_size({"width": 1500, "height": 1000})
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
-    me = lambda path, method="GET", body=None: page.evaluate(
-        "([p, m, b]) => fetch('/api' + p, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(r => r.json())",
-        [path, method, body],
-    )  # noqa: E731
+
+    def me(path, method="GET", body=None):
+        return page.evaluate(
+            "([p, m, b]) => fetch('/api' + p, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(r => r.json())",
+            [path, method, body],
+        )
+
     work = me("/workspaces")["workspaces"][0]["id"]
     me("/workspaces", "POST", {"name": "Other"})
     me(f"/workspaces/{work}/password", "PUT", {"password": "pw"})

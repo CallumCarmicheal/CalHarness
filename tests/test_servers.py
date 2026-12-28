@@ -14,7 +14,7 @@ import pytest
 from server import mcp_config
 
 from .conftest import free_port, path_of, text_of
-from .tool_helpers import FAKE, SECRET, add, allow, config, fake_server, tool_parts  # noqa: F401
+from .tool_helpers import FAKE, SECRET, add, allow, config, fake_server, tool_parts
 
 MASK = mcp_config.MASK
 

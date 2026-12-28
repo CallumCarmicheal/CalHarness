@@ -136,6 +136,7 @@ class ToHttps:
         await RedirectResponse(
             f"https://{name}:{self.port}{scope['raw_path'].decode('latin-1').split('?')[0]}{query}", 307
         )(scope, receive, send)
+        return None
 
 
 CERTIFICATE = "/calharness.crt"

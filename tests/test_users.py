@@ -13,10 +13,9 @@ import httpx2
 import pytest
 
 from server import users
-from server.store import Invalid
-
 from server.app import create_app
 from server.config import Config
+from server.store import Invalid
 
 from .conftest import PASSWORD, Client, Served, free_port
 from .fake_mcp import png

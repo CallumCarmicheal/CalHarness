@@ -26,6 +26,7 @@ const STATES: Record<ToolPart["status"], string> = {
 export function pretty(text: string): string {
     try {
         const value: unknown = JSON.parse(text);
+
         return typeof value === "object" && value ? JSON.stringify(value, null, 2) : text;
     } catch {
         return text;
@@ -50,6 +51,7 @@ export function brief(input: Record<string, unknown>): string {
 /** What the model wrote in the Library, once each. */
 export function WroteItems({ parts }: { parts: ToolPart[] }) {
     const onOpen = useContext(LibraryContext);
+
     const items = new Map(
         parts.flatMap((p) =>
             p.server === "library" && /^(write|edit)_item$/.test(p.tool ?? "") && p.data?.item
@@ -57,6 +59,7 @@ export function WroteItems({ parts }: { parts: ToolPart[] }) {
                 : []
         )
     );
+
     return items.size ? (
         <div className="wrote-items">
             {[...items.values()].map((i) => (
@@ -67,7 +70,10 @@ export function WroteItems({ parts }: { parts: ToolPart[] }) {
 }
 
 export function ToolImages({ part }: { part: ToolPart }) {
-    if (!part.images?.length) return null;
+    if (!part.images?.length) {
+        return null;
+    }
+
     return (
         <div className={`tool-images ${part.images.length > 1 || part.tool!.startsWith("view_image") ? "small" : ""}`}>
             {part.images.map((url, i) => (
@@ -78,23 +84,29 @@ export function ToolImages({ part }: { part: ToolPart }) {
 }
 
 type Decide = (callId: string, answer: Answer) => Promise<boolean>;
-export type Answer = {
+
+export interface Answer {
     decision: "once" | "always" | "always_chat" | "always_server" | "deny" | "hold";
     answers?: Answers;
     args?: Record<string, unknown>;
     reason?: string;
-};
+}
 
 function Json({ text }: { text: string }) {
     const highlight = useHighlight();
     const shown = useMemo(() => (/^\s*[[{]/.test(text) ? highlight?.(text, "json", false) : null), [highlight, text]);
+
     return <pre tabIndex={0}>{shown ? draw(shown.nodes) : text}</pre>;
 }
 
 /** Each argument by name, with text as it is instead of in quotes. */
 function Arguments({ input }: { input: Record<string, unknown> }) {
     const entries = Object.entries(input);
-    if (!entries.length) return <p className="hint">No arguments</p>;
+
+    if (!entries.length) {
+        return <p className="hint">No arguments</p>;
+    }
+
     return (
         <dl className="arguments">
             {entries.map(([key, value]) => (
@@ -128,6 +140,7 @@ function Detail({
     start?: boolean;
 }) {
     const [open, setOpen] = useState(useContext(OpenContext) || start);
+
     return (
         <div className="detail">
             <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -167,53 +180,87 @@ function Ask({
     const [always, setAlways] = useState<"" | "always" | "always_chat" | "always_server">("");
     const [problem, setProblem] = useState("");
     const card = useRef<HTMLElement>(null);
-    const controls = part.ask?.controls ?? [],
-        question = part.ask?.kind === "question",
-        plain = part.ask?.kind === "change" || part.ask?.kind === "command";
+
+    const controls = part.ask?.controls ?? [];
+    const question = part.ask?.kind === "question";
+    const plain = part.ask?.kind === "change" || part.ask?.kind === "command";
+
     const [answers, setAnswers] = useState(() => startOf(controls));
     const ready = complete(controls, answers);
 
     const answer = async (body: Answer) => {
-        if (sent) return;
+        if (sent) {
+            return;
+        }
+
         setSent(true);
-        if (!(await onDecide(part.call_id, body))) setSent(false);
+
+        if (!(await onDecide(part.call_id, body))) {
+            setSent(false);
+        }
     };
+
     const deny = () => answer({ decision: "deny", reason: reason ?? undefined });
+
     const proceed = () => {
-        if (!ready)
+        if (!ready) {
             return setProblem(question ? "Pick or write an answer first." : "Something above still needs a choice.");
+        }
+
         let args: Record<string, unknown> | undefined;
+
         if (edited !== null) {
             try {
                 args = JSON.parse(edited) as Record<string, unknown>;
-                if (typeof args !== "object" || !args || Array.isArray(args))
+
+                if (typeof args !== "object" || !args || Array.isArray(args)) {
                     throw new Error("they must be one JSON object");
+                }
             } catch (e) {
                 return setProblem(`These arguments cannot be used: ${(e as Error).message}`);
             }
         }
+
         void answer({ decision: always || "once", args, answers: part.ask && answers });
     };
 
     const keys = useRef({ proceed, deny });
+
     keys.current = { proceed, deny };
+
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || (e.key !== "Enter" && e.key !== ".")) return;
-            if (document.querySelector("dialog[open]") || document.querySelector(".tool-ask") !== card.current) return;
+            if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || (e.key !== "Enter" && e.key !== ".")) {
+                return;
+            }
+
+            if (document.querySelector("dialog[open]") || document.querySelector(".tool-ask") !== card.current) {
+                return;
+            }
+
             // Someone who is writing a message means that message, not this question.
             const target = e.target as HTMLInputElement;
-            if (/^(TEXTAREA|INPUT)$/.test(target.tagName) && !card.current!.contains(target) && target.value) return;
+
+            if (/^(TEXTAREA|INPUT)$/.test(target.tagName) && !card.current!.contains(target) && target.value) {
+                return;
+            }
+
             e.preventDefault();
-            if (e.key === "." || (card.current!.contains(target) && target.name === "reason")) void keys.current.deny();
-            else keys.current.proceed();
+
+            if (e.key === "." || (card.current!.contains(target) && target.name === "reason")) {
+                void keys.current.deny();
+            } else {
+                keys.current.proceed();
+            }
         };
+
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, []);
 
     const pick = (which: "always" | "always_chat" | "always_server") => (e: React.ChangeEvent<HTMLInputElement>) =>
         setAlways(e.target.checked ? which : "");
+
     return (
         <section
             ref={card}
@@ -369,8 +416,9 @@ function Ask({
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.ctrlKey && !e.nativeEvent.isComposing) void deny();
-                            else if (e.key === "Escape") {
+                            if (e.key === "Enter" && !e.ctrlKey && !e.nativeEvent.isComposing) {
+                                void deny();
+                            } else if (e.key === "Escape") {
                                 e.stopPropagation();
                                 setReason(null);
                             }
@@ -421,10 +469,17 @@ export function ToolCard({
     const [original, setOriginal] = useState(false);
     const input = part.input ?? part.args;
     const name = part.tool ?? part.name;
-    if (part.status === "approval") return <Ask part={part} name={name} input={input} onDecide={onDecide} />;
-    if (isQuestion(part)) return <Settled part={part} onCompose={onCompose} />;
+
+    if (part.status === "approval") {
+        return <Ask part={part} name={name} input={input} onDecide={onDecide} />;
+    }
+
+    if (isQuestion(part)) {
+        return <Settled part={part} onCompose={onCompose} />;
+    }
 
     const failed = part.status === "error" || part.status === "denied";
+
     if (part.brief) {
         return (
             <>
@@ -445,8 +500,10 @@ export function ToolCard({
             </>
         );
     }
+
     const running = part.status === "running" || part.status === "waiting";
     const result = (original ? part.original : part.result) ?? "";
+
     return (
         <>
             <section className="tool tool-card" aria-label={`Tool call: ${name}`}>

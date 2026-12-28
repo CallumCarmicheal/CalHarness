@@ -17,7 +17,12 @@ const WHY: Record<Chat["queue_paused"], string> = {
     made: "Paused, because the picture for the next message was not finished. Go on sends it with what there is of the picture, or without it."
 };
 
-type Props = { chat: Chat; queue: Queued[]; running: boolean; onError: (text: string) => void };
+interface Props {
+    chat: Chat;
+    queue: Queued[];
+    running: boolean;
+    onError: (text: string) => void;
+}
 
 /** Also tells the server that a message is being edited, so it is not sent meanwhile. */
 function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string) => void; onClose: () => void }) {
@@ -27,18 +32,29 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
     const [busy, setBusy] = useState(false);
     const picker = useRef<HTMLInputElement>(null);
     const saved = useRef(false);
+
     useEffect(() => {
         const hold = () => void api("PATCH", `/queue/${item.id}`, { editing: true }).catch(() => {});
+
         hold();
         const timer = setInterval(hold, 10_000);
+
         return () => {
             clearInterval(timer);
-            if (!saved.current) void api("PATCH", `/queue/${item.id}`, { editing: false }).catch(() => {});
+
+            if (!saved.current) {
+                void api("PATCH", `/queue/${item.id}`, { editing: false }).catch(() => {});
+            }
         };
     }, [item.id]);
+
     const save = async () => {
-        if (busy || (!text.trim() && !files.length)) return;
+        if (busy || (!text.trim() && !files.length)) {
+            return;
+        }
+
         setBusy(true);
+
         try {
             await api("PATCH", `/queue/${item.id}`, { text: hide(text, names), attachments: files, editing: false });
             saved.current = true;
@@ -48,18 +64,23 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
             setBusy(false);
         }
     };
+
     const add = async (list: File[]) => {
         setBusy(true);
+
         for (const file of list) {
             try {
                 const part = await upload(file);
+
                 setFiles((old) => [...old, part]);
             } catch (error) {
                 onError((error as Error).message);
             }
         }
+
         setBusy(false);
     };
+
     return (
         <div
             className="queue-edit"
@@ -68,6 +89,7 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
                     e.stopPropagation();
                     onClose();
                 }
+
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
                     void save();
@@ -124,13 +146,17 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
     const [over, setOver] = useState<string | null>(null);
     const made = (item: Queued) => item.attachments.filter((f) => f.type === "made");
     const waits = (item: Queued) => made(item).some((f) => f.status === "running");
+
     const call = (method: string, path: string, body?: object) =>
         void api(method, path, body).catch((e: Error) => onError(e.message));
+
     /** Puts a message in front of the one that is now at `to`. */
     const move = (id: string, to: number) => {
         const rest = queue.filter((q) => q.id !== id);
+
         call("PATCH", `/queue/${id}`, { before: rest[to]?.id ?? null });
     };
+
     return (
         <ol className="queue-list" aria-label="Queued messages">
             {queue.map((item, i) => (
@@ -146,7 +172,11 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
                     onDrop={(e) => {
                         if (dragged) {
                             e.preventDefault();
-                            if (dragged !== item.id) move(dragged, i);
+
+                            if (dragged !== item.id) {
+                                move(dragged, i);
+                            }
+
                             setDragged(null);
                             setOver(null);
                         }
@@ -208,6 +238,7 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
                                     }
                                     onClick={() => {
                                         setSending(item.id);
+
                                         void api("POST", `/queue/${item.id}/send`)
                                             .catch((e: Error) => onError(e.message))
                                             .finally(() => setSending(null));
@@ -253,6 +284,7 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
 
 function PauseButton({ chat, onError }: Pick<Props, "chat" | "onError">) {
     const paused = !!chat.queue_paused;
+
     return (
         <button
             type="button"
@@ -277,8 +309,13 @@ export function QueueBar({
 }: Props & { /** Shows it in the sidebar. */ onOpen: () => void; /** It is there already. */ open: boolean }) {
     const { chat, queue } = props;
     const [folded, setFolded] = useState(() => localStorage.getItem("queue") === "folded");
-    if (!queue.length) return null;
+
+    if (!queue.length) {
+        return null;
+    }
+
     const list = !folded && !open;
+
     return (
         <section className={`queue-bar ${chat.queue_paused ? "paused" : ""}`} aria-label="Queue">
             <header>
@@ -312,6 +349,7 @@ export function QueueBar({
 /** The same in the sidebar, with room for longer messages. */
 export function QueuePanel(props: Props) {
     const { chat, queue } = props;
+
     return (
         <div className="page queue-page">
             <p className="hint">

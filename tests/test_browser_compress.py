@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401
+from .test_browser import SHOTS, browser, expect, page
 from .test_compress import as_made, drawn, used
 from .test_picture_info import TEXT
 

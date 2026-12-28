@@ -42,17 +42,27 @@ function Meter({
 }) {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
+
     useEffect(() => {
-        if (!open) return;
+        if (!open) {
+            return;
+        }
+
         const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+
         document.addEventListener("mousedown", away);
         return () => document.removeEventListener("mousedown", away);
     }, [open]);
-    if (!size?.context_length || !size.room) return null;
+
+    if (!size?.context_length || !size.room) {
+        return null;
+    }
+
     const mine = Math.round(draft * size.scale);
     const used = size.tokens + mine;
     const over = used > size.room;
     const near = used > size.room * 0.85;
+
     const warning =
         size.compact && !size.live && (size.left_out > 0 || over)
             ? "The oldest messages will become notes"
@@ -65,7 +75,9 @@ function Meter({
                       ? `${short(Math.max(0, size.context_length - used))} left`
                       : "Almost full"
                   : "";
+
     const label = `${size.live ? "Now about" : "About"} ${used.toLocaleString()} of ${size.context_length.toLocaleString()} tokens`;
+
     return (
         <div
             className={`meter ${near ? "near" : ""}`}
@@ -133,6 +145,7 @@ function savedFiles(key: string): (Attachment | MadePart)[] {
 }
 
 const NOTHING: Named[] = [];
+
 /** What no notes can make smaller. */
 const STAYS = [
     "Your system prompt",
@@ -187,9 +200,11 @@ export function Composer({
 }) {
     const openMenu = useContext(MenuContext);
     const key = `draft:${chatId ?? "new"}`;
+
     /** What is in the Library, by name. The box has the names, and what is kept or sent has the ids. */
-    const library = useNames() ?? NOTHING,
-        known = useRef(library);
+    const library = useNames() ?? NOTHING;
+    const known = useRef(library);
+
     // Behind a password nothing stays in the browser. What was there before there was one goes over to the server.
     const [text, setText] = useState(() =>
         show(
@@ -197,34 +212,52 @@ export function Composer({
             library
         )
     );
+
     const [files, setFiles] = useState(
         () =>
             (guard && (heldDraft(guard, chatId)?.files as (Attachment | MadePart)[] | undefined)) ||
             (guard && !chatId ? [] : savedFiles(`files:${key}`))
     );
+
     const latest = useRef({ text, files });
+
     latest.current = { text, files };
+
     useEffect(() => {
-        if (!guard) return;
+        if (!guard) {
+            return;
+        }
+
         if (chatId) {
             sessionStorage.removeItem(key);
             sessionStorage.removeItem(`files:${key}`);
         }
+
         let here = true;
+
         void loadDrafts(guard).then(() => {
             const kept = heldDraft(guard, chatId);
-            if (!here || !kept || latest.current.text || latest.current.files.length) return;
+
+            if (!here || !kept || latest.current.text || latest.current.files.length) {
+                return;
+            }
+
             setText(show(kept.text, known.current));
             setFiles(kept.files as (Attachment | MadePart)[]);
         });
+
         return () => {
             here = false;
             flushDrafts();
         };
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    }, []);
+
     useEffect(() => {
-        if (guard) holdDraft(guard, chatId, { text: hide(text, library), files }, !passing);
-    }, [text, files]); // eslint-disable-line react-hooks/exhaustive-deps
+        if (guard) {
+            holdDraft(guard, chatId, { text: hide(text, library), files }, !passing);
+        }
+    }, [text, files]);
+
     /** What was chosen for texts of the Library that the message names, by their id. */
     const [marks, setMarks] = useState<Record<string, WholeFlags>>(() => {
         try {
@@ -235,26 +268,38 @@ export function Composer({
             return {};
         }
     });
+
     useEffect(() => {
-        if (guard) return;
-        if (Object.keys(marks).length) sessionStorage.setItem(`whole:${key}`, JSON.stringify(marks));
-        else sessionStorage.removeItem(`whole:${key}`);
+        if (guard) {
+            return;
+        }
+
+        if (Object.keys(marks).length) {
+            sessionStorage.setItem(`whole:${key}`, JSON.stringify(marks));
+        } else {
+            sessionStorage.removeItem(`whole:${key}`);
+        }
     }, [marks, key, guard]);
+
     const { limit, length } = useContext(WholeContext);
     const [uploading, setUploading] = useState(0);
     const [dragging, setDragging] = useState<"files" | "named" | null>(null);
     const box = useRef<HTMLTextAreaElement>(null);
-    const picker = useRef<HTMLInputElement>(null),
-        under = useRef<HTMLDivElement>(null);
+
+    const picker = useRef<HTMLInputElement>(null);
+    const under = useRef<HTMLDivElement>(null);
 
     useLayoutEffect(() => {
         const el = box.current!;
         let width = el.clientWidth;
+
         const fit = () => {
             el.style.height = "auto";
             el.style.height = `${el.scrollHeight}px`;
         };
+
         fit();
+
         // The page can begin in a window that is still very narrow, where even the hint takes many lines.
         const watch = new ResizeObserver(() => {
             if (el.clientWidth !== width) {
@@ -262,14 +307,22 @@ export function Composer({
                 fit();
             }
         });
+
         watch.observe(el);
         return () => watch.disconnect();
     }, [text]);
+
     useEffect(() => {
-        if (guard) return;
+        if (guard) {
+            return;
+        }
+
         try {
-            if (files.length) sessionStorage.setItem(`files:${key}`, JSON.stringify(files));
-            else sessionStorage.removeItem(`files:${key}`);
+            if (files.length) {
+                sessionStorage.setItem(`files:${key}`, JSON.stringify(files));
+            } else {
+                sessionStorage.removeItem(`files:${key}`);
+            }
         } catch {
             // Too large to keep over a reload. It is still attached.
         }
@@ -278,96 +331,142 @@ export function Composer({
     // Something got another name, or the names have just come.
     useEffect(() => {
         const before = known.current;
+
         known.current = library;
-        if (before !== library) setText((now) => show(hide(now, before), library));
+
+        if (before !== library) {
+            setText((now) => show(hide(now, before), library));
+        }
     }, [library]);
 
     const change = (value: string) => {
         setText(value);
-        if (guard) return;
-        if (value) sessionStorage.setItem(key, hide(value, library));
-        else sessionStorage.removeItem(key);
+
+        if (guard) {
+            return;
+        }
+
+        if (value) {
+            sessionStorage.setItem(key, hide(value, library));
+        } else {
+            sessionStorage.removeItem(key);
+        }
     };
+
     const add = async (list: File[]) => {
         setUploading((n) => n + list.length);
+
         for (const file of list) {
             try {
                 const part = await upload(file);
+
                 setFiles((old) => [...old, part]);
             } catch (error) {
                 onError((error as Error).message);
             }
+
             setUploading((n) => n - 1);
         }
     };
+
     /** Chats among the files are opened. The button for attaching still attaches them. */
     const receive = async (list: File[]) => {
         const rest: File[] = [];
+
         for (const file of list) {
             const text = /\.json$/i.test(file.name) ? await file.text() : "";
-            if (isChatFile(text) || (await isChatZip(file))) onChatText(file);
-            else rest.push(file);
+
+            if (isChatFile(text) || (await isChatZip(file))) {
+                onChatText(file);
+            } else {
+                rest.push(file);
+            }
         }
-        if (rest.length) await add(rest);
+
+        if (rest.length) {
+            await add(rest);
+        }
     };
+
     const addRef = useRef(receive);
+
     addRef.current = receive;
 
     useEffect(() => {
         const take = (e: Event) => {
             const part = (e as CustomEvent<Attachment>).detail;
+
             setFiles((old) => (old.some((f) => f.type !== "made" && f.id === part.id) ? old : [...old, part]));
             box.current?.focus();
         };
+
         window.addEventListener(ATTACH, take);
         return () => window.removeEventListener(ATTACH, take);
     }, []);
 
     const [cursor, setCursor] = useState(0);
     const write = useRef((_from: number, _to: number, _text: string) => {});
+
     /** Through the box itself, so that Ctrl+Z takes it back. */
     write.current = (from, to, put) => {
         const el = box.current!;
+
         el.focus();
         el.setSelectionRange(from, to);
+
         if (!document.execCommand("insertText", false, put)) {
             el.setRangeText(put, from, to, "end");
             el.dispatchEvent(new Event("input", { bubbles: true }));
         }
     };
+
     /** A tag where the cursor is, with a space on each side. */
     const put = useRef((tag: string) => {
-        const el = box.current!,
-            at = el.selectionEnd,
-            before = el.value.slice(0, at),
-            after = el.value.slice(at);
+        const el = box.current!;
+        const at = el.selectionEnd;
+        const before = el.value.slice(0, at);
+        const after = el.value.slice(at);
+
         write.current(at, at, `${before && !/\s$/.test(before) ? " " : ""}${tag}${/^\s/.test(after) ? "" : " "}`);
     });
+
     useEffect(() => {
         const take = (e: Event) => {
-            const { as, message, extra, tag } = (e as CustomEvent<Use>).detail,
-                el = box.current!;
+            const { as, message, extra, tag } = (e as CustomEvent<Use>).detail;
+            const el = box.current!;
+
             if (as === "image") {
                 setFiles((old) =>
                     old.some((f) => f.type === "made" && f.extra === extra)
                         ? old
                         : [...old, { type: "made", message, extra, tag }]
                 );
+
                 return el.focus();
             }
+
             put.current(`#${tag}`);
         };
+
         const name = async (e: Event) => {
-            const id = (e as CustomEvent<string>).detail,
-                is = (i: Named) => i.id === id;
+            const id = (e as CustomEvent<string>).detail;
+            const is = (i: Named) => i.id === id;
+
             const item = namesNow().find(is) ?? (await loadNames()).find(is);
-            if (item) put.current(tagOf(item));
+
+            if (item) {
+                put.current(tagOf(item));
+            }
         };
+
         window.addEventListener(USE, take);
         window.addEventListener(NAME, name);
+
         const whole = (e: Event) =>
             setMarks((old) => ({ ...old, [(e as CustomEvent<string>).detail]: { whole: true } }));
+
         window.addEventListener(WHOLE, whole);
+
         return () => {
             window.removeEventListener(WHOLE, whole);
             window.removeEventListener(USE, take);
@@ -378,6 +477,7 @@ export function Composer({
     // Files can be dropped anywhere. Without this the browser would leave the app to open them.
     useEffect(() => {
         let leaving: number | undefined;
+
         /** Files from outside, or something of the Library, which has its own use for both. */
         const what = (e: DragEvent) =>
             e.dataTransfer?.types.includes("Files")
@@ -387,25 +487,45 @@ export function Composer({
                     !document.querySelector("dialog[open]")
                   ? "named"
                   : null;
+
         const over = (e: DragEvent) => {
             const kind = what(e);
-            if (!kind) return;
+
+            if (!kind) {
+                return;
+            }
+
             e.preventDefault();
-            if (kind === "named") e.dataTransfer!.dropEffect = "copy";
+
+            if (kind === "named") {
+                e.dataTransfer!.dropEffect = "copy";
+            }
+
             setDragging(kind);
             clearTimeout(leaving);
             leaving = window.setTimeout(() => setDragging(null), 300);
         };
+
         const drop = (e: DragEvent) => {
             const kind = what(e);
-            if (!kind) return;
+
+            if (!kind) {
+                return;
+            }
+
             e.preventDefault();
             setDragging(null);
-            if (kind === "named") nameInMessage(e.dataTransfer!.getData(CARRIED));
-            else if (!document.querySelector("dialog[open]")) void addRef.current([...e.dataTransfer!.files]);
+
+            if (kind === "named") {
+                nameInMessage(e.dataTransfer!.getData(CARRIED));
+            } else if (!document.querySelector("dialog[open]")) {
+                void addRef.current([...e.dataTransfer!.files]);
+            }
         };
+
         window.addEventListener("dragover", over);
         window.addEventListener("drop", drop);
+
         return () => {
             clearTimeout(leaving);
             window.removeEventListener("dragover", over);
@@ -414,45 +534,62 @@ export function Composer({
     }, []);
 
     const paste = async (pasted: string) => {
-        const at = box.current!.selectionStart,
-            end = box.current!.selectionEnd;
+        const at = box.current!.selectionStart;
+        const end = box.current!.selectionEnd;
+
         setUploading((n) => n + 1);
+
         try {
-            const used = files.filter((f) => /^Pasted text/.test(f.name ?? "")).length;
+            const used = files.filter((f) => f.name?.startsWith("Pasted text")).length;
+
             const part = await upload(
                 new File([pasted], `Pasted text${used ? ` ${used + 1}` : ""}.txt`, { type: "text/plain" })
             );
+
             setFiles((old) => [...old, part]);
         } catch (error) {
             onError((error as Error).message);
             setText((now) => now.slice(0, at) + pasted + now.slice(end)); // Never lose it.
         }
+
         setUploading((n) => n - 1);
     };
+
     const putBack = (index: number) => {
         const file = files[index];
-        if (file.type !== "file") return;
+
+        if (file.type !== "file") {
+            return;
+        }
+
         const at = box.current!.selectionEnd;
+
         change(text.slice(0, at) + file.text + text.slice(at));
         setFiles(files.filter((_, i) => i !== index));
         box.current!.focus();
     };
+
     // --- pictures of this chat ---
     /** As they are right now. The box only keeps which ones they are. */
     const now = files.map((f) => {
         const one = f.type === "made" && made.find((m) => m.extra === f.extra);
+
         return one ? partOf(one) : f;
     });
+
     /** What stands in the box: after the name of a command, or everything. */
-    const slash = readSlash(text, commands),
-        command = slash?.state === "rest" ? slash.command : null,
-        typed = slash?.state === "rest" ? slash.rest : text;
+    const slash = readSlash(text, commands);
+    const command = slash?.state === "rest" ? slash.command : null;
+    const typed = slash?.state === "rest" ? slash.rest : text;
+
     const nameable = !command || !!command.ask?.files; // Commands that take pictures understand their names too.
     const rewrite = (next: string) => change(command ? `/${command.slash![0]} ${next}` : next);
     const pieces = cutTags(typed, nameable ? made : [], nameable ? library : []);
+
     const names = [
         ...new Map(pieces.flatMap((p) => (p.made ? [[p.made.extra, partOf(p.made, true)] as const] : []))).values()
     ];
+
     /** Texts of the Library go along with the message that names them, so they are shown like the others. */
     const texts = command
         ? []
@@ -467,28 +604,43 @@ export function Composer({
                   size: i.size,
                   ...marks[i.id]
               }));
+
     const flag = (file: Attachment, flags: WholeFlags) => {
         const next = {
             ...(flags.whole !== undefined ? { whole: flags.whole, ...(flags.whole ? {} : { keep: false }) } : {}),
             ...(flags.keep !== undefined ? { keep: flags.keep, ...(flags.keep ? { whole: true } : {}) } : {})
         };
-        if (file.named) setMarks((old) => ({ ...old, [file.id!]: { ...old[file.id!], ...next } }));
-        else setFiles((old) => old.map((f) => (f.type === "file" && f.id === file.id ? { ...f, ...next } : f)));
+
+        if (file.named) {
+            setMarks((old) => ({ ...old, [file.id!]: { ...old[file.id!], ...next } }));
+        } else {
+            setFiles((old) => old.map((f) => (f.type === "file" && f.id === file.id ? { ...f, ...next } : f)));
+        }
     };
+
     const lost = now.some((f) => f.type === "made" && f.status !== "running" && !f.images?.length && made.length > 0);
     const waits = [...now, ...names].some((f) => f.type === "made" && f.status === "running");
+
     const remove = (index: number) => {
         if (index < files.length) {
             const file = files[index];
-            if (file.type !== "made") dropFile(file);
+
+            if (file.type !== "made") {
+                dropFile(file);
+            }
+
             return setFiles(files.filter((_, i) => i !== index));
         }
+
         if (index >= files.length + names.length) {
             const item = texts[index - files.length - names.length].id!;
+
             setMarks((old) => {
                 const { [item]: _, ...rest } = old;
+
                 return rest;
             });
+
             return rewrite(
                 pieces
                     .filter((p) => p.item?.id !== item)
@@ -498,7 +650,9 @@ export function Composer({
                     .trimStart()
             );
         }
+
         const gone = names[index - files.length].extra;
+
         rewrite(
             pieces
                 .filter((p) => p.made?.extra !== gone)
@@ -508,38 +662,55 @@ export function Composer({
                 .trimStart()
         );
     };
-    const [tagAt, setTagAt] = useState(0),
-        [tagClosed, setTagClosed] = useState<string | null>(null);
+
+    const [tagAt, setTagAt] = useState(0);
+    const [tagClosed, setTagClosed] = useState<string | null>(null);
+
     const tagging =
         tagClosed === text || !nameable || (slash && !command) ? null : readTag(typed, cursor, made, library);
+
     const tagChosen = tagging?.items[Math.min(tagAt, tagging.items.length - 1)];
+
     useEffect(() => setTagAt(0), [text]);
+
     useEffect(() => {
         document.getElementById("tag-at")?.scrollIntoView({ block: "nearest" });
     }, [tagChosen?.key]);
+
     const pickTag = (m: Choice) =>
         write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(typed.slice(cursor)) ? "" : " "}`);
+
     // --- slash commands ---
     const [at, setAt] = useState(0);
     const [closed, setClosed] = useState<string | null>(null); // The text for which the list was closed with Escape.
     const items = slash && closed !== text ? slash.items : null;
     const chosen = items?.[Math.min(at, items.length - 1)];
+
     useEffect(() => setAt(0), [text]);
+
     useEffect(() => {
         document.getElementById("slash-at")?.scrollIntoView({ block: "nearest" });
     }, [chosen]);
+
     /** Runs it, or puts it into the box when it wants more. */
     const pick = (c: Command | undefined) => {
-        if (!c || c.off) return;
-        if (takesMore(c)) change(`/${c.slash![0]} `);
-        else {
+        if (!c || c.off) {
+            return;
+        }
+
+        if (takesMore(c)) {
+            change(`/${c.slash![0]} `);
+        } else {
             change(slash?.state === "name" ? (slash.after ?? "") : "");
             c.run?.();
         } // What it does not take stays in the box.
+
         box.current!.focus();
     };
+
     /** The list of a command was closed. It is still a command, so it opens again and nothing is sent. */
     const shut = !!slash?.items && closed === text;
+
     const ready =
         !shut &&
         !(slash?.state === "name" && !items?.length) &&
@@ -551,38 +722,66 @@ export function Composer({
               : !!text.trim() || files.length > 0) &&
         !uploading &&
         !lost;
+
     const elsewhere = slash?.state === "name" && slash.elsewhere ? slash : null;
+
     /** What was typed after the name stays in the box. */
     const toPalette = () => {
         change(elsewhere!.after ?? "");
         onPalette(`>${elsewhere!.query}`);
     };
+
     const send = async (asText = false) => {
-        if (shut) return setClosed(null);
-        if (elsewhere && !asText) return toPalette();
-        if (!ready && !asText) return;
-        if (items?.length) return pick(chosen);
+        if (shut) {
+            return setClosed(null);
+        }
+
+        if (elsewhere && !asText) {
+            return toPalette();
+        }
+
+        if (!ready && !asText) {
+            return;
+        }
+
+        if (items?.length) {
+            return pick(chosen);
+        }
+
         if (command && slash?.state === "rest") {
-            if (!command.ask) return;
-            const given = command.ask.files ? files.filter((f) => f.type !== "made") : [],
-                [was, had] = [text, files];
+            if (!command.ask) {
+                return;
+            }
+
+            const given = command.ask.files ? files.filter((f) => f.type !== "made") : [];
+            const [was, had] = [text, files];
+
             const picked = command.ask.files
                 ? files.flatMap((f) => (f.type === "made" && !typed.includes(`#${f.tag}`) ? [`#${f.tag}`] : []))
                 : []; // Pictures of this chat go by their names.
+
             change("");
-            if (command.ask.files) setFiles([]);
+
+            if (command.ask.files) {
+                setFiles([]);
+            }
+
             if (
                 (await command.ask.run(hide([...picked, slash.rest.trim()].join(" ").trim(), library), given)) === false
             ) {
                 change(was);
                 setFiles(had);
             } // It did not work, so nothing typed is lost.
+
             return;
         }
+
         const [oldText, oldFiles, oldMarks] = [text, files, marks];
+
         change("");
         setFiles([]);
         setMarks({});
+
         if (
             !(await onSend(hide(oldText, library), [
                 ...oldFiles,
@@ -596,6 +795,7 @@ export function Composer({
             setMarks(oldMarks);
         }
     };
+
     const draft =
         text.length / CHARS_PER_TOKEN +
         files.reduce(
@@ -614,12 +814,14 @@ export function Composer({
                     : goesAlong({ length: i.size, whole: marks[i.id]?.whole }, limit) / CHARS_PER_TOKEN),
             0
         );
+
     // Notes can make room for a whole file, but not in what always goes along.
     const whole =
         [...files, ...texts].reduce(
             (n, f) => n + (f.type === "file" && f.whole ? (f.size ?? f.text.length) / CHARS_PER_TOKEN : 0),
             0
         ) * (size?.scale ?? 1);
+
     const stays =
         size?.groups.reduce(
             (n, g) =>
@@ -629,6 +831,7 @@ export function Composer({
                     : (g.files?.reduce((m, f) => m + (f.keep || f.always ? f.tokens : 0), 0) ?? 0)),
             0
         ) ?? 0;
+
     const free = (size?.room ?? (length ? length - Math.min(4096, Math.floor(length / 4)) : 0)) - stays;
     const tooMuch = whole && (size?.room || length) ? whole - free : 0;
 
@@ -811,7 +1014,9 @@ export function Composer({
                                       : "Write a message, or / for commands"
                         }
                         onScroll={(e) => {
-                            if (under.current) under.current.scrollTop = e.currentTarget.scrollTop;
+                            if (under.current) {
+                                under.current.scrollTop = e.currentTarget.scrollTop;
+                            }
                         }}
                         onSelect={(e) => setCursor(e.currentTarget.selectionEnd)}
                         onChange={(e) => {
@@ -821,27 +1026,39 @@ export function Composer({
                         onPaste={(e) => {
                             // Copied cells and pages come with a picture of themselves; their text is what is wanted.
                             const pasted = e.clipboardData.getData("text/plain");
+
                             if (isChatFile(pasted)) {
                                 e.preventDefault();
                                 return onChatText(pasted);
                             }
+
                             if (pasteLimit && pasted.length > pasteLimit) {
                                 e.preventDefault();
                                 return void paste(pasted);
                             }
-                            if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
+
+                            if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) {
+                                return;
+                            }
+
                             e.preventDefault();
                             void receive([...e.clipboardData.files]);
                         }}
                         onKeyDown={(e) => {
-                            if (e.nativeEvent.isComposing) return;
+                            if (e.nativeEvent.isComposing) {
+                                return;
+                            }
+
                             const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+
                             const taken = () => {
                                 e.preventDefault();
                                 e.stopPropagation();
                             };
+
                             if (tagging && plain) {
                                 const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+
                                 if (move) {
                                     taken();
                                     return setTagAt(
@@ -849,15 +1066,18 @@ export function Composer({
                                             tagging.items.length
                                     );
                                 }
+
                                 if (e.key === "Escape") {
                                     taken();
                                     return setTagClosed(text);
                                 }
+
                                 if (e.key === "Tab" || e.key === "Enter") {
                                     taken();
                                     return pickTag(tagChosen!);
                                 }
                             }
+
                             // A tag goes as a whole. The browser itself deletes what is selected.
                             if (
                                 plain &&
@@ -865,6 +1085,7 @@ export function Composer({
                                 e.currentTarget.selectionStart === e.currentTarget.selectionEnd
                             ) {
                                 const at = e.currentTarget.selectionEnd;
+
                                 const tag = pieces.find(
                                     (p) =>
                                         (p.made || p.item) &&
@@ -872,27 +1093,36 @@ export function Composer({
                                             ? p.at < at && at <= p.at + p.text.length
                                             : p.at <= at && at < p.at + p.text.length)
                                 );
-                                if (tag) e.currentTarget.setSelectionRange(tag.at, tag.at + tag.text.length);
+
+                                if (tag) {
+                                    e.currentTarget.setSelectionRange(tag.at, tag.at + tag.text.length);
+                                }
                             }
+
                             if (items && plain) {
                                 const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+
                                 if (move && items.length) {
                                     taken();
                                     return setAt((Math.min(at, items.length - 1) + move + items.length) % items.length);
                                 }
+
                                 if (e.key === "Escape") {
                                     taken();
                                     return setClosed(text);
                                 }
+
                                 if (e.key === "Tab" && chosen) {
                                     taken();
                                     return command || takesMore(chosen) ? pick(chosen) : change(`/${chosen.slash![0]}`);
                                 }
+
                                 if (e.key === "Enter" && items.length) {
                                     taken();
                                     return pick(chosen);
                                 } // Also when Ctrl+Enter sends.
                             }
+
                             // At the start of what follows, the command itself is what is before the cursor.
                             if (
                                 command &&
@@ -905,13 +1135,18 @@ export function Composer({
                                 taken();
                                 return change(slash.rest || `/${command.slash![0]}`);
                             }
+
                             if (
                                 e.key === "Enter" &&
                                 (sendKey === "enter" ? !e.shiftKey : e.ctrlKey || e.metaKey) &&
                                 !e.nativeEvent.isComposing
                             ) {
                                 e.preventDefault();
-                                if (ready) e.stopPropagation(); // Ctrl+Enter is for this message then, not for a tool that asks.
+
+                                if (ready) {
+                                    e.stopPropagation();
+                                } // Ctrl+Enter is for this message then, not for a tool that asks.
+
                                 void send();
                             }
                         }}

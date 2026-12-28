@@ -6,7 +6,7 @@ import { AccountFields, checkAccount, day, PasswordFields, remember, type Accoun
 import type { Person } from "./types";
 import { Confirm, Dialog, Field, IconButton, Slant, Switch, type ConfirmRequest } from "./ui";
 
-export type Invite = {
+export interface Invite {
     id: string;
     /** Whose password it is for, or none for a new account. */ user: string | null;
     name: string;
@@ -15,18 +15,21 @@ export type Invite = {
     computer: boolean;
     by: string;
     expires_at: number;
-};
-type Look = {
+}
+
+interface Look {
     /** Only a new password. */ password: boolean;
     name: string;
     email: string;
     by: string;
     expires_at: number;
-};
+}
 
 const EMPTY: Account = { name: "", email: "", password: "", again: "" };
+
 const when = (at: number) =>
     `${day(at)}, ${new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+
 const onlyHere = () => /^(localhost|127\.|\[::1\])/.test(location.hostname);
 
 /** What a link of an administrator opens, whoever is signed in with this browser. */
@@ -41,11 +44,13 @@ export function InvitePage({
     onDone: () => void;
     onAway: () => void;
 }) {
-    const [look, setLook] = useState<Look | null>(null),
-        [gone, setGone] = useState("");
-    const [account, setAccount] = useState(EMPTY),
-        [error, setError] = useState(""),
-        [busy, setBusy] = useState(false);
+    const [look, setLook] = useState<Look | null>(null);
+    const [gone, setGone] = useState("");
+
+    const [account, setAccount] = useState(EMPTY);
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+
     useEffect(() => {
         api<Look>("POST", "/invite", { key: secret }).then(
             (l) => {
@@ -55,11 +60,17 @@ export function InvitePage({
             (e: Error) => setGone(e.message)
         );
     }, [secret]);
+
     const save = () => {
         const problem = checkAccount(look?.password ? { ...account, name: "-", email: "a@b" } : account);
-        if (problem) return setError(problem);
+
+        if (problem) {
+            return setError(problem);
+        }
+
         setBusy(true);
         const { again: _, ...body } = account;
+
         api("POST", "/invite/use", { key: secret, ...(look?.password ? { password: body.password } : body) }).then(
             () => {
                 remember({ login: body.email.trim() || body.name, name: body.name.trim() });
@@ -71,7 +82,8 @@ export function InvitePage({
             }
         );
     };
-    if (gone)
+
+    if (gone) {
         return (
             <main className="gate">
                 <h1>CalHarness</h1>
@@ -81,7 +93,12 @@ export function InvitePage({
                 </button>
             </main>
         );
-    if (!look) return null;
+    }
+
+    if (!look) {
+        return null;
+    }
+
     return (
         <main className="gate">
             <h1>CalHarness</h1>
@@ -132,14 +149,20 @@ export function InvitePage({
 
 /** On the sign-in page, while an administrator allows it. */
 export function Register({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
-    const [account, setAccount] = useState(EMPTY),
-        [error, setError] = useState(""),
-        [busy, setBusy] = useState(false);
+    const [account, setAccount] = useState(EMPTY);
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+
     const save = () => {
         const problem = checkAccount(account);
-        if (problem) return setError(problem);
+
+        if (problem) {
+            return setError(problem);
+        }
+
         setBusy(true);
         const { again: _, ...body } = account;
+
         api("POST", "/register", body).then(
             () => {
                 remember({ login: body.email.trim(), name: body.name.trim() });
@@ -151,6 +174,7 @@ export function Register({ onDone, onBack }: { onDone: () => void; onBack: () =>
             }
         );
     };
+
     return (
         <main className="gate">
             <h1>CalHarness</h1>
@@ -194,8 +218,9 @@ export function MadeLink({
     password?: boolean;
     onClose: () => void;
 }) {
-    const [copied, setCopied] = useState(false),
-        address = `${location.origin}/#invite=${secret}`;
+    const [copied, setCopied] = useState(false);
+    const address = `${location.origin}/#invite=${secret}`;
+
     return (
         <div className="made-link">
             <p>
@@ -234,21 +259,30 @@ export function MadeLink({
 
 /** A new user: by a link, or with a password that the administrator gives them. */
 export function AddUser({ onSaved, onClose }: { onSaved: () => void; onClose: () => void }) {
-    const [way, setWay] = useState<"link" | "password">("link"),
-        [secret, setSecret] = useState("");
-    const [account, setAccount] = useState(EMPTY),
-        [admin, setAdmin] = useState(false),
-        [computer, setComputer] = useState(false);
-    const [error, setError] = useState(""),
-        [busy, setBusy] = useState(false);
+    const [way, setWay] = useState<"link" | "password">("link");
+    const [secret, setSecret] = useState("");
+
+    const [account, setAccount] = useState(EMPTY);
+    const [admin, setAdmin] = useState(false);
+    const [computer, setComputer] = useState(false);
+
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+
     const save = async () => {
-        const { again: _, password, ...who } = account,
-            problem = way === "password" ? checkAccount(account) : "";
-        if (problem) return setError(problem);
+        const { again: _, password, ...who } = account;
+        const problem = way === "password" ? checkAccount(account) : "";
+
+        if (problem) {
+            return setError(problem);
+        }
+
         setBusy(true);
+
         try {
-            if (way === "password") await api("POST", "/users", { ...who, password, computer });
-            else
+            if (way === "password") {
+                await api("POST", "/users", { ...who, password, computer });
+            } else {
                 setSecret(
                     (
                         await api<{ key: string }>("POST", "/invites", {
@@ -259,17 +293,25 @@ export function AddUser({ onSaved, onClose }: { onSaved: () => void; onClose: ()
                         })
                     ).key
                 );
+            }
+
             onSaved();
-            if (way === "password") onClose();
+
+            if (way === "password") {
+                onClose();
+            }
         } catch (e) {
             setError((e as Error).message);
         }
+
         setBusy(false);
     };
+
     const change = (next: Account) => {
         setAccount(next);
         setError("");
     };
+
     return (
         <Dialog title="Add a user" onClose={onClose}>
             {secret ? (
@@ -357,16 +399,22 @@ export function OpenInvites({
     onChanged: () => void;
     onError: (text: string) => void;
 }) {
-    const [made, setMade] = useState<{ secret: string; password: boolean } | null>(null),
-        [asking, setAsking] = useState<ConfirmRequest | null>(null);
+    const [made, setMade] = useState<{ secret: string; password: boolean } | null>(null);
+    const [asking, setAsking] = useState<ConfirmRequest | null>(null);
+
     const failed = (e: Error) => onError(e.message);
-    if (!invites.length && !made) return null;
+
+    if (!invites.length && !made) {
+        return null;
+    }
+
     return (
         <section className="admin-card" aria-label="Open links">
             <h3>Links nobody has used yet</h3>
             <ul className="people">
                 {invites.map((i) => {
                     const who = i.name || i.email || "Somebody new";
+
                     return (
                         <li key={i.id}>
                             <Icon name={i.user ? "lock" : "user"} size={16} />

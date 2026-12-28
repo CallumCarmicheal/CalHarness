@@ -16,6 +16,7 @@ const STATUS: Record<string, string> = {
     off: "Off",
     invalid: "Not valid"
 };
+
 const EXAMPLE = 'uvx mcp-server-fetch\n\nor https://example.com/mcp\n\nor { "mcpServers": { … } }';
 
 type Run = (work: Promise<ServerList>) => Promise<boolean>;
@@ -23,6 +24,7 @@ type Run = (work: Promise<ServerList>) => Promise<boolean>;
 function ConfigEditor({ server, run }: { server: Server; run: Run }) {
     const saved = JSON.stringify(server.config ?? { command: "" }, null, 2);
     const [text, setText] = useState(saved);
+
     return (
         <details>
             <summary>Configuration</summary>
@@ -48,6 +50,7 @@ function ConfigEditor({ server, run }: { server: Server; run: Run }) {
 }
 
 type Tool = Server["tools"][number];
+
 const matches = (tool: Tool, words: string[]) =>
     words.every((w) => `${tool.name} ${tool.description}`.toLowerCase().includes(w));
 
@@ -55,9 +58,12 @@ const matches = (tool: Tool, words: string[]) =>
 function Tools({ server, run, words }: { server: Server; run: Run; words: string[] }) {
     const set = (tools: Tool[], policy: string) =>
         void run(api("PUT", "/permissions", { server: server.id, tools: tools.map((t) => t.name), policy }));
+
     const { tools } = server;
-    const on = tools.filter((t) => t.policy !== "deny"),
-        free = tools.filter((t) => t.policy === "allow");
+
+    const on = tools.filter((t) => t.policy !== "deny");
+    const free = tools.filter((t) => t.policy === "allow");
+
     return (
         <>
             {tools.length > 1 && !words.length && (
@@ -153,9 +159,12 @@ function ServerRow({
     const option = (changes: object) => void run(api("PATCH", path, changes));
     const bad = ["retrying", "failed", "invalid"].includes(server.status);
     const { tools } = server;
-    const on = tools.filter((t) => t.policy !== "deny").length,
-        free = tools.filter((t) => t.policy === "allow").length;
+
+    const on = tools.filter((t) => t.policy !== "deny").length;
+    const free = tools.filter((t) => t.policy === "allow").length;
+
     const open = unfolded || words.length > 0;
+
     return (
         <section className={`server ${server.enabled ? "" : "off"}`} data-server={server.id} aria-label={server.title}>
             <header>
@@ -251,18 +260,33 @@ function ServerRow({
     );
 }
 
-type Found = { name: string; config: object | null; problem: string };
+interface Found {
+    name: string;
+    config: object | null;
+    problem: string;
+}
 
 function Import({ run, onDone }: { run: Run; onDone: () => void }) {
     const [found, setFound] = useState<Found[] | null>(null);
     const [chosen, setChosen] = useState<string[]>([]);
     const [error, setError] = useState("");
+
     useEffect(() => {
         api<Found[]>("GET", "/servers/import").then(setFound, (e: Error) => setError(e.message));
     }, []);
-    if (error) return <p className="outcome error">{error}</p>;
-    if (!found) return null;
-    if (!found.length) return <p className="hint">No servers were found in LM Studio.</p>;
+
+    if (error) {
+        return <p className="outcome error">{error}</p>;
+    }
+
+    if (!found) {
+        return null;
+    }
+
+    if (!found.length) {
+        return <p className="hint">No servers were found in LM Studio.</p>;
+    }
+
     return (
         <section className="add-server" aria-label="Import from LM Studio">
             <p className="hint">
@@ -305,7 +329,9 @@ function Import({ run, onDone }: { run: Run; onDone: () => void }) {
                     className="primary"
                     disabled={!chosen.length}
                     onClick={async () => {
-                        if (await run(api("POST", "/servers/import", { names: chosen }))) onDone();
+                        if (await run(api("POST", "/servers/import", { names: chosen }))) {
+                            onDone();
+                        }
                     }}
                 >
                     Add {chosen.length || ""} {chosen.length === 1 ? "server" : "servers"}
@@ -328,6 +354,7 @@ export function ServersView() {
     const [query, setQuery] = useState("");
     // An answer to a question from before a change would show the old state for a moment.
     const changes = useRef(0);
+
     const run = useCallback<Run>((work) => {
         changes.current++;
         return work.then(
@@ -343,17 +370,23 @@ export function ServersView() {
             }
         );
     }, []);
+
     useEffect(() => {
         void run(api("GET", "/servers"));
+
         const timer = setInterval(() => {
             const now = changes.current;
+
             api<ServerList>("GET", "/servers").then(
                 (next) => {
-                    if (now === changes.current) setList(next);
+                    if (now === changes.current) {
+                        setList(next);
+                    }
                 },
                 () => {}
             );
         }, 2000);
+
         return () => clearInterval(timer);
     }, [run]);
 
@@ -361,6 +394,7 @@ export function ServersView() {
     const many = (list?.servers.reduce((n, s) => n + s.tools.length, 0) ?? 0) > 8;
     const shown = list?.servers.filter((s) => !words.length || s.tools.some((t) => matches(t, words)));
     const made = serverFrom(text);
+
     return (
         <div className="page">
             <div className="servers">

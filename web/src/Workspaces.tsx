@@ -12,26 +12,39 @@ import type { Model, Mount, PluginList, Usual, Workspace } from "./types";
 import { Dialog, Field, Group, IconButton, Row, Slant, Switch, type ConfirmRequest } from "./ui";
 
 /** Where a chat is, or where a new one goes. The most exact one counts. */
-export type Where = { workspace_id?: string; mount_id?: string | null; folder_id?: string | null };
+export interface Where {
+    workspace_id?: string;
+    mount_id?: string | null;
+    folder_id?: string | null;
+}
+
 export const FIRST = "default";
 
 /** The mount a chat is in, and the folders it is sorted under, from the outside in. */
 export function placeOf(workspace: Workspace | undefined, where: Where | null): { mount?: Mount; folders: string[] } {
     const folders: string[] = [];
-    if (!workspace || !where) return { folders };
+
+    if (!workspace || !where) {
+        return { folders };
+    }
+
     let folder = workspace.folders.find((f) => f.id === where.folder_id);
     const mount = workspace.mounts.find((m) => m.id === (folder ? folder.mount_id : where.mount_id));
+
     while (folder && folders.length < 10) {
         folders.unshift(folder.name);
         const up: string | null = folder.parent_id;
+
         folder = workspace.folders.find((f) => f.id === up);
     }
+
     return { mount, folders };
 }
 
 /** The name of the place a chat is sorted under, if any. */
 export function placeName(workspace: Workspace | undefined, where: Where | null): string {
     const { mount, folders } = placeOf(workspace, where);
+
     return [mount?.name, ...folders].filter(Boolean).join(" / ");
 }
 
@@ -49,11 +62,13 @@ export function NameDialog({
     onClose: () => void;
 }) {
     const [name, setName] = useState(start);
+
     return (
         <Dialog title={title} onClose={onClose}>
             <form
                 onSubmit={(e) => {
                     e.preventDefault();
+
                     if (name.trim()) {
                         onSave(name.trim());
                         onClose();
@@ -107,10 +122,13 @@ export function WorkspaceDialog({
     onClose: () => void;
 }) {
     const [error, setError] = useState("");
-    const [adding, setAdding] = useState(false),
-        [deleting, setDeleting] = useState(false);
-    const { computer } = useMe(),
-        own = workspace.level === "own";
+
+    const [adding, setAdding] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+
+    const { computer } = useMe();
+    const own = workspace.level === "own";
+
     const attempt = (method: string, path: string, body?: unknown) =>
         api<{ workspaces: Workspace[] }>(method, path, body).then(
             (r) => {
@@ -120,19 +138,27 @@ export function WorkspaceDialog({
             },
             (e: Error) => e.message
         );
+
     const now = (method: string, path: string, body?: unknown) => void attempt(method, path, body).then(setError);
     const [shared, setShared] = useState<string[]>([]); // The Knowledge Bases in "All workspaces".
     const reads = own && !!workspace.shared_library && !workspace.locked;
+
     useEffect(() => {
-        if (!reads) return setShared([]);
+        if (!reads) {
+            return setShared([]);
+        }
+
         void api<{ knowledge: { path: string }[] }>("GET", `/library?workspace=${workspace.id}`).then(
             (l) => setShared(l.knowledge.map((b) => b.path).filter(inShared)),
             () => {}
         );
     }, [reads, workspace.id]);
-    const off = workspace.knowledge_off ?? [],
-        isOff = (path: string) => off.some((p) => p.toLowerCase() === path.toLowerCase());
+
+    const off = workspace.knowledge_off ?? [];
+    const isOff = (path: string) => off.some((p) => p.toLowerCase() === path.toLowerCase());
+
     const usual = (defaults: Usual) => now("PATCH", `/workspaces/${workspace.id}`, { defaults });
+
     return (
         <Dialog title="Workspace" className="workspace-dialog" wide onClose={onClose}>
             {error && (
@@ -260,14 +286,16 @@ export function WorkspaceDialog({
                         p.settings
                             .filter((s) => s.of)
                             .map((s) => {
-                                const mine = workspace.defaults.plugins?.[p.id] ?? {},
-                                    list = (
-                                        (p.values[s.of!] ?? []) as {
-                                            id: string;
-                                            name?: string;
-                                            [key: string]: unknown;
-                                        }[]
-                                    ).filter((e) => !s.with || e[s.with] === true);
+                                const mine = workspace.defaults.plugins?.[p.id] ?? {};
+
+                                const list = (
+                                    (p.values[s.of!] ?? []) as {
+                                        id: string;
+                                        name?: string;
+                                        [key: string]: unknown;
+                                    }[]
+                                ).filter((e) => !s.with || e[s.with] === true);
+
                                 return (
                                     list.length > 0 && (
                                         <Field
@@ -363,15 +391,17 @@ export function WorkspaceDialog({
     );
 }
 
-type Holds = {
+interface Holds {
     chats: number;
     folders: number;
     files: number;
     knowledge: number;
     chat_links: number;
     file_links: number;
-};
+}
+
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
 const listed = (parts: (string | false)[]) =>
     parts
         .filter(Boolean)
@@ -391,16 +421,22 @@ function DeleteWorkspace({
     onClose: () => void;
 }) {
     const [holds, setHolds] = useState<Holds | null>(null);
-    const [chats, setChats] = useState<"delete" | "move">("delete"),
-        [files, setFiles] = useState<"delete" | "shared" | "move">("delete");
+
+    const [chats, setChats] = useState<"delete" | "move">("delete");
+    const [files, setFiles] = useState<"delete" | "shared" | "move">("delete");
+
     const [to, setTo] = useState(others[0]?.id ?? "");
-    const [sure, setSure] = useState(false),
-        [busy, setBusy] = useState(false),
-        [error, setError] = useState("");
+
+    const [sure, setSure] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+
     useEffect(() => {
         void api<Holds>("GET", `/workspaces/${workspace.id}/holds`).then(setHolds, (e: Error) => setError(e.message));
     }, [workspace.id]);
+
     const target = others.find((w) => w.id === to)?.name ?? "";
+
     const gone = holds
         ? listed([
               chats === "delete" && holds.chats > 0 && many(holds.chats, "chat"),
@@ -413,8 +449,10 @@ function DeleteWorkspace({
                   )
           ])
         : "";
+
     const go = () => {
         setBusy(true);
+
         void api<{ workspaces: Workspace[] }>("DELETE", `/workspaces/${workspace.id}`, {
             chats,
             library: files,
@@ -428,7 +466,8 @@ function DeleteWorkspace({
             }
         );
     };
-    if (sure)
+
+    if (sure) {
         return (
             <Dialog key="sure" title={`Delete ${workspace.name} for good?`} onClose={onClose}>
                 <p className="confirm-warning" role="alert">
@@ -448,6 +487,8 @@ function DeleteWorkspace({
                 </footer>
             </Dialog>
         );
+    }
+
     return (
         <Dialog key="first" title={`Delete ${workspace.name}?`} className="delete-workspace" onClose={onClose}>
             {error && (
@@ -532,13 +573,13 @@ function DeleteWorkspace({
 }
 
 /** A chat, or a folder with all that is in it. `folder_id` is what it is in. */
-export type Moved = {
+export interface Moved {
     title: string;
     workspace_id: string;
     mount_id: string | null;
     folder_id: string | null;
     /** Set for a folder, which cannot go into itself or another workspace. */ folder?: string;
-};
+}
 
 /** Every place it can go to. */
 export function MoveDialog({
@@ -563,6 +604,7 @@ export function MoveDialog({
             what.workspace_id === where.workspace_id &&
             what.mount_id === (where.mount_id ?? null) &&
             what.folder_id === (where.folder_id ?? null);
+
         return (
             <li key={key}>
                 <button
@@ -581,6 +623,7 @@ export function MoveDialog({
             </li>
         );
     };
+
     return (
         <Dialog title={`Move “${what.title}”`} onClose={onClose}>
             <ul className="places">
@@ -600,6 +643,7 @@ export function MoveDialog({
                                     }),
                                     ...below(mount, f.id, deep + 1)
                                 ]);
+
                         return [
                             row(w.id, w.name, "chats", 0, { workspace_id: w.id }),
                             ...below(null, null, 1),

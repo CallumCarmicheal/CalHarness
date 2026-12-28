@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from .test_browser import SHOTS, browser, expect, page  # noqa: F401  (fixtures)
-from .test_whole import WORDS, book, file_of, roomy, sent  # noqa: F401  (fixture)
+from .test_browser import SHOTS, browser, expect, page
+from .test_whole import WORDS, book, file_of, roomy, sent
 
 
-def test_whole_files_on_the_page(page, roomy):  # noqa: F811
+def test_whole_files_on_the_page(page, roomy):
     page.set_viewport_size({"width": 1600, "height": 950})
     text = WORDS[:120_000] + "\nThe hidden word is pomegranate."
     item = roomy.call("POST", "/api/library", {"name": "log.md", "folder": "House", "text": text})["id"]

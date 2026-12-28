@@ -4,6 +4,7 @@ const WORDS = /\s+/;
 
 const TAG =
     /<(id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)\b([^>]*)>([\s\S]*?)(?:<\/\1\s*>|(?=<(?:id|title|positive|negative|ideas|preset|seed|size|quality|pictures?|edit|set)\b)|$)/gi;
+
 const TYPES = { append: "after the preset's", prepend: "before the preset's", set: "instead of the preset's" };
 
 /** Some models slip into their format for tool calls: `<parameter name="positive">` or `<parameter=positive>`, with `</function>` at the end. plugin.py does the same. */
@@ -18,14 +19,22 @@ export const tidied = (text) =>
 /** What stands in a forgeui block, or null without tags. plugin.py reads it the same way. It can be cut off while it is written. */
 export function parse(written) {
     const text = tidied(written);
-    const found = {},
-        sets = [];
+
+    const found = {};
+    const sets = [];
+
     for (const [whole, name, more, body] of text.matchAll(TAG)) {
-        if (name.toLowerCase() !== "set")
+        if (name.toLowerCase() !== "set") {
             found[name.toLowerCase()] ??= { more, body: body.replace(/<\/?[a-z]*$/i, "").trim() };
-        else if (body.trim() && (/<\/set\s*>$/i.test(whole) || readSet(body))) sets.push(body.trim()); // One that is still being written waits.
+        } else if (body.trim() && (/<\/set\s*>$/i.test(whole) || readSet(body))) {
+            sets.push(body.trim());
+        } // One that is still being written waits.
     }
-    if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) return null;
+
+    if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) {
+        return null;
+    }
+
     return {
         title: found.title?.body || "Image prompt",
         positive: found.positive?.body ?? "",
@@ -49,9 +58,11 @@ export function parse(written) {
 
 // --- several pictures from one prompt. plugin.py works it out in the same way, with the same cases in the tests ---
 
-const ARTICLE = /^(?:an?|the) +(?=\S)/i,
-    LETTER = "[\\p{L}\\p{N}_]";
+const ARTICLE = /^(?:an?|the) +(?=\S)/i;
+const LETTER = "[\\p{L}\\p{N}_]";
+
 const asPattern = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
 const tidyJoin = (...texts) =>
     texts
         .map((t) =>
@@ -66,28 +77,45 @@ const tidyJoin = (...texts) =>
 /** What stands in one set, or null when it cannot be read. */
 export function readSet(body) {
     let raw;
+
     try {
         raw = JSON.parse(body);
     } catch {
         return null;
     }
-    if (typeof raw !== "object" || !raw || Array.isArray(raw)) return null;
+
+    if (typeof raw !== "object" || !raw || Array.isArray(raw)) {
+        return null;
+    }
+
     const out = {};
-    for (const key of ["title", "positive", "negative", "add", "size", "quality", "preset"])
-        if (typeof raw[key] === "string" && raw[key].trim()) out[key] = raw[key].trim();
-    for (const key of ["seed", "count"])
+
+    for (const key of ["title", "positive", "negative", "add", "size", "quality", "preset"]) {
+        if (typeof raw[key] === "string" && raw[key].trim()) {
+            out[key] = raw[key].trim();
+        }
+    }
+
+    for (const key of ["seed", "count"]) {
         if (
             /^\d{1,10}$/.test(String(raw[key] ?? "")) &&
             Number(raw[key]) >= (key === "count" ? 1 : 0) &&
             Number(raw[key]) < 2 ** 32
-        )
+        ) {
             out[key] = Number(raw[key]);
+        }
+    }
+
     if (typeof raw.replace === "object" && raw.replace && !Array.isArray(raw.replace)) {
         const pairs = Object.entries(raw.replace)
             .map(([old, to]) => [old.trim(), String(to ?? "").trim()])
             .filter(([old]) => old);
-        if (pairs.length) out.replace = Object.fromEntries(pairs);
+
+        if (pairs.length) {
+            out.replace = Object.fromEntries(pairs);
+        }
     }
+
     return out;
 }
 
@@ -95,29 +123,45 @@ export function readSet(body) {
 function placeOf(old, to, text) {
     const whole = `${new RegExp(`^${LETTER}`, "u").test(old) ? `(?<!${LETTER})` : ""}${asPattern(old)}${new RegExp(`${LETTER}$`, "u").test(old) ? `(?!${LETTER})` : ""}`;
     const pattern = new RegExp(whole, "u").test(text) ? whole : asPattern(old);
+
     return to || /^[\s,]/.test(old) ? pattern : pattern + (old.endsWith(",") ? "\\s*" : "(?:\\s*,)?\\s*");
 }
 
 /** The prompt with other words in it, and which of the old ones it does not have. */
 export function changed(text, replace = {}, add = "") {
-    const pairs = new Map(Object.entries(replace)),
-        plain = (t) => t.replace(ARTICLE, "");
-    for (const [old, to] of Object.entries(replace))
-        if (ARTICLE.test(old) && ARTICLE.test(to) && !pairs.has(plain(old))) pairs.set(plain(old), plain(to));
-    const there = [...pairs].filter(([old]) => text.includes(old)).sort((a, b) => b[0].length - a[0].length),
-        has = (old) => there.some(([o]) => o === old);
+    const pairs = new Map(Object.entries(replace));
+    const plain = (t) => t.replace(ARTICLE, "");
+
+    for (const [old, to] of Object.entries(replace)) {
+        if (ARTICLE.test(old) && ARTICLE.test(to) && !pairs.has(plain(old))) {
+            pairs.set(plain(old), plain(to));
+        }
+    }
+
+    const there = [...pairs].filter(([old]) => text.includes(old)).sort((a, b) => b[0].length - a[0].length);
+    const has = (old) => there.some(([o]) => o === old);
+
     const missing = Object.entries(replace)
         .filter(([old, to]) => !has(old) && !(ARTICLE.test(old) && ARTICLE.test(to) && has(plain(old))))
         .map(([old]) => old);
+
     let out = text;
+
     if (there.length) {
         out = text.replace(
             new RegExp(there.map(([old, to]) => `(${placeOf(old, to, text)})`).join("|"), "gu"),
             (...m) => there[m.slice(1, there.length + 1).findIndex((g) => g !== undefined)][1]
         );
-        if (there.some(([, to]) => !to)) out = out.replace(/[\s,]+$/, "");
+
+        if (there.some(([, to]) => !to)) {
+            out = out.replace(/[\s,]+$/, "");
+        }
     }
-    if (add.trim()) out = /[.!?]\s*$/.test(out) ? `${out.trim()} ${add.trim()}` : tidyJoin(out, add);
+
+    if (add.trim()) {
+        out = /[.!?]\s*$/.test(out) ? `${out.trim()} ${add.trim()}` : tidyJoin(out, add);
+    }
+
     return { text: out, missing };
 }
 
@@ -127,22 +171,39 @@ function namedAfter(s) {
         ...["add", "size", "quality", "preset"].filter((k) => s[k] && plainly(s[k]) !== "preset").map((k) => s[k]),
         ...(s.seed === undefined ? [] : [`seed ${s.seed}`])
     ];
+
     const text = said.join(", ") || (s.positive ? "Own prompt" : "As it is");
+
     return text.slice(0, 1).toUpperCase() + text.slice(1, 60).replace(/[ ,]+$/, "");
 }
 
 /** Every set as a picture of its own, with all it needs: what it does not say is as in the main prompt. */
 export function runsOf(main, sets) {
     const titles = new Set();
+
     return sets.map((s) => {
         const run = {};
-        for (const key of ["negative", "size", "quality", "preset", "seed", "count"])
-            if (s[key] !== undefined || main[key] !== undefined) run[key] = s[key] ?? main[key];
-        for (const key of ["size", "quality"]) if (plainly(run[key]) === "preset") run[key] = "";
+
+        for (const key of ["negative", "size", "quality", "preset", "seed", "count"]) {
+            if (s[key] !== undefined || main[key] !== undefined) {
+                run[key] = s[key] ?? main[key];
+            }
+        }
+
+        for (const key of ["size", "quality"]) {
+            if (plainly(run[key]) === "preset") {
+                run[key] = "";
+            }
+        }
+
         const { text, missing } = changed(s.positive || main.positive || "", s.replace, s.add);
         const name = (s.title || namedAfter(s)).slice(0, 60);
         let title = name;
-        for (let n = 2; titles.has(title.toLowerCase()); n++) title = `${name} ${n}`;
+
+        for (let n = 2; titles.has(title.toLowerCase()); n++) {
+            title = `${name} ${n}`;
+        }
+
         titles.add(title.toLowerCase());
         return { ...run, positive: text, missing, title };
     });
@@ -151,14 +212,20 @@ export function runsOf(main, sets) {
 /** A set of an edit. Its instruction is kept as `positive`, so that everything for sets works for it too. */
 export function readEdit(body) {
     const set = readSet(body);
-    if (!set) return null;
-    const { instruction, pictures } = JSON.parse(body),
-        tags = tagsIn(
-            [pictures]
-                .flat()
-                .filter((p) => typeof p === "string")
-                .join(" ")
-        );
+
+    if (!set) {
+        return null;
+    }
+
+    const { instruction, pictures } = JSON.parse(body);
+
+    const tags = tagsIn(
+        [pictures]
+            .flat()
+            .filter((p) => typeof p === "string")
+            .join(" ")
+    );
+
     delete set.positive;
     return {
         ...set,
@@ -170,16 +237,19 @@ export function readEdit(body) {
 /** The same for edits: words are replaced in the instruction, and a set can have pictures of its own. */
 export function editsOf(main, sets) {
     const named = (s) => {
-        const own = namedAfter(s),
-            said =
-                (s.positive ?? "")
-                    .split(WORDS)
-                    .filter(Boolean)
-                    .slice(0, 6)
-                    .join(" ")
-                    .replace(/[.,]+$/, "") || (own === "As it is" ? "" : own);
+        const own = namedAfter(s);
+
+        const said =
+            (s.positive ?? "")
+                .split(WORDS)
+                .filter(Boolean)
+                .slice(0, 6)
+                .join(" ")
+                .replace(/[.,]+$/, "") || (own === "As it is" ? "" : own);
+
         return [said, ...(s.pictures ?? []).map((p) => `#${p}`)].filter(Boolean).join(", ") || "As it is";
     };
+
     return runsOf(
         main,
         sets.map((s) => ({ ...s, title: s.title || named(s) }))
@@ -191,13 +261,22 @@ export function combined(one, other, edit = false) {
     if (
         Object.keys(one.replace ?? {}).some((old) => other.replace?.[old] !== undefined) ||
         (!edit && one.positive && other.positive)
-    )
+    ) {
         return null;
-    const out = { ...one, ...other, title: `${(one.title ?? "").slice(0, 28)} + ${(other.title ?? "").slice(0, 28)}` },
-        both = (key, join) => {
-            if (one[key] && other[key]) out[key] = join(one[key], other[key]);
-        };
-    if (one.replace && other.replace) out.replace = { ...one.replace, ...other.replace };
+    }
+
+    const out = { ...one, ...other, title: `${(one.title ?? "").slice(0, 28)} + ${(other.title ?? "").slice(0, 28)}` };
+
+    const both = (key, join) => {
+        if (one[key] && other[key]) {
+            out[key] = join(one[key], other[key]);
+        }
+    };
+
+    if (one.replace && other.replace) {
+        out.replace = { ...one.replace, ...other.replace };
+    }
+
     both("add", tidyJoin);
     both("negative", tidyJoin);
     both("positive", (a, b) => (a === b ? a : `${a}\n${b}`));
@@ -213,16 +292,24 @@ const tagsIn = (text) =>
 
 /** What stands in a forgeedit block: which pictures, the first is the one to change, and what to change. */
 export function parseEdit(written) {
-    const text = tidied(written),
-        found = {},
-        sets = [];
+    const text = tidied(written);
+    const found = {};
+    const sets = [];
+
     for (const [whole, name, , body] of text.matchAll(TAG)) {
-        if (name.toLowerCase() !== "set")
+        if (name.toLowerCase() !== "set") {
             found[name.toLowerCase().replace("pictures", "picture")] ??= body.replace(/<\/?[a-z]*$/i, "").trim();
-        else if (body.trim() && (/<\/set\s*>$/i.test(whole) || readEdit(body))) sets.push(body.trim());
+        } else if (body.trim() && (/<\/set\s*>$/i.test(whole) || readEdit(body))) {
+            sets.push(body.trim());
+        }
     }
-    if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) return null;
+
+    if (!Object.keys(found).length && !/^\s*<[a-z]*$/i.test(text)) {
+        return null;
+    }
+
     const pictures = tagsIn(found.picture ?? "");
+
     return {
         title: found.title || "Edit",
         text: found.edit ?? "",
@@ -240,10 +327,12 @@ export function view(label, text) {
     if (label === "forgeedit") {
         let e = parseEdit(text);
         const alone = e?.sets?.length === 1 && readEdit(e.sets[0]);
+
         if (alone) {
             // One set is the same as none.
             const { missing, title, count, seed, positive, ...run } = editsOf({ ...e, positive: e.text }, [alone])[0];
-            if (!missing.length)
+
+            if (!missing.length) {
                 e = {
                     ...e,
                     ...run,
@@ -251,35 +340,51 @@ export function view(label, text) {
                     ...(seed === undefined ? {} : { seed: String(seed) }),
                     sets: count > 1 ? [JSON.stringify({ count })] : undefined
                 };
+            }
         }
-        if (e?.seed || e?.sets)
+
+        if (e?.seed || e?.sets) {
             return `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset, e.size ?? "", e.quality ?? "", e.seed ?? "", e.sets ?? []].map((x) => JSON.stringify(x)).join(", ")})`;
+        }
+
         return (
             e &&
             `root = Card([p])\np = ImageEdit(${[e.title, e.text, e.pictures, e.preset, ...(e.size || e.quality ? [e.size ?? "", ...(e.quality ? [e.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`
         );
     }
+
     let p = parse(text);
-    if (!p) return null;
+
+    if (!p) {
+        return null;
+    }
+
     const alone = p.sets?.length === 1 && readSet(p.sets[0]);
+
     if (alone) {
         // One set is the same as none.
         const { missing, title, count, seed, ...run } = runsOf(p, [alone])[0];
-        if (!missing.length)
+
+        if (!missing.length) {
             p = {
                 ...p,
                 ...run,
                 ...(seed === undefined ? {} : { seed: String(seed) }),
                 sets: count > 1 ? [JSON.stringify({ count })] : undefined
             };
+        }
     }
-    if (p.sets)
+
+    if (p.sets) {
         return `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, p.id ?? "", p.preset ?? "", p.seed ?? "", p.size ?? "", p.quality ?? "", p.sets].map((x) => JSON.stringify(x)).join(", ")})`;
+    }
+
     return `root = Card([p])\np = ImagePrompt(${[p.title, p.positive, p.negative, p.ideas, p.type, ...(p.id || p.preset || p.seed || p.size || p.quality ? [p.id ?? "", p.preset ?? "", p.seed ?? "", ...(p.size || p.quality ? [p.size ?? ""] : []), ...(p.quality ? [p.quality] : [])] : [])].map((x) => JSON.stringify(x)).join(", ")})`;
 }
 
 const QUALITY =
     /^(masterpiece|(best|amazing|great|high|good|normal|low|worst|bad) quality|(very )?aesthetic|absurdres|highres|lowres|newest|recent|score_\d\w*|year \d{4}|(rating:)?(safe|general|sensitive|nsfw|questionable|explicit))$/i;
+
 const WHAT = {
     extra: "LoRA or another network",
     wild: "Filled in by chance",
@@ -300,6 +405,7 @@ const ABOUT = {
     look: "((\\w+|\\w+-\\w+) )?(hair|eyes|bangs|braids?|ponytail|twintails|bun|skin|freckles|beard|lips|makeup|smile|expression|dress|skirt|shirt|t-shirt|blouse|sweater|hoodie|jacket|coat|cloak|cape|kimono|yukata|uniform|suit|armou?r|jeans|trousers|pants|shorts|socks|stockings|boots|shoes|gloves|scarf|hat|cap|hood|helmet|crown|glasses|sunglasses|necklace|earrings|jewell?ery|ribbon|umbrella|wings|horns|tail)|smiling|laughing|blush(ing)?|wearing|sitting|standing|walking|running|lying|kneeling|leaning|holding",
     place: "(in|out)doors|((\\w+|\\w+-\\w+) )?(background|streets?|alleys?|roads?|city|cityscape|skyline|town|village|house|room|bedroom|kitchen|cafe|café|bar|shop|office|library|castle|temple|shrine|church|ruins|bridge|station|forest|woods|trees?|jungle|garden|flowers?|park|fields?|meadow|grass|mountains?|hills?|cliffs?|desert|beach|coast(line)?|shore|horizon|ocean|sea|lake|river|waterfall|water|underwater|island|cave|sky|clouds?|stars|space|planet|pavement|asphalt|window|wall|stairs|rooftop|landscape|scenery)|underwater|night|day|daytime|morning|evening|winter|summer|spring|autumn|rain(y|ing)?|rain-soaked|snow(y|ing|fall)?|fog(gy)?|mist(y)?|storm(y)?|wind(y)?|sunny|cloudy|overcast|coral|bubbles"
 };
+
 const SAID = {
     camera: "Camera and framing",
     style: "Style",
@@ -308,6 +414,7 @@ const SAID = {
     look: "Looks, clothes and pose",
     place: "Place, time and weather"
 };
+
 const NAMES = Object.keys(ABOUT);
 const FIND = new RegExp(NAMES.map((n) => `(?<${n}>(?<![\\w-])(?:${ABOUT[n]})(?![\\w-]))`).join("|"), "gi");
 
@@ -319,20 +426,29 @@ const BETWEEN =
 function phraseRuns(piece, found) {
     const runs = [];
     let last = 0;
+
     for (const { at: start, text: whole, about } of found) {
         // The list lets any word stand before some, so it can be "the" in "the ocean".
-        const small = /^(place|light|look)$/.test(about) ? whole.match(/^(\S+)\s+(?=\S)/) : null,
-            skip = small && BETWEEN.test(small[1]) ? small[0].length : 0;
+        const small = /^(place|light|look)$/.test(about) ? whole.match(/^(\S+)\s+(?=\S)/) : null;
+        const skip = small && BETWEEN.test(small[1]) ? small[0].length : 0;
+
         const f = { at: start + skip, text: whole.slice(skip), about };
         let at = f.at;
+
         while (!skip) {
             const before = piece.slice(last, at).match(/([^\s"]+)\s+$/);
-            if (!before || BETWEEN.test(before[1])) break;
+
+            if (!before || BETWEEN.test(before[1])) {
+                break;
+            }
+
             at -= before[0].length;
         }
+
         // Two known words with nothing between them are one phrase, about what the last one says. Only who is in it stays apart.
-        const one = runs.at(-1),
-            gap = one && piece.slice(one.at + one.text.length, at);
+        const one = runs.at(-1);
+        const gap = one && piece.slice(one.at + one.text.length, at);
+
         if (
             one &&
             !gap.trim() &&
@@ -342,9 +458,13 @@ function phraseRuns(piece, found) {
         ) {
             one.text = piece.slice(one.at, f.at + f.text.length);
             one.about = f.about;
-        } else runs.push({ at, text: piece.slice(at, f.at + f.text.length), about: f.about });
+        } else {
+            runs.push({ at, text: piece.slice(at, f.at + f.text.length), about: f.about });
+        }
+
         last = f.at + f.text.length;
     }
+
     return runs;
 }
 
@@ -355,30 +475,69 @@ export function aboutRuns(piece, phrases = false) {
         text: m[0],
         about: NAMES.find((n) => m.groups[n] !== undefined)
     }));
-    if (!found.length) return [{ text: piece }];
+
+    if (!found.length) {
+        return [{ text: piece }];
+    }
+
     const words = piece.split(WORDS);
-    if (words.length <= 3 && !(phrases && words.slice(1).some((w) => BETWEEN.test(w))))
+
+    if (words.length <= 3 && !(phrases && words.slice(1).some((w) => BETWEEN.test(w)))) {
         return [{ text: piece, about: found.at(-1).about }];
-    if (phrases) found = phraseRuns(piece, found);
+    }
+
+    if (phrases) {
+        found = phraseRuns(piece, found);
+    }
+
     const out = [];
     let from = 0;
+
     for (const { at, text, about } of found) {
-        if (at > from) out.push({ text: piece.slice(from, at) });
+        if (at > from) {
+            out.push({ text: piece.slice(from, at) });
+        }
+
         out.push({ text, about });
         from = at + text.length;
     }
-    if (from < piece.length) out.push({ text: piece.slice(from) });
+
+    if (from < piece.length) {
+        out.push({ text: piece.slice(from) });
+    }
+
     return out;
 }
 
 export function kindOf(core) {
-    if (core.startsWith("<")) return "extra";
-    if (/__[\w/-]+__|\{[^{}]*\|[^{}]*\}/.test(core)) return "wild";
-    if (/^[([].*[)\]]$/s.test(core)) return "weighted";
-    if (QUALITY.test(core)) return "quality";
-    if (/^(\d\+?(girl|boy|other)s?|solo)$/i.test(core)) return "subject";
-    if (/^(@|by |artist:)/i.test(core)) return "artist";
-    if (/\\\(/.test(core)) return "named";
+    if (core.startsWith("<")) {
+        return "extra";
+    }
+
+    if (/__[\w/-]+__|\{[^{}]*\|[^{}]*\}/.test(core)) {
+        return "wild";
+    }
+
+    if (/^[([].*[)\]]$/s.test(core)) {
+        return "weighted";
+    }
+
+    if (QUALITY.test(core)) {
+        return "quality";
+    }
+
+    if (/^(\d\+?(girl|boy|other)s?|solo)$/i.test(core)) {
+        return "subject";
+    }
+
+    if (/^(@|by |artist:)/i.test(core)) {
+        return "artist";
+    }
+
+    if (/\\\(/.test(core)) {
+        return "named";
+    }
+
     return core.split(WORDS).length > 5 ? "sentence" : "plain";
 }
 
@@ -386,9 +545,13 @@ const round64 = (n) => Math.floor(n / 64 + 0.5) * 64;
 
 /** A preset with what is usual for its type of model, and without fields that type does not have. plugin.py does the same. */
 export function settled(preset, spec) {
-    if (!preset || !spec) return preset;
-    const kind = preset.kind ?? "",
-        other = new Set(spec.fields.filter((f) => f.only?.kind && !f.only.kind.includes(kind)).map((f) => f.key));
+    if (!preset || !spec) {
+        return preset;
+    }
+
+    const kind = preset.kind ?? "";
+    const other = new Set(spec.fields.filter((f) => f.only?.kind && !f.only.kind.includes(kind)).map((f) => f.key));
+
     return Object.fromEntries(
         Object.entries({ ...spec.usual?.kind?.[kind], ...preset }).filter(([key]) => !other.has(key))
     );
@@ -400,10 +563,15 @@ export const sizesFor = (kind, lists) =>
 
 /** A size for a quality. A listed one is made for the quality marked as `base`, so the others go from there and keep its shape. Any other size goes by its area. */
 export function sized([w, h], quality, list, listed) {
-    if (!quality?.megapixels || (listed && quality.base)) return [w, h];
-    const base = listed && list?.qualities?.find((q) => q.base)?.megapixels,
-        step = list?.step ?? 64;
+    if (!quality?.megapixels || (listed && quality.base)) {
+        return [w, h];
+    }
+
+    const base = listed && list?.qualities?.find((q) => q.base)?.megapixels;
+    const step = list?.step ?? 64;
+
     const by = Math.sqrt(quality.megapixels / (base || (w * h) / 1e6));
+
     return [w, h].map((side) => Math.min(4096, Math.max(64, Math.round((side * by) / step) * step)));
 }
 
@@ -413,6 +581,7 @@ const plainly = (said) =>
         .replace(/-/g, " ")
         .replace(/^["'\s]+|["'\s]+$/g, "")
         .replace(/\s+/g, " ");
+
 /** A size by its name in the list, however the dash is written, and also with the size behind it as the list shows it. */
 const called = (name) =>
     String(name ?? "")
@@ -421,38 +590,50 @@ const called = (name) =>
         .trim()
         .replace(/\s+/g, " ")
         .replace(/(\S) \d{2,5} ?[x×] ?\d{2,5}$/, "$1");
+
 const EXACT = /^(\d{2,5})\s*(?:x|×|\*|by)\s*(\d{2,5})(?: ?(?:px|pixels))?$/;
+
 /** The quality the model asked for. The usual one and one next to an exact size are null, one that is not there undefined. `in_quality` in plugin.py does the same. */
 export function qualityAsked(said, list, size) {
-    const text = plainly(said),
-        found = (list?.qualities ?? []).find((q) => q.label && q.megapixels && plainly(q.label) === text);
+    const text = plainly(said);
+    const found = (list?.qualities ?? []).find((q) => q.label && q.megapixels && plainly(q.label) === text);
+
     return !text ? null : !found ? undefined : found.base || EXACT.test(plainly(size)) ? null : found;
 }
 
 const SOURCE = "source";
+
 /** The size of a changed picture: the shape of the old one, at about 1.05 megapixels or as the quality says. With "source" it stays as large as it is. plugin.py does the same. */
 export function editSize(w, h, megapixels) {
     const by = Math.min(
         megapixels === SOURCE ? 1 : Math.sqrt((megapixels || 1.05) / ((w * h) / 1e6)),
         4096 / Math.max(w, h)
     );
+
     return [w, h].map((side) => Math.min(4096, Math.max(64, Math.floor((side * by) / 16 + 0.5) * 16)));
 }
 
 /** The id of the preset a block names. The model writes its name, the tools of the plugin its id. */
 export const presetNamed = (presets, said) => {
     const plain = (text) =>
-            String(text ?? "")
-                .trim()
-                .replace(/^["'“”]+|["'“”]+$/g, "")
-                .toLowerCase(),
-        wanted = plain(said);
-    if (!wanted) return null;
+        String(text ?? "")
+            .trim()
+            .replace(/^["'“”]+|["'“”]+$/g, "")
+            .toLowerCase();
+
+    const wanted = plain(said);
+
+    if (!wanted) {
+        return null;
+    }
+
     const exact = presets.find((p) => p.id === String(said).trim()) ?? presets.find((p) => plain(p.name) === wanted);
+
     // “Klein 4B” is enough for “Flux: Klein 4B”, as long as no other one fits too.
     const near = presets.filter(
         (p) => plain(p.name) && (plain(p.name).includes(wanted) || wanted.includes(plain(p.name)))
     );
+
     return exact?.id ?? (near.length === 1 ? near[0].id : null);
 };
 
@@ -469,47 +650,75 @@ const SHAPES = {
     ultrawide: "21:9",
     "super ultrawide": "32:9"
 };
+
 /** The size the model asked for: "1280x1280", a name in the list, "3:2" or a shape. Null is that of the preset, undefined is not possible. `wished` in plugin.py does the same. */
 export function wished(said, [w, h], list, most = 4.2) {
     const text = plainly(said);
-    if (!text) return null;
-    const exact = text.match(EXACT),
-        named = !exact && (list?.sizes ?? []).find((s) => s.width && s.height && called(s.label) === called(said));
+
+    if (!text) {
+        return null;
+    }
+
+    const exact = text.match(EXACT);
+    const named = !exact && (list?.sizes ?? []).find((s) => s.width && s.height && called(s.label) === called(said));
+
     let size;
-    if (exact) size = [exact[1], exact[2]].map((n) => Math.floor(Number(n) / 8 + 0.5) * 8);
-    else if (named) size = [named.width, named.height];
-    else {
+
+    if (exact) {
+        size = [exact[1], exact[2]].map((n) => Math.floor(Number(n) / 8 + 0.5) * 8);
+    } else if (named) {
+        size = [named.width, named.height];
+    } else {
         if (
             (text === "square" && Math.abs(w - h) <= 0.05 * h) ||
             (text === "portrait" && h > 1.05 * w) ||
             (text === "landscape" && w > 1.05 * h)
-        )
+        ) {
             return null;
+        }
+
         const ratio = (SHAPES[text] ?? text).match(
             /(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*[:/]\s*(\d{1,2}(?:\.\d+)?)(?![\d.])/
         );
-        let x = Number(ratio?.[1]),
-            y = Number(ratio?.[2]);
-        if (!x || !y) return undefined;
-        if ((/portrait|vertical/.test(text) && x > y) || (text.includes("landscape") && x < y)) [x, y] = [y, x]; // “Portrait 3:2” means 2:3.
+
+        let x = Number(ratio?.[1]);
+        let y = Number(ratio?.[2]);
+
+        if (!x || !y) {
+            return undefined;
+        }
+
+        if ((/portrait|vertical/.test(text) && x > y) || (text.includes("landscape") && x < y)) {
+            [x, y] = [y, x];
+        } // “Portrait 3:2” means 2:3.
+
         const found = (list?.sizes ?? []).find((s) => {
             const m = String(s.label ?? "").match(/(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/);
+
             return s.width && s.height && m && Number(m[1]) * y === Number(m[2]) * x;
         });
+
         const step = list?.step || 64;
+
         size = found
             ? [found.width, found.height]
             : [x / y, y / x].map((by) => Math.max(64, Math.floor(Math.sqrt(w * h * by) / step + 0.5) * step));
     }
+
     return size.every((n) => n >= 64 && n <= 4096) && size[0] * size[1] <= most * 1e6 ? size : undefined;
 }
 
 /** A fixed size for the hires fix was meant for the size of the preset. For another one it is as many times larger. plugin.py does the same. */
 export function byScale(preset, [w, h]) {
-    const x = preset?.hires_width || 0,
-        y = preset?.hires_height || 0;
-    if (!x && !y) return {};
+    const x = preset?.hires_width || 0;
+    const y = preset?.hires_height || 0;
+
+    if (!x && !y) {
+        return {};
+    }
+
     const times = x && y ? Math.sqrt((x * y) / (w * h)) : x ? x / w : y / h;
+
     return {
         hires_width: 0,
         hires_height: 0,
@@ -520,6 +729,7 @@ export function byScale(preset, [w, h]) {
 /** "960x1680", as somebody types it. */
 export function typedSize(text) {
     const m = String(text ?? "").match(/^\s*(\d{2,4})\s*[x×*, ]\s*(\d{2,4})\s*$/i);
+
     return m && [m[1], m[2]].map((n) => Math.min(4096, Math.max(64, Math.round(Number(n) / 8) * 8)));
 }
 
@@ -534,37 +744,57 @@ export const HIRES = [
 /** The typed texts as numbers within their limits. What is empty stays as in the preset. */
 export function ownHires(typed) {
     const out = {};
+
     for (const [key, , least, most, whole] of HIRES) {
         const text = String(typed?.[key] ?? "")
-                .trim()
-                .replace(",", "."),
-            n = Number(text);
-        if (text && !Number.isNaN(n)) out[key] = Math.min(most, Math.max(least, whole ? Math.round(n) : n));
+            .trim()
+            .replace(",", ".");
+
+        const n = Number(text);
+
+        if (text && !Number.isNaN(n)) {
+            out[key] = Math.min(most, Math.max(least, whole ? Math.round(n) : n));
+        }
     }
-    if (typed?.upscaler) out.upscaler = typed.upscaler;
+
+    if (typed?.upscaler) {
+        out.upscaler = typed.upscaler;
+    }
+
     return out;
 }
 
 /** What a quick hires fix changes in a preset. plugin.py does the same. */
 export function hiresOver(pick, list, typed) {
-    if (pick === "off") return { hires: false };
+    if (pick === "off") {
+        return { hires: false };
+    }
+
     if (pick === "own") {
         const own = ownHires(typed);
+
         return { ...own, hires: true, ...(own.hires_scale ? { hires_width: 0, hires_height: 0 } : {}) };
     }
+
     const own = (list ?? []).find((h) => h.id === pick);
-    if (!own) return {};
+
+    if (!own) {
+        return {};
+    }
+
     const { id, name, ...rest } = own;
+
     return { ...rest, hires: true, hires_width: 0, hires_height: 0 };
 }
 
 /** What a preset comes to, each with the part of the preset it belongs to. */
 export function facts(preset, general) {
-    const get = (key) => preset?.[key] ?? general[key],
-        w = get("width"),
-        h = get("height"),
-        out = [];
-    if (preset?.checkpoint)
+    const get = (key) => preset?.[key] ?? general[key];
+    const w = get("width");
+    const h = get("height");
+    const out = [];
+
+    if (preset?.checkpoint) {
         out.push([
             "model",
             preset.checkpoint
@@ -573,39 +803,61 @@ export function facts(preset, general) {
                 .pop()
                 .replace(/\.(safetensors|ckpt|gguf|sft)$/i, "")
         ]);
+    }
+
     let size = `${w} × ${h}`;
+
     if (preset?.hires) {
-        const x = preset.hires_width || 0,
-            y = preset.hires_height || 0,
-            by = preset.hires_scale ?? 2;
+        const x = preset.hires_width || 0;
+        const y = preset.hires_height || 0;
+        const by = preset.hires_scale ?? 2;
+
         size += ` → ${x || y ? `${round64(x || (y * w) / h)} × ${round64(y || (x * h) / w)}` : `${round64(w * by)} × ${round64(h * by)}`}`;
     }
+
     out.push(
         [preset?.hires ? "hires" : "image", size],
         ["image", `${get("steps")} steps`],
         ["image", `CFG ${get("cfg")}`]
     );
-    if (preset?.shift !== undefined)
+
+    if (preset?.shift !== undefined) {
         out.push(["image", `${preset.kind === "Flux.1" ? "Distilled CFG" : "Shift"} ${preset.shift}`]);
-    if (preset?.frames > 1) out.push(["image", `${preset.frames} frames`]);
-    if (preset?.variation > 0) out.push(["vary", `Variation ${preset.variation}`]);
+    }
+
+    if (preset?.frames > 1) {
+        out.push(["image", `${preset.frames} frames`]);
+    }
+
+    if (preset?.variation > 0) {
+        out.push(["vary", `Variation ${preset.variation}`]);
+    }
+
     const found = preset?.adetailer ? (preset.detectors ?? []).filter((d) => d.model && !d.off).length : 0;
-    if (found) out.push(["detail", found > 1 ? `ADetailer × ${found}` : "ADetailer"]);
-    if (preset?.count > 1 || preset?.batch > 1)
+
+    if (found) {
+        out.push(["detail", found > 1 ? `ADetailer × ${found}` : "ADetailer"]);
+    }
+
+    if (preset?.count > 1 || preset?.batch > 1) {
         out.push([
             "image",
             preset.count > 1 && preset.batch > 1
                 ? `${preset.count} × ${preset.batch} pictures`
                 : `${preset.count > 1 ? preset.count : preset.batch} pictures`
         ]);
+    }
+
     return out;
 }
+
 /** The name of a prompt in this chat, which all its versions have. */
 export const idOf = (props) =>
     String(props.id ?? "")
         .trim()
         .toLowerCase()
         .replace(/[\s_]+/g, "-");
+
 export const summary = (preset, general) =>
     facts(preset, general)
         .map(([, text]) => text)
@@ -615,25 +867,41 @@ export const summary = (preset, general) =>
  *  Tags are parted by commas. Sentences are parted at their ends too. Brackets, as in (red hair, long:1.2), stay whole. */
 export function piecesOf(text) {
     const out = [];
-    let depth = 0,
-        from = 0;
+
+    let depth = 0;
+    let from = 0;
+
     const cut = (to) => {
-        const part = text.slice(from, to),
-            core = part.trim();
+        const part = text.slice(from, to);
+        const core = part.trim();
+
         if (!core) {
-            if (part) out.push({ text: part, gap: true });
+            if (part) {
+                out.push({ text: part, gap: true });
+            }
         } else {
             const at = part.indexOf(core);
-            if (at) out.push({ text: part.slice(0, at), gap: true });
+
+            if (at) {
+                out.push({ text: part.slice(0, at), gap: true });
+            }
+
             out.push({ text: core, kind: kindOf(core) });
-            if (at + core.length < part.length) out.push({ text: part.slice(at + core.length), gap: true });
+
+            if (at + core.length < part.length) {
+                out.push({ text: part.slice(at + core.length), gap: true });
+            }
         }
+
         from = to;
     };
+
     for (let i = 0; i < text.length; i++) {
         const c = text[i];
-        if (c === "\\") i++;
-        else if (
+
+        if (c === "\\") {
+            i++;
+        } else if (
             !depth &&
             text.startsWith("BREAK", i) &&
             !/\w/.test(text[i - 1] ?? " ") &&
@@ -643,22 +911,29 @@ export function piecesOf(text) {
             out.push({ text: "BREAK", kind: "break" });
             from = i + 5;
             i += 4;
-        } else if ("([<".includes(c)) depth++;
-        else if (")]>".includes(c)) depth = Math.max(0, depth - 1);
-        else if (!depth && (c === "," || c === "\n" || (/[.;!?]/.test(c) && /\s/.test(text[i + 1] ?? " ")))) {
+        } else if ("([<".includes(c)) {
+            depth++;
+        } else if (")]>".includes(c)) {
+            depth = Math.max(0, depth - 1);
+        } else if (!depth && (c === "," || c === "\n" || (/[.;!?]/.test(c) && /\s/.test(text[i + 1] ?? " ")))) {
             cut(i);
             from = i + 1;
             out.push({ text: c, gap: true });
         }
     }
+
     cut(text.length);
     return out;
 }
 
 /** Comma-separated tags, or ordinary sentences? */
 export function isTags(text) {
-    if (/[.!?](\s|$)/.test(text)) return false;
+    if (/[.!?](\s|$)/.test(text)) {
+        return false;
+    }
+
     const parts = piecesOf(text).filter((p) => !p.gap);
+
     return parts.length > 3 && parts.reduce((n, p) => n + p.text.split(WORDS).length, 0) / parts.length <= 4;
 }
 
@@ -678,24 +953,34 @@ export function changesBetween(before, now, always = false) {
                 .filter((p) => !p.gap)
                 .map((p) => p.text)
         );
-    const old = words(before),
-        next = words(now);
-    if (before === now || !old.size || !next.size) return null;
+
+    const old = words(before);
+    const next = words(now);
+
+    if (before === now || !old.size || !next.size) {
+        return null;
+    }
+
     const alike = (a, b) => {
-        const x = new Set(same(a).split(" ")),
-            y = new Set(same(b).split(" "));
+        const x = new Set(same(a).split(" "));
+        const y = new Set(same(b).split(" "));
+
         return [...x].filter((w) => y.has(w)).length / Math.max(x.size, y.size);
     };
-    const added = [...next].filter((p) => !old.has(p)),
-        gone = [...old].filter((p) => !next.has(p));
+
+    const added = [...next].filter((p) => !old.has(p));
+    const gone = [...old].filter((p) => !next.has(p));
+
     // A long sentence with one word changed is still the same prompt.
     const kept = [...next].filter((p) => old.has(p) || [...old].some((o) => alike(o, p) >= 0.5)).length;
+
     return !always && kept / next.size < 0.4 ? null : { added: new Set(added), gone };
 }
 
 /** Whether at least half of the words of both are the same, so that showing what changed says something. */
 export function muchAlike(before, now) {
     const [old, next] = [before, now].map((t) => new Set(t.split(WORDS).map(bare).filter(Boolean)));
+
     return [...next].filter((w) => old.has(w)).length >= Math.max(old.size, next.size) / 2;
 }
 
@@ -703,24 +988,37 @@ const bare = (word) => word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]
 
 /** A piece in runs of words, each new or known from the piece among `others` that is most alike. All is new when none is. */
 export function newWords(piece, others) {
-    const own = piece.split(/(\s+)/),
-        names = new Set(own.map(bare).filter(Boolean));
-    let best = null,
-        most = 0.3;
+    const own = piece.split(/(\s+)/);
+    const names = new Set(own.map(bare).filter(Boolean));
+
+    let best = null;
+    let most = 0.3;
+
     for (const other of others) {
-        const words = new Set(other.split(WORDS).map(bare).filter(Boolean)),
-            share = [...names].filter((w) => words.has(w)).length / Math.max(names.size, words.size);
-        if (share >= most) [best, most] = [words, share];
+        const words = new Set(other.split(WORDS).map(bare).filter(Boolean));
+        const share = [...names].filter((w) => words.has(w)).length / Math.max(names.size, words.size);
+
+        if (share >= most) {
+            [best, most] = [words, share];
+        }
     }
+
     const runs = [];
+
     for (const part of own) {
         const fresh = bare(part) ? !best?.has(bare(part)) : null; // Spaces go with what stands before them.
-        if (runs.length && (fresh === null || fresh === runs.at(-1).fresh)) runs.at(-1).text += part;
-        else runs.push({ text: part, fresh: fresh ?? false });
+
+        if (runs.length && (fresh === null || fresh === runs.at(-1).fresh)) {
+            runs.at(-1).text += part;
+        } else {
+            runs.push({ text: part, fresh: fresh ?? false });
+        }
     }
+
     // The space after new words is not new.
     return runs.flatMap((r) => {
         const end = r.fresh ? r.text.match(/\s+$/)?.[0] : "";
+
         return end
             ? [
                   { text: r.text.slice(0, -end.length), fresh: true },
@@ -735,21 +1033,30 @@ export function weigh(piece, by) {
     const found =
         piece.match(/^\((.*):([\d.]+)\)$/s) ??
         (/^\([^()]*\)$/s.test(piece) ? [0, piece.slice(1, -1), 1.1] : [0, piece, 1]);
+
     const weight = Math.round(Math.min(2, Math.max(0.1, Number(found[2]) + by)) * 10) / 10;
+
     return weight === 1 ? found[1] : `(${found[1]}:${weight})`;
 }
 
 /** Takes a piece out, with the comma that belonged to it. */
 export function without(pieces, at) {
     const rest = pieces.slice();
-    let from = at,
-        count = 1;
-    while (rest[from + count]?.gap && !rest[from + count].text.includes("\n") && count < 3) count++;
-    if (from + count >= rest.length)
+
+    let from = at;
+    let count = 1;
+
+    while (rest[from + count]?.gap && !rest[from + count].text.includes("\n") && count < 3) {
+        count++;
+    }
+
+    if (from + count >= rest.length) {
         while (rest[from - 1]?.gap && !rest[from - 1].text.includes("\n")) {
             from--;
             count++;
         }
+    }
+
     rest.splice(from, count);
     return rest.map((p) => p.text).join("");
 }
@@ -757,14 +1064,17 @@ export function without(pieces, at) {
 /** The part of some runs from one place to another. */
 export function cutRuns(runs, from, to) {
     let at = 0;
+
     return runs.flatMap((r) => {
         const text = r.text.slice(Math.max(0, from - at), Math.max(0, to - at));
+
         at += r.text.length;
         return text ? [{ ...r, text }] : [];
     });
 }
 
 const nameOnly = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
 const asWords = (text) =>
     new RegExp(`(?<![\\p{L}\\p{N}])${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
 
@@ -777,54 +1087,74 @@ export const filled = (template, picks, values) =>
 
 /** The same in parts, `name` with those that an option filled. */
 export function filledParts(template, picks, values = {}) {
-    const place = /\{\{([^{}]+)\}\}|\{([^{}]+)\}/g,
-        names = Object.keys(picks),
-        left = new Set(names),
-        given = new Map();
+    const place = /\{\{([^{}]+)\}\}|\{([^{}]+)\}/g;
+    const names = Object.keys(picks);
+    const left = new Set(names);
+    const given = new Map();
+
     const places = [...new Set([...template.matchAll(place)].map((m) => (m[1] ?? m[2]).trim()))];
     const byName = (p, n) => nameOnly(p) === nameOnly(n);
+
     const give = (fits) => {
         for (const p of places) {
             const name = given.has(p) ? undefined : names.find((n) => (left.has(n) || fits === byName) && fits(p, n));
+
             if (name !== undefined) {
                 given.set(p, name);
                 left.delete(name);
             }
         }
     };
+
     give(byName);
     give((p, n) => p.split("|").some((v) => (values[n] ?? []).some((x) => nameOnly(x) === nameOnly(v)))); // {red|blue}
+
     give((p, n) =>
         [
             [p, n],
             [n, p]
         ].some(([a, b]) => nameOnly(a).length > 2 && nameOnly(b).startsWith(nameOnly(a)))
     ); // {light} for "lighting"
+
     // {angle} for "Camera angle", {lights} for "Lighting": one word of each begins alike.
     const words = (name) =>
         name
             .toLowerCase()
             .split(/[^\p{L}\p{N}]+/u)
             .filter((w) => w.length > 2);
+
     const kin = (a, b) => {
         let n = 0;
-        while (n < a.length && a[n] === b[n]) n++;
+
+        while (n < a.length && a[n] === b[n]) {
+            n++;
+        }
+
         return n >= Math.min(4, a.length, b.length) && n >= Math.min(a.length, b.length) - 2;
     };
+
     give((p, n) => words(p).some((a) => words(n).some((b) => kin(a, b))));
+
     // The rest have other names altogether, such as {hero} for "Subject". They come in the same order in both.
-    if (left.size) give((p) => !p.includes("|"));
+    if (left.size) {
+        give((p) => !p.includes("|"));
+    }
+
     // The values are put in last, so that nothing in them is taken for a place.
-    const spots = [],
-        keep = (name) => `\u0001${spots.push({ text: picks[name], name }) - 1}\u0001`;
+    const spots = [];
+    const keep = (name) => `\u0001${spots.push({ text: picks[name], name }) - 1}\u0001`;
+
     let text = template.replace(place, (whole, a, b) => {
         const name = given.get((a ?? b).trim());
+
         return name === undefined ? ((a ?? b).includes("|") ? whole : (a ?? b)) : keep(name);
     }); // A place that nothing fills is a word, as Forge would read the braces too.
+
     for (const name of left) {
         const written = [`[${name}]`, `<${name}>`, `$${name}`].find((w) =>
             text.toLowerCase().includes(w.toLowerCase())
         );
+
         // Or the template is a whole prompt, with one of the values in it already.
         const there = written
             ? null
@@ -832,10 +1162,16 @@ export function filledParts(template, picks, values = {}) {
                   .sort((a, b) => b.length - a.length)
                   .map((v) => v && asWords(v).exec(text))
                   .find(Boolean);
+
         const at = written ? text.toLowerCase().indexOf(written.toLowerCase()) : there ? there.index : -1;
-        if (at >= 0) text = text.slice(0, at) + keep(name) + text.slice(at + (written ?? there[0]).length);
-        else text = `${text.replace(/[\s,]+$/, "")}, ${keep(name)}`;
+
+        if (at >= 0) {
+            text = text.slice(0, at) + keep(name) + text.slice(at + (written ?? there[0]).length);
+        } else {
+            text = `${text.replace(/[\s,]+$/, "")}, ${keep(name)}`;
+        }
     }
+
     return text
         .split("\u0001")
         .map((part, n) => (n % 2 ? spots[part] : { text: part }))
@@ -860,34 +1196,39 @@ export default function components({
 
     /** The prompt with its pieces to click. Commas are faint, and what a piece does gives it its colour. Sentences are left as text. */
     const COLOURS = { "Whole phrases": "phrase", Green: "green", None: "none" }; // Else word by word.
+
     function Viewer({ text, colours, added, gone = [], picked, onPick, label, fills, onFill }) {
         const pieces = useMemo(() => piecesOf(text), [text]);
-        const how = COLOURS[colours] ?? "word",
-            byMeaning = how === "word" || how === "phrase";
+
+        const how = COLOURS[colours] ?? "word";
+        const byMeaning = how === "word" || how === "phrase";
+
         const told = (runs) =>
             runs.map((r, n) =>
                 r.about ? h("span", { key: n, className: `is-${r.about}`, title: SAID[r.about] }, r.text) : r.text
             );
+
         let place = 0; // Where the next piece begins in the text.
+
         /** What is new cuts through a phrase without changing its colour. */
         const drawn = (p) => {
-            const from = place,
-                to = (place += p.text.length);
+            const from = place;
+            const to = (place += p.text.length);
+
             if (fills) {
                 const cuts = [
-                        ...new Set([
-                            from,
-                            to,
-                            ...fills.flatMap((f) => [f.from, f.to]).filter((x) => x > from && x < to)
-                        ])
-                    ].sort((a, b) => a - b),
-                    runs =
-                        byMeaning && (p.kind === "plain" || p.kind === "sentence")
-                            ? aboutRuns(p.text, how === "phrase")
-                            : [{ text: p.text }];
+                    ...new Set([from, to, ...fills.flatMap((f) => [f.from, f.to]).filter((x) => x > from && x < to)])
+                ].sort((a, b) => a - b);
+
+                const runs =
+                    byMeaning && (p.kind === "plain" || p.kind === "sentence")
+                        ? aboutRuns(p.text, how === "phrase")
+                        : [{ text: p.text }];
+
                 return cuts.slice(1).map((end, n) => {
-                    const start = cuts[n],
-                        fill = fills.find((f) => f.from <= start && f.to >= end);
+                    const start = cuts[n];
+                    const fill = fills.find((f) => f.from <= start && f.to >= end);
+
                     return fill
                         ? h(
                               "mark",
@@ -902,19 +1243,27 @@ export default function components({
                         : h(React.Fragment, { key: n }, told(cutRuns(runs, start - from, end - from)));
                 });
             }
+
             const runs =
                 byMeaning && (p.kind === "plain" || p.kind === "sentence")
                     ? aboutRuns(p.text, how === "phrase")
                     : [{ text: p.text }];
-            if (!added?.has(p.text)) return told(runs);
+
+            if (!added?.has(p.text)) {
+                return told(runs);
+            }
+
             let at = 0;
+
             return newWords(p.text, gone).map((r, n) => {
                 const part = told(cutRuns(runs, at, (at += r.text.length)));
+
                 return r.fresh
                     ? h("ins", { key: n, title: "New since the last version" }, part)
                     : h(React.Fragment, { key: n }, part);
             });
         };
+
         return h(
             "p",
             { className: `forge-text ${isTags(text) ? "tags" : "prose"} by-${how}`, "aria-label": label },
@@ -953,6 +1302,7 @@ export default function components({
     }
 
     const LAST = "forge.preset"; // The one picked last in this browser goes on for the next prompts.
+
     const lastPick = () => {
         try {
             return localStorage.getItem(LAST);
@@ -964,13 +1314,19 @@ export default function components({
     /** The names Forge has, asked for once they are needed. Without them, those in the settings. */
     function useUpscalers(block, wanted) {
         const [found, setFound] = useState([]);
+
         useEffect(() => {
             let here = true;
-            if (wanted) void block.choices().then((lists) => here && setFound(lists.upscalers ?? []));
+
+            if (wanted) {
+                void block.choices().then((lists) => here && setFound(lists.upscalers ?? []));
+            }
+
             return () => {
                 here = false;
             };
         }, [wanted]);
+
         return found.length
             ? found
             : [...(block.settings.presets ?? []), ...(block.settings.quick_hires ?? [])].flatMap(
@@ -978,8 +1334,8 @@ export default function components({
               );
     }
 
-    const LAST_EDIT = "forge.edit",
-        MOST = 4; // More pictures than that only confuse the models there are.
+    const LAST_EDIT = "forge.edit";
+    const MOST = 4; // More pictures than that only confuse the models there are.
 
     /** The buttons that start something, the main one last. */
     const Go = ({ actions, off, go }) =>
@@ -1016,84 +1372,120 @@ export default function components({
     /** Changes a picture that is there, by an instruction. The size comes from the picture. */
     function Edit({ props, within, onGrow }) {
         const now = useRef({});
-        const title = props.title || "Edit",
-            written = props.text ?? "",
-            block = useBlock("forge");
-        const [own, setOwn] = useSaved(`${title}: instruction`, null),
-            text = own ?? written;
-        const [shut, setFolded] = useFolded("forge", title),
-            folded = !within && shut; // Inside a card with sets, that one folds.
+
+        const title = props.title || "Edit";
+        const written = props.text ?? "";
+        const block = useBlock("forge");
+
+        const [own, setOwn] = useSaved(`${title}: instruction`, null);
+        const text = own ?? written;
+
+        const [shut, setFolded] = useFolded("forge", title);
+        const folded = !within && shut; // Inside a card with sets, that one folds.
+
         const [picks, setPicks] = useSaved(`${title}: pictures`, {});
-        const [ownTags, setOwnTags] = useSaved(`${title}: which`, null),
-            [adding, setAdding] = useState(false),
-            [uploading, setUploading] = useState(false);
+
+        const [ownTags, setOwnTags] = useSaved(`${title}: which`, null);
+        const [adding, setAdding] = useState(false);
+        const [uploading, setUploading] = useState(false);
+
         const tags = ownTags ?? props.pictures ?? [];
-        const [saved, setSaved] = useSaved(`${title}: preset`, null),
-            [picked, setQuality] = useSaved(`${title}: quality`, "asked"),
-            [size_, setSize] = useSaved(`${title}: size`, "asked");
-        const [seed, setSeed] = useSaved(`${title}: seed`, props.seed ?? ""),
-            [count, setCount] = useSaved(`${title}: batches`, props.count > 1 ? String(Math.min(props.count, 16)) : "");
-        const [sent, setSent] = useState(false),
-            [real, setReal] = useState(null);
+
+        const [saved, setSaved] = useSaved(`${title}: preset`, null);
+        const [picked, setQuality] = useSaved(`${title}: quality`, "asked");
+        const [size_, setSize] = useSaved(`${title}: size`, "asked");
+
+        const [seed, setSeed] = useSaved(`${title}: seed`, props.seed ?? "");
+
+        const [count, setCount] = useSaved(
+            `${title}: batches`,
+            props.count > 1 ? String(Math.min(props.count, 16)) : ""
+        );
+
+        const [sent, setSent] = useState(false);
+        const [real, setReal] = useState(null);
+
         const found = tags
             .map((tag) => ({ tag, ...block.picture(tag) }))
             .map((p) => ({
                 ...p,
                 one: p.images?.find((i) => i.tag === picks[p.tag]) ?? (p.images?.length === 1 ? p.images[0] : undefined)
             }));
-        const spec = block.fields.find((f) => f.key === "presets"),
-            all = (block.settings.presets ?? []).map((p) => settled(p, spec)),
-            able = all.filter(canEdit);
-        const results = block.results(title),
-            used = results.at(-1)?.data?.Preset,
-            by = (name) => able.find((p) => p.name === name)?.id;
+
+        const spec = block.fields.find((f) => f.key === "presets");
+        const all = (block.settings.presets ?? []).map((p) => settled(p, spec));
+        const able = all.filter(canEdit);
+
+        const results = block.results(title);
+        const used = results.at(-1)?.data?.Preset;
+        const by = (name) => able.find((p) => p.name === name)?.id;
+
         let last = null;
+
         try {
             last = localStorage.getItem(LAST_EDIT);
         } catch {
             /* Then without. */
         }
+
         const wanted = presetNamed(able, props.preset);
+
         const pick =
             [saved, wanted, by(used), block.settings.default_edit, by(found[0]?.data?.Preset), last].find(
                 (id) => id && able.some((p) => p.id === id)
             ) ??
             able[0]?.id ??
             "";
-        const preset = able.find((p) => p.id === pick),
-            list = sizesFor(preset?.kind, block.settings.sizes);
-        const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels),
-            sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
-        const said = plainly(props.quality),
-            quality =
-                picked !== "asked"
-                    ? picked
-                    : said === SOURCE
-                      ? `auto:${SOURCE}`
-                      : (qualities.find((q) => plainly(q.label) === said)?.label ?? "");
+
+        const preset = able.find((p) => p.id === pick);
+        const list = sizesFor(preset?.kind, block.settings.sizes);
+
+        const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels);
+        const sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
+
+        const said = plainly(props.quality);
+
+        const quality =
+            picked !== "asked"
+                ? picked
+                : said === SOURCE
+                  ? `auto:${SOURCE}`
+                  : (qualities.find((q) => plainly(q.label) === said)?.label ?? "");
+
         const better =
             quality === `auto:${SOURCE}` ? { megapixels: SOURCE } : qualities.find((q) => q.label === quality);
+
         // Another shape than that of the picture, by the model or by hand.
-        const wish = real ? wished(props.size, editSize(...real), list, block.settings.megapixels || undefined) : null,
-            listed = sizes.find((s) => s.label === size_);
-        const other = size_ === "asked" ? wish : listed ? [listed.width, listed.height] : null,
-            inList = other && sizes.some((s) => s.width === other[0] && s.height === other[1]);
+        const wish = real ? wished(props.size, editSize(...real), list, block.settings.megapixels || undefined) : null;
+        const listed = sizes.find((s) => s.label === size_);
+
+        const other = size_ === "asked" ? wish : listed ? [listed.width, listed.height] : null;
+        const inList = other && sizes.some((s) => s.width === other[0] && s.height === other[1]);
+
         const exact = size_ === "asked" && picked === "asked" && EXACT.test(plainly(props.size));
+
         const reshaped = (q) =>
             sized(other, q?.megapixels === SOURCE || exact ? undefined : q, list, inList).map((n) =>
                 Math.max(64, Math.floor(n / 16 + 0.5) * 16)
             );
+
         const sizeWith = (megapixels, q) => (other ? reshaped(q) : editSize(...real, megapixels)).join(" × ");
-        const size = real && (other ? reshaped(better) : editSize(...real, better?.megapixels)),
-            suffix = preset?.edit_suffix?.trim();
-        const steps = preset?.edit_steps ?? preset?.steps ?? block.settings.steps,
-            cfg = preset?.edit_cfg ?? preset?.cfg ?? block.settings.cfg;
-        const lacks = !preset || !text.trim() || !found.length || found.some((p) => !p.one),
-            off = block.live || sent || lacks;
+
+        const size = real && (other ? reshaped(better) : editSize(...real, better?.megapixels));
+        const suffix = preset?.edit_suffix?.trim();
+
+        const steps = preset?.edit_steps ?? preset?.steps ?? block.settings.steps;
+        const cfg = preset?.edit_cfg ?? preset?.cfg ?? block.settings.cfg;
+
+        const lacks = !preset || !text.trim() || !found.length || found.some((p) => !p.one);
+        const off = block.live || sent || lacks;
+
         const lastSeed = results.filter((e) => e.status === "done" && e.data?.Seed !== undefined).at(-1)?.data.Seed;
+
         const go = async (action, together) => {
             setSent(true);
             const scene = found[0].tag.match(/^forge:(.+?)-\d+(?:\.\d+)?$/)?.[1];
+
             await block.run(action, {
                 text,
                 title,
@@ -1108,8 +1500,10 @@ export default function components({
                     ...(other ? { width: size[0], height: size[1] } : better ? { megapixels: better.megapixels } : {})
                 }
             });
+
             setSent(false);
         };
+
         // Another shape is only known once the picture is there to be measured.
         (
             within?.tell ??
@@ -1129,25 +1523,37 @@ export default function components({
                 ...(seed === (props.seed ?? "") || seed === "" ? {} : { seed: Number(seed) })
             }
         });
+
         const others = adding ? block.pictures().filter((p) => !found.some((f) => f.one?.tag === p.tag)) : [];
+
         const bring = async (files) => {
             setUploading(true);
+
             try {
                 const added = [];
-                for (const file of [...files].slice(0, MOST - found.length)) added.push(await block.add(file));
+
+                for (const file of [...files].slice(0, MOST - found.length)) {
+                    added.push(await block.add(file));
+                }
+
                 setOwnTags([...tags, ...added]);
                 setAdding(false);
             } catch (error) {
                 block.notify(error.message);
             }
+
             setUploading(false);
         };
+
         const swap = (n, to) => {
             const next = [...tags];
+
             [next[n], next[to]] = [next[to], next[n]];
             setOwnTags(next);
         };
+
         const made = !within && h(Made, { key: "made", plugin: "forge", source: title, folded });
+
         return h(
             "section",
             {
@@ -1231,7 +1637,9 @@ export default function components({
                                                       ? `Image ${n + 1}: ${p.label}`
                                                       : `To change: ${p.label}`,
                                               onLoad: (e) => {
-                                                  if (!n) setReal([e.target.naturalWidth, e.target.naturalHeight]);
+                                                  if (!n) {
+                                                      setReal([e.target.naturalWidth, e.target.naturalHeight]);
+                                                  }
                                               }
                                           })
                                         : p.images?.length > 1
@@ -1280,6 +1688,7 @@ export default function components({
                                                     className: "link",
                                                     onClick: () => {
                                                         const { [p.tag]: _, ...rest } = picks;
+
                                                         setPicks(rest);
                                                     }
                                                 },
@@ -1354,8 +1763,12 @@ export default function components({
                                         disabled: uploading,
                                         onChange: (e) => {
                                             const files = [...e.target.files];
+
                                             e.target.value = "";
-                                            if (files.length) void bring(files);
+
+                                            if (files.length) {
+                                                void bring(files);
+                                            }
                                         }
                                     })
                                 ),
@@ -1507,6 +1920,7 @@ export default function components({
                                               disabled: block.live,
                                               onChange: (e) => {
                                                   const typed = e.target.value.replace(/\D/g, "").slice(0, 10);
+
                                                   setSeed(typed && String(Math.min(Number(typed), 4294967295)));
                                               }
                                           })
@@ -1539,6 +1953,7 @@ export default function components({
                                           disabled: block.live,
                                           onChange: (e) => {
                                               const typed = Number(e.target.value.replace(/\D/g, "").slice(0, 2));
+
                                               setCount(typed ? String(Math.min(typed, 16)) : "");
                                           }
                                       })
@@ -1556,6 +1971,7 @@ export default function components({
                                           disabled: block.live,
                                           onChange: (e) => {
                                               setSaved(e.target.value);
+
                                               try {
                                                   localStorage.setItem(LAST_EDIT, e.target.value);
                                               } catch {
@@ -1593,11 +2009,13 @@ export default function components({
 
     /** The id of the preset that a card uses. */
     const pickFor = (block, title, saved, wanted) => {
-        const presets = block.settings.presets ?? [],
-            known = (id) => id === "" || presets.some((p) => p.id === id);
+        const presets = block.settings.presets ?? [];
+        const known = (id) => id === "" || presets.some((p) => p.id === id);
+
         // A card shows what it was made with, whatever is picked further down later.
-        const used = block.results(title).at(-1)?.data?.Preset,
-            own = presets.find((p) => p.name === used)?.id ?? null;
+        const used = block.results(title).at(-1)?.data?.Preset;
+        const own = presets.find((p) => p.name === used)?.id ?? null;
+
         return (
             [saved, presetNamed(presets, wanted), own, block.settings.default_preset || null, lastPick()].find(
                 (id) => id !== null && known(id)
@@ -1630,57 +2048,77 @@ export default function components({
         shared,
         among
     }) {
-        const block = useBlock("forge"),
-            menu = useMenu(),
-            [opened, setOpened] = useState(false);
+        const block = useBlock("forge");
+        const menu = useMenu();
+        const [opened, setOpened] = useState(false);
+
         const presets = block.settings.presets ?? [];
+
         const useOwn = (name, initial) => {
             const own = useSaved(`${title}: ${name}`, initial);
+
             return shared?.set[name] ?? own;
         };
-        const [saved, setSaved] = useOwn("preset", null),
-            named = presetNamed(presets, wanted),
-            pick = pickFor(block, title, saved, wanted);
+
+        const [saved, setSaved] = useOwn("preset", null);
+        const named = presetNamed(presets, wanted);
+        const pick = pickFor(block, title, saved, wanted);
+
         const preset = settled(
             presets.find((p) => p.id === pick),
             block.fields.find((f) => f.key === "presets")
         );
+
         // By their names, so that they stay when a preset for another type of model is picked.
-        const [size, setSize] = useOwn("size", "asked"),
-            [quality, setQuality] = useOwn("quality", "asked");
-        const [ownSize, setOwnSize] = useOwn("own size", ""),
-            [hires, setHires] = useOwn("hires", "");
-        const [typedHires, setTypedHires] = useOwn("own hires", {}),
-            upscalers = useUpscalers(block, hires === "own");
-        const list = sizesFor(preset?.kind, block.settings.sizes),
-            sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
+        const [size, setSize] = useOwn("size", "asked");
+        const [quality, setQuality] = useOwn("quality", "asked");
+
+        const [ownSize, setOwnSize] = useOwn("own size", "");
+        const [hires, setHires] = useOwn("hires", "");
+
+        const [typedHires, setTypedHires] = useOwn("own hires", {});
+        const upscalers = useUpscalers(block, hires === "own");
+
+        const list = sizesFor(preset?.kind, block.settings.sizes);
+        const sizes = (list?.sizes ?? []).filter((s) => s.label && s.width && s.height);
+
         const qualities = (list?.qualities ?? []).filter((q) => q.label && q.megapixels);
-        const listed = sizes.find((s) => s.label === size),
-            usualSize = [preset?.width ?? block.settings.width, preset?.height ?? block.settings.height];
+
+        const listed = sizes.find((s) => s.label === size);
+        const usualSize = [preset?.width ?? block.settings.width, preset?.height ?? block.settings.height];
+
         const wish = wished(asked, usualSize, list, block.settings.megapixels || undefined);
+
         const start =
             size === "asked"
                 ? (wish ?? usualSize)
                 : listed
                   ? [listed.width, listed.height]
                   : (size === "own" && typedSize(ownSize)) || usualSize;
+
         const inList = !!listed || sizes.some((s) => s.width === start[0] && s.height === start[1]); // Then it is made for the usual quality.
-        const most = (block.settings.megapixels || 4.2) * 1e6,
-            wanted_ = qualityAsked(askedQuality, list, size === "asked" ? asked : ""),
-            [bw, bh] = sized(start, wanted_, list, inList),
-            noQuality = wanted_ === undefined || (wanted_ && bw * bh > most);
+
+        const most = (block.settings.megapixels || 4.2) * 1e6;
+        const wantedQuality = qualityAsked(askedQuality, list, size === "asked" ? asked : "");
+        const [bw, bh] = sized(start, wantedQuality, list, inList);
+        const noQuality = wantedQuality === undefined || (wantedQuality && bw * bh > most);
+
         const better =
-            (quality === "asked" ? !noQuality && wanted_ : qualities.find((q) => q.label === quality)) ||
+            (quality === "asked" ? !noQuality && wantedQuality : qualities.find((q) => q.label === quality)) ||
             (inList && qualities.find((q) => q.base)) ||
             undefined;
+
         const [width, height] = sized(start, better, list, inList);
+
         const over = {
             ...(width !== usualSize[0] || height !== usualSize[1]
                 ? { width, height, ...byScale(preset, usualSize) }
                 : {}),
             ...hiresOver(hires, block.settings.quick_hires, typedHires)
         };
+
         const shapes = [...new Set(sizes.map((s) => s.label.split(/\s[—–-]\s/)[0]))];
+
         const choose = (label, value, set, about, options) =>
             h(
                 "label",
@@ -1697,10 +2135,13 @@ export default function components({
                     options
                 )
             );
+
         const deaf = negative && (preset?.cfg ?? block.settings.cfg) <= 1;
         const [seed, setSeed] = useOwn("seed", firstSeed ?? "");
-        const [count, setCount] = useOwn("batches", firstCount ? String(firstCount) : ""),
-            [batch, setBatch] = useOwn("batch size", firstCount ? "1" : "");
+
+        const [count, setCount] = useOwn("batches", firstCount ? String(firstCount) : "");
+        const [batch, setBatch] = useOwn("batch size", firstCount ? "1" : "");
+
         const many = (label, short, value, set, usual, most, about) =>
             h(
                 "label",
@@ -1715,20 +2156,26 @@ export default function components({
                     disabled: block.live,
                     onChange: (e) => {
                         const typed = Number(e.target.value.replace(/\D/g, "").slice(0, 2));
+
                         set(typed ? String(Math.min(typed, most)) : "");
                     }
                 })
             );
-        const [vary, setVary] = useOwn("variation", ""),
-            varies = vary === "" || Number.isNaN(Number(vary)) ? {} : { variation: Math.min(1, Number(vary)) };
+
+        const [vary, setVary] = useOwn("variation", "");
+        const varies = vary === "" || Number.isNaN(Number(vary)) ? {} : { variation: Math.min(1, Number(vary)) };
+
         const last = block
             .results(title)
             .filter((e) => e.status === "done" && e.data?.Seed !== undefined)
             .at(-1)?.data.Seed;
+
         const [sent, setSent] = useState(false);
+
         /** `together`: one of several that are started at once, with the seed for those that have none. */
         const go = async (action, together = {}) => {
             setSent(true);
+
             await block.run(action, {
                 text,
                 title,
@@ -1749,8 +2196,10 @@ export default function components({
                     ...("hires" in over ? { hires: hires === "own" ? ownHires(typedHires) : hires } : {})
                 }
             });
+
             setSent(false);
         };
+
         const told = {
             go,
             preset: pick,
@@ -1768,12 +2217,18 @@ export default function components({
                 ...(seed === (firstSeed ?? "") || seed === "" ? {} : { seed: Number(seed) })
             }
         };
+
         (within?.tell ?? tell)?.(told);
         among?.tell(title, told);
         const made = !within && !shared && h(Made, { key: "made", plugin: "forge", source: title, folded });
-        if (folded) return h(React.Fragment, null, made); // The same one as below, so that it notices.
-        const off = block.live || sent || !text.trim(),
-            actions = block.actions.filter((a) => !a.for);
+
+        if (folded) {
+            return h(React.Fragment, null, made);
+        } // The same one as below, so that it notices.
+
+        const off = block.live || sent || !text.trim();
+        const actions = block.actions.filter((a) => !a.for);
+
         const fields = h(
             React.Fragment,
             null,
@@ -1786,7 +2241,10 @@ export default function components({
                         listed || size === "own" || (size === "asked" && wish) ? size : "",
                         (to) => {
                             setSize(to);
-                            if (!to) setQuality("");
+
+                            if (!to) {
+                                setQuality("");
+                            }
                         }, // Then all is as in the preset again.
                         "In place of the size of the preset, before the hires fix. The list is in the settings.",
                         [
@@ -1807,6 +2265,7 @@ export default function components({
                                             `${s.label}, ${sized([s.width, s.height], better, list, true).join(" × ")}`
                                         )
                                     );
+
                                 return of.length > 1 ? h("optgroup", { key: shape, label: shape }, of) : of;
                             }),
                             h("option", { key: "own", value: "own" }, "Another size…")
@@ -1832,8 +2291,9 @@ export default function components({
                             !(inList && qualities.some((q) => q.base)) &&
                                 h("option", { key: "", value: "" }, "As it is"),
                             qualities.map((q) => {
-                                const to = sized(start, q, list, inList),
-                                    by = Math.round((to[0] / start[0]) * 100) / 100;
+                                const to = sized(start, q, list, inList);
+                                const by = Math.round((to[0] / start[0]) * 100) / 100;
+
                                 return h(
                                     "option",
                                     { key: q.id, value: q.label },
@@ -1925,6 +2385,7 @@ export default function components({
                             disabled: block.live,
                             onChange: (e) => {
                                 const typed = e.target.value.replace(/\D/g, "").slice(0, 10);
+
                                 setSeed(typed && String(Math.min(Number(typed), 4294967295)));
                             }
                         })
@@ -1963,6 +2424,7 @@ export default function components({
                                 .replace(",", ".")
                                 .replace(/[^\d.]/g, "")
                                 .slice(0, 4);
+
                             setVary(Number(typed) > 1 ? "1" : typed);
                         }
                     })
@@ -1988,6 +2450,7 @@ export default function components({
                     )
             )
         );
+
         const ofPreset =
             presets.length > 0 &&
             h(
@@ -1999,6 +2462,7 @@ export default function components({
                     disabled: block.live,
                     onChange: (e) => {
                         setSaved(e.target.value);
+
                         try {
                             localStorage.setItem(LAST, e.target.value);
                         } catch {
@@ -2009,9 +2473,11 @@ export default function components({
                 presets.map((p) => h("option", { key: p.id, value: p.id }, p.name)),
                 h("option", { value: "" }, "No preset")
             );
-        const differs = among?.own.includes(title),
-            [first, ...rest] = actions.filter((a) => a.attach !== "reference"),
-            refer = actions.filter((a) => a.attach === "reference");
+
+        const differs = among?.own.includes(title);
+        const [first, ...rest] = actions.filter((a) => a.attach !== "reference");
+        const refer = actions.filter((a) => a.attach === "reference");
+
         const small =
             among &&
             h(
@@ -2067,6 +2533,7 @@ export default function components({
                         )
                 )
             );
+
         return h(
             React.Fragment,
             null,
@@ -2138,46 +2605,65 @@ export default function components({
 
     function Prompt({ props, within, onGrow }) {
         const now = useRef({});
-        const title = props.title || "Image prompt",
-            written = props.positive ?? "",
-            wroteNegative = props.negative ?? "";
-        const block = useBlock("forge"),
-            id = idOf(props),
-            around = React.useContext(Among),
-            among = within ? null : around;
+
+        const title = props.title || "Image prompt";
+        const written = props.positive ?? "";
+        const wroteNegative = props.negative ?? "";
+
+        const block = useBlock("forge");
+        const id = idOf(props);
+        const around = React.useContext(Among);
+        const among = within ? null : around;
+
         const [own, setOwn] = useSaved(`${title}: prompt`, null);
         const [ownNegative, setOwnNegative] = useSaved(`${title}: negative`, null);
         const wroteType = TYPES[props.type] ? props.type : "append";
         const [ownType, setOwnType] = useSaved(`${title}: type`, null);
-        const text = own ?? written,
-            negative = ownNegative ?? wroteNegative,
-            type = ownType ?? wroteType;
+
+        const text = own ?? written;
+        const negative = ownNegative ?? wroteNegative;
+        const type = ownType ?? wroteType;
+
         const edited = text !== written || negative !== wroteNegative || type !== wroteType;
-        const [shut, setFolded] = useFolded("forge", title),
-            folded = !within && shut; // Inside a card with sets, that one folds.
+
+        const [shut, setFolded] = useFolded("forge", title);
+        const folded = !within && shut; // Inside a card with sets, that one folds.
+
         const [writing, setWriting] = useState(false);
         const [picked, setPicked] = useState(null);
         const [wishes, setWishes] = useState([]);
         const [wish, setWish] = useState("");
         const [showOld, setShowOld] = useState(true);
-        const input = useRef(null),
-            area = useRef(null);
+
+        const input = useRef(null);
+        const area = useRef(null);
+
         const before = useMemo(() => {
-            if (within) return within.main;
-            if (block.live) return null;
-            const all = block
-                .earlier("ImagePrompt")
-                .map((e) => ({
-                    id: idOf(e.props),
-                    title: e.props.title || "Image prompt",
-                    text: e.saved[`${e.props.title || "Image prompt"}: prompt`] ?? e.props.positive ?? ""
-                }));
+            if (within) {
+                return within.main;
+            }
+
+            if (block.live) {
+                return null;
+            }
+
+            const all = block.earlier("ImagePrompt").map((e) => ({
+                id: idOf(e.props),
+                title: e.props.title || "Image prompt",
+                text: e.saved[`${e.props.title || "Image prompt"}: prompt`] ?? e.props.positive ?? ""
+            }));
+
             // One of several is something new, unless it says which one it was. Then most of its words still have to be there.
-            if (among)
+            if (among) {
                 return (
                     all.find((e) => (id ? e.id === id : e.title === title) && muchAlike(e.text, written))?.text ?? null
                 );
-            if (id) return all.find((e) => e.id === id)?.text ?? null; // A new id is a new prompt, however alike they are.
+            }
+
+            if (id) {
+                return all.find((e) => e.id === id)?.text ?? null;
+            } // A new id is a new prompt, however alike they are.
+
             return (
                 (
                     all.find((e) => e.title === title && changesBetween(e.text, written)) ??
@@ -2185,7 +2671,9 @@ export default function components({
                 )?.text ?? null
             );
         }, [block.live, id, title, written, within?.main, !!among]);
+
         const changes = before && showOld ? changesBetween(before, text, !!id && !within) : null;
+
         const left = changes
             ? changes.gone.flatMap((g) =>
                   newWords(g, [...changes.added])
@@ -2193,27 +2681,36 @@ export default function components({
                       .map((r) => r.text)
               )
             : [];
+
         const pieces = useMemo(() => piecesOf(text), [text]);
         const piece = picked === null ? null : pieces[picked];
         const change = (next) => setOwn(next === written ? null : next);
         const swap = (next) => change(pieces.map((p, i) => (i === picked ? next : p.text)).join(""));
+
         useEffect(() => {
             if (writing && area.current) {
                 area.current.style.height = "auto";
                 area.current.style.height = `${area.current.scrollHeight + 2}px`;
             }
         }, [writing, text]);
+
         const refine = () => {
             const asked = [...wishes, wish.trim()].filter(Boolean);
-            if (!asked.length) return input.current?.focus();
+
+            if (!asked.length) {
+                return input.current?.focus();
+            }
+
             void block.send(
                 `Change the image prompt “${title}”${id ? ` (${id})` : ""}: ${asked.join("; ")}.`,
                 `${edited ? "I changed this prompt myself. Start from it as it is now" : "Start from this version of the prompt, which can be older than the last one"}:\n${text}${negative ? `\n\nKept out of the image:\n${negative}` : ""}`,
                 { title, text, source: title }
             );
+
             setWishes([]);
             setWish("");
         };
+
         return h(
             "section",
             {
@@ -2518,46 +3015,68 @@ export default function components({
     /** The settings that several prompts share. They are kept with each card as if they were set there, so there is no second place for them.
      *  What most of the cards have is shown and changed here. The others keep theirs. Needs a new key when the prompts are others, as it has hooks for each. */
     function Together({ prompts, off, started, go, onOwn }) {
-        const block = useBlock("forge"),
-            now = useRef({});
+        const block = useBlock("forge");
+        const now = useRef({});
+
         const each = prompts.map((p) => {
             const set = {};
-            for (const [name, initial] of Object.entries(KEPT))
+
+            for (const [name, initial] of Object.entries(KEPT)) {
+                // The same names in the same order each time, as React needs it.
+                // oxlint-disable-next-line react-hooks/rules-of-hooks
                 set[name] = useSaved(`${p.title}: ${name}`, name === "seed" ? (p.seed ?? "") : initial);
+            }
+
             const values = {
                 ...Object.fromEntries(Object.entries(set).map(([name, [value]]) => [name, value])),
                 preset: pickFor(block, p.title, set.preset[0], p.preset)
             };
+
             const asks = {
                 size: values.size === "asked" ? (p.size ?? "") : null,
                 quality: values.quality === "asked" ? (p.quality ?? "") : null
             };
+
             return { p, set, values, sign: JSON.stringify([values, asks]) };
         });
-        const like = (e) => each.filter((o) => o.sign === e.sign),
-            base = each.reduce((most, e) => (like(e).length > like(most).length ? e : most), each[0]),
-            group = like(base);
-        const own = each.filter((e) => !group.includes(e)),
-            names = own.map((e) => e.p.title),
-            ticked = prompts.filter((p) => !off.includes(p.title)),
-            many = prompts.length;
+
+        const like = (e) => each.filter((o) => o.sign === e.sign);
+        const base = each.reduce((most, e) => (like(e).length > like(most).length ? e : most), each[0]);
+        const group = like(base);
+
+        const own = each.filter((e) => !group.includes(e));
+        const names = own.map((e) => e.p.title);
+        const ticked = prompts.filter((p) => !off.includes(p.title));
+        const many = prompts.length;
+
         useEffect(() => onOwn(names), [names.join("\n")]);
         const failed = ticked.filter((p) => block.results(p.title).at(-1)?.status === "error");
+
         const set = Object.fromEntries(
             Object.keys(KEPT).map((name) => [
                 name,
                 [base.values[name], (value) => group.forEach((e) => e.set[name][1](value))]
             ])
         );
+
         const same = () =>
             own.forEach((e) => {
-                const { start, quality } = now.current,
-                    to = { ...base.values };
-                if (to.size === "asked" && (e.p.size ?? "") !== (base.p.size ?? ""))
+                const { start, quality } = now.current;
+                const to = { ...base.values };
+
+                if (to.size === "asked" && (e.p.size ?? "") !== (base.p.size ?? "")) {
                     Object.assign(to, base.p.size ? { size: "own", "own size": start.join("x") } : { size: "" });
-                if (to.quality === "asked" && (e.p.quality ?? "") !== (base.p.quality ?? "")) to.quality = quality;
-                for (const name of Object.keys(KEPT)) e.set[name][1](to[name]);
+                }
+
+                if (to.quality === "asked" && (e.p.quality ?? "") !== (base.p.quality ?? "")) {
+                    to.quality = quality;
+                }
+
+                for (const name of Object.keys(KEPT)) {
+                    e.set[name][1](to[name]);
+                }
             });
+
         return h(
             "section",
             { className: "forge-prompt forge-together", "aria-label": "For all prompts" },
@@ -2618,35 +3137,52 @@ export default function components({
 
     /** One line to say what should be different from the open set. The model writes the new one beside the chat, so nothing of it stands in there. */
     function Smart({ block, at, edit, sets, asIs, onSets, onClose }) {
-        const [wish, setWish] = useState(""),
-            [work, setWork] = useState(null),
-            [problem, setProblem] = useState(""),
-            field = useRef(null),
-            running = useRef(null),
-            here = useRef(onSets);
+        const [wish, setWish] = useState("");
+        const [work, setWork] = useState(null);
+        const [problem, setProblem] = useState("");
+        const field = useRef(null);
+        const running = useRef(null);
+        const here = useRef(onSets);
+
         here.current = onSets;
+
         useEffect(() => {
-            if (!work) field.current?.focus({ preventScroll: true });
+            if (!work) {
+                field.current?.focus({ preventScroll: true });
+            }
         }, [work, at.title]);
+
         useEffect(() => () => running.current?.abort(), []);
+
         const go = async () => {
-            if (!wish.trim() || work) return;
-            const stop = (running.current = new AbortController()),
-                from = asIs(at);
+            if (!wish.trim() || work) {
+                return;
+            }
+
+            const stop = (running.current = new AbortController());
+            const from = asIs(at);
+
             setWork(at.title);
             setProblem("");
+
             try {
                 const found = await block.think({ edit, wish: wish.trim(), open: at.title, sets: sets() }, stop.signal);
+
                 here.current(
                     from,
                     found.sets.map((s) => ({ ...s, title: s.title || wish.trim().slice(0, 60) }))
                 );
+
                 setWish("");
             } catch (error) {
-                if (!stop.signal.aborted) setProblem(error.message);
+                if (!stop.signal.aborted) {
+                    setProblem(error.message);
+                }
             }
+
             setWork(null);
         };
+
         return h(
             "form",
             {
@@ -2659,8 +3195,12 @@ export default function components({
                     if (e.key === "Escape") {
                         e.preventDefault();
                         e.stopPropagation();
-                        if (work) running.current.abort();
-                        else onClose();
+
+                        if (work) {
+                            running.current.abort();
+                        } else {
+                            onClose();
+                        }
                     }
                 }
             },
@@ -2711,9 +3251,11 @@ export default function components({
                 all.map(({ title, set }) => [title, title === open.title || combined(open, set, edit) === null ? 1 : 2])
             )
         );
-        const of = (n) => all.filter((s) => side[s.title] === n).map((s) => s.set),
-            pairs = of(1).flatMap((a) => of(2).map((b) => combined(a, b, edit))),
-            made = pairs.filter(Boolean).slice(0, 24);
+
+        const of = (n) => all.filter((s) => side[s.title] === n).map((s) => s.set);
+        const pairs = of(1).flatMap((a) => of(2).map((b) => combined(a, b, edit)));
+        const made = pairs.filter(Boolean).slice(0, 24);
+
         const row = (n, label) =>
             h(
                 "div",
@@ -2737,6 +3279,7 @@ export default function components({
                     )
                 )
             );
+
         return h(
             "div",
             {
@@ -2784,20 +3327,27 @@ export default function components({
 
     /** A name for sets that are kept in the settings. */
     function Keep({ block, sets, left, saved, edit, onClose }) {
-        const [name, setName] = useState(""),
-            [problem, setProblem] = useState(""),
-            field = useRef(null),
-            kind = edit ? "Edits" : "Prompts";
+        const [name, setName] = useState("");
+        const [problem, setProblem] = useState("");
+        const field = useRef(null);
+        const kind = edit ? "Edits" : "Prompts";
+
         const there = saved.find((s) => s.name === name.trim() && s.for === kind);
+
         useEffect(() => field.current?.focus({ preventScroll: true }), []);
+
         const go = () => {
-            if (!name.trim() || !sets.length) return;
+            if (!name.trim() || !sets.length) {
+                return;
+            }
+
             const one = {
                 id: there?.id ?? `s${Date.now().toString(36)}`,
                 name: name.trim(),
                 for: kind,
                 sets: sets.map((s) => JSON.stringify(s)).join("\n")
             };
+
             block.save({ saved_sets: there ? saved.map((s) => (s === there ? one : s)) : [...saved, one] }).then(
                 () => {
                     block.notify(`Saved as “${one.name}”.`);
@@ -2806,6 +3356,7 @@ export default function components({
                 (e) => setProblem(e.message)
             );
         };
+
         return h(
             "form",
             {
@@ -2860,23 +3411,30 @@ export default function components({
     /** One prompt, or with `edit` one instruction, with its sets: a tab for each, buttons that start them together, and the pictures side by side. */
     function Sets({ props, sets, edit = false, onBack }) {
         const [readOne, runsFor, verb] = edit ? [readEdit, editsOf, "Edit"] : [readSet, runsOf, "Generate"];
-        const title = props.title || (edit ? "Edit" : "Image prompt"),
-            block = useBlock("forge"),
-            id = idOf(props);
-        const [folded, setFolded] = useFolded("forge", title, () => every.map((r) => r.source)),
-            [open, setOpen] = useSaved(`${title}: open`, ""),
-            [off, setOff] = useSaved(`${title}: left out`, []),
-            [added, setAdded] = useSaved(`${title}: added`, []),
-            [gone, setGone] = useSaved(`${title}: taken out`, []);
-        const menu = useMenu(),
-            tabs = useRef(null),
-            newest = useRef([]),
-            [tool, setTool] = useState(""); // Which line is open below the tabs.
+
+        const title = props.title || (edit ? "Edit" : "Image prompt");
+        const block = useBlock("forge");
+        const id = idOf(props);
+
+        const [folded, setFolded] = useFolded("forge", title, () => every.map((r) => r.source));
+        const [open, setOpen] = useSaved(`${title}: open`, "");
+        const [off, setOff] = useSaved(`${title}: left out`, []);
+        const [added, setAdded] = useSaved(`${title}: added`, []);
+        const [gone, setGone] = useSaved(`${title}: taken out`, []);
+
+        const menu = useMenu();
+        const tabs = useRef(null);
+        const newest = useRef([]);
+        const [tool, setTool] = useState(""); // Which line is open below the tabs.
+
         newest.current = added; // A new one can come much later, see Smart.
-        const [sent, setSent] = useState(false),
-            told = useRef({});
-        const read = [...sets.map(readOne), ...added].filter(Boolean),
-            unread = block.live ? 0 : sets.length + added.length - read.length;
+
+        const [sent, setSent] = useState(false);
+        const told = useRef({});
+
+        const read = [...sets.map(readOne), ...added].filter(Boolean);
+        const unread = block.live ? 0 : sets.length + added.length - read.length;
+
         const main = {
             ...(edit ? { pictures: props.pictures ?? [] } : {}),
             positive: (edit ? props.text : props.positive) ?? "",
@@ -2886,38 +3444,55 @@ export default function components({
             preset: props.preset ?? "",
             ...(props.seed ? { seed: props.seed } : {})
         };
-        const every = runsFor(main, read).map((r, n) => ({ ...r, n, source: `${title}, ${r.title}` })),
-            left = every.filter((r) => !gone.includes(r.title)),
-            runs = left.length ? left : every;
-        const at = runs.find((r) => r.title === open) ?? runs[0],
-            ticked = runs.filter((r) => !off.includes(r.title)),
-            last = (r) => block.results(r.source).at(-1)?.status;
+
+        const every = runsFor(main, read).map((r, n) => ({ ...r, n, source: `${title}, ${r.title}` }));
+        const left = every.filter((r) => !gone.includes(r.title));
+        const runs = left.length ? left : every;
+
+        const at = runs.find((r) => r.title === open) ?? runs[0];
+        const ticked = runs.filter((r) => !off.includes(r.title));
+        const last = (r) => block.results(r.source).at(-1)?.status;
+
         const failed = runs.filter((r) => last(r) === "error");
+
         const go = async (action, which = ticked) => {
-            const ready = which.map((r) => told.current[r.title]).filter((t) => t?.ready),
-                not = which.filter((r) => !told.current[r.title]?.ready);
-            if (edit && not.length)
+            const ready = which.map((r) => told.current[r.title]).filter((t) => t?.ready);
+            const not = which.filter((r) => !told.current[r.title]?.ready);
+
+            if (edit && not.length) {
                 block.notify(
                     `Not ready, so left out: ${not.map((r) => r.title).join(", ")}. Look whether the picture is there and what to change is said.`
                 );
+            }
+
             const order = [...new Set(ready.map((t) => t.preset))];
-            if (!ready.length) return;
+
+            if (!ready.length) {
+                return;
+            }
+
             setSent(true);
+
             const together = {
                 seed: chanceSeed(),
                 ...(ready.length > 1
                     ? { press: { id: `${Date.now().toString(36)}-${chanceSeed().toString(36)}`, of: ready.length } }
                     : {})
             };
+
             // Forge loads a model only once when those with the same preset follow each other.
-            for (const one of order.flatMap((preset) => ready.filter((t) => t.preset === preset)))
+            for (const one of order.flatMap((preset) => ready.filter((t) => t.preset === preset))) {
                 await one.go(action, together);
+            }
+
             setSent(false);
         };
+
         /** A set as it stands in the card now, with what was changed in it by hand. */
         const asIs = (r) => {
-            const now = told.current[r.title],
-                { title: _, ...set } = read[r.n];
+            const now = told.current[r.title];
+            const { title: _, ...set } = read[r.n];
+
             return {
                 ...set,
                 ...(edit
@@ -2931,20 +3506,32 @@ export default function components({
                 ...now?.picked
             };
         };
+
         /** At the end, and the first of them is opened. */
         const append = (sets) => {
-            const before = [...read.slice(0, read.length - added.length), ...newest.current],
-                all = runsFor(main, [...before, ...sets]);
+            const before = [...read.slice(0, read.length - added.length), ...newest.current];
+            const all = runsFor(main, [...before, ...sets]);
+
             setAdded([...newest.current, ...sets]);
             setOpen(all[before.length].title);
         };
+
         const copy = (r) => append([{ ...asIs(r), title: `${r.title.slice(0, 50)}, changed` }]);
+
         const takeOut = (r) => {
             const next = runs[runs.indexOf(r) + 1] ?? runs[runs.indexOf(r) - 1];
-            if (!next) return;
+
+            if (!next) {
+                return;
+            }
+
             setGone([...gone, r.title]);
-            if (r === at) setOpen(next.title);
+
+            if (r === at) {
+                setOpen(next.title);
+            }
         };
+
         const onTab = (r) => [
             { label: "Another one, starting from this", icon: "plus", onSelect: () => copy(r) },
             {
@@ -2964,30 +3551,39 @@ export default function components({
             "line",
             { label: "Take it out", icon: "trash", danger: true, disabled: runs.length < 2, onSelect: () => takeOut(r) }
         ];
+
         const asSets = () =>
             runs
                 .map((r) => {
-                    const { pictures, ...set } = asIs(r),
-                        own = edit && pictures?.join() !== main.pictures.join() ? { pictures } : {};
+                    const { pictures, ...set } = asIs(r);
+                    const own = edit && pictures?.join() !== main.pictures.join() ? { pictures } : {};
+
                     return { title: r.title, set: JSON.parse(JSON.stringify({ ...set, ...own, title: r.title })) };
                 })
                 .filter((s) => says(s.set));
+
         /** To keep: without what belongs to this chat, and only what works with another prompt. */
         const toKeep = () => {
             const all = asSets().filter((s) => !off.includes(s.title));
-            if (edit)
+
+            if (edit) {
                 return {
                     sets: all
                         .map(({ title, set: { pictures, replace, add, positive, ...set } }) => {
                             const text = told.current[title]?.text ?? positive;
+
                             return { ...set, ...(text && text !== main.positive ? { instruction: text } : {}) };
                         })
                         .filter(says),
                     left: 0
                 };
+            }
+
             const sets = all.map((s) => s.set).filter((s) => !s.positive);
+
             return { sets, left: all.length - sets.length };
         };
+
         const kept = (block.settings.saved_sets ?? [])
             .map((s) => ({
                 ...s,
@@ -2997,6 +3593,7 @@ export default function components({
                     .filter(Boolean)
             }))
             .filter((s) => s.read.length && (s.for === "Edits") === edit);
+
         const onMore = (e) =>
             menu(
                 e,
@@ -3036,12 +3633,14 @@ export default function components({
                 ],
                 "More for sets"
             );
+
         // Among other prompts, "Generate all" makes its ticked ones too.
         React.useContext(Among)?.tell(title, {
             go: (action) => go(action),
             preset: told.current[at?.title]?.preset,
             ready: ticked.length > 0
         });
+
         const actions = block.actions
             .filter((a) => (edit ? a.for === "ImageEdit" : !a.for))
             .map((a, n) =>
@@ -3055,6 +3654,7 @@ export default function components({
                                   : `${verb} ${ticked.length} of ${runs.length}`
                       }
             );
+
         return h(
             "section",
             {
@@ -3122,8 +3722,12 @@ export default function components({
                                     "aria-pressed": r === at,
                                     onClick: () => setOpen(r.title),
                                     onKeyDown: (e) => {
-                                        if (e.key !== "Delete" || block.live || runs.length < 2) return;
+                                        if (e.key !== "Delete" || block.live || runs.length < 2) {
+                                            return;
+                                        }
+
                                         takeOut(r);
+
                                         setTimeout(
                                             () => tabs.current?.querySelector("[aria-pressed=true]")?.focus(),
                                             50
@@ -3225,6 +3829,7 @@ export default function components({
                     sets: () =>
                         runs.map((r) => {
                             const now = told.current[r.title];
+
                             return {
                                 title: r.title,
                                 positive: now?.text ?? r.positive,
@@ -3362,10 +3967,15 @@ export default function components({
         }),
         description: "One image prompt with buttons to change it and to make the image",
         component: function One({ props }) {
-            const sets = (props.sets ?? []).filter((s) => typeof s === "string"),
-                alone = sets.length === 1 && readSet(sets[0]);
+            const sets = (props.sets ?? []).filter((s) => typeof s === "string");
+            const alone = sets.length === 1 && readSet(sets[0]);
+
             const [grown, setGrown] = useSaved(`${props.title || "Image prompt"}: as sets`, null); // What the card was when sets were added by hand.
-            if (grown) return h(Sets, { props: { ...props, ...grown }, sets: ["{}"], onBack: () => setGrown(null) });
+
+            if (grown) {
+                return h(Sets, { props: { ...props, ...grown }, sets: ["{}"], onBack: () => setGrown(null) });
+            }
+
             return sets.length > 1 || (alone && Object.keys(alone).join() !== "count")
                 ? h(Sets, { props, sets })
                 : h(Prompt, { onGrow: setGrown, props: alone ? { ...props, count: alone.count } : props });
@@ -3377,30 +3987,43 @@ export default function components({
         props: z.object({ prompts: z.array(ImagePrompt.ref) }),
         description: "Several different image prompts to choose from",
         component: function Several({ props, renderNode }) {
-            const block = useBlock("forge"),
-                told = useRef({}),
-                [own, setOwn] = useState([]),
-                [started, setStarted] = useState(false);
-            const prompts = (props.prompts ?? []).filter((p) => p?.props),
-                title = (p) => p.props.title || "Image prompt",
-                first = prompts.length ? title(prompts[0]) : "";
+            const block = useBlock("forge");
+            const told = useRef({});
+            const [own, setOwn] = useState([]);
+            const [started, setStarted] = useState(false);
+
+            const prompts = (props.prompts ?? []).filter((p) => p?.props);
+            const title = (p) => p.props.title || "Image prompt";
+            const first = prompts.length ? title(prompts[0]) : "";
+
             const [off, setOff] = useSaved(`${first}: prompts left out`, []);
-            const together = prompts.length > 1 || (block.live && prompts.length > 0),
-                names = [...new Set(prompts.map(title))];
+
+            const together = prompts.length > 1 || (block.live && prompts.length > 0);
+            const names = [...new Set(prompts.map(title))];
+
             const go = async (action, which) => {
-                const ready = which.map((p) => told.current[p.title]).filter((t) => t?.ready),
-                    order = [...new Set(ready.map((t) => t.preset))];
-                if (!ready.length) return;
+                const ready = which.map((p) => told.current[p.title]).filter((t) => t?.ready);
+                const order = [...new Set(ready.map((t) => t.preset))];
+
+                if (!ready.length) {
+                    return;
+                }
+
                 setStarted(true);
+
                 const press =
                     ready.length > 1
                         ? { press: { id: `${Date.now().toString(36)}-${chanceSeed().toString(36)}`, of: ready.length } }
                         : {};
+
                 // Forge loads a model only once when those with the same preset follow each other.
-                for (const one of order.flatMap((preset) => ready.filter((t) => t.preset === preset)))
+                for (const one of order.flatMap((preset) => ready.filter((t) => t.preset === preset))) {
                     await one.go(action, press);
+                }
+
                 setStarted(false);
             };
+
             const among = together
                 ? {
                       own,
@@ -3411,6 +4034,7 @@ export default function components({
                       }
                   }
                 : null;
+
             return h(
                 "div",
                 { className: "forge-set" },
@@ -3470,25 +4094,33 @@ export default function components({
         }),
         description: "A prompt with places to fill, so the user can try combinations without asking again",
         component: function Mixer({ props }) {
-            const title = props.title || "Mix a prompt",
-                block = useBlock("forge");
+            const title = props.title || "Mix a prompt";
+            const block = useBlock("forge");
+
             const options = (props.options ?? []).map((o) => o?.props).filter((o) => o?.name && o.values?.length);
             const [saved, setSaved] = useSaved(`${title}: picks`, {});
+
             const picks = Object.fromEntries(
                 options.map((o) => [o.name, o.values.includes(saved[o.name]) ? saved[o.name] : o.values[0]])
             );
+
             const parts = filledParts(
-                    props.template ?? "",
-                    picks,
-                    Object.fromEntries(options.map((o) => [o.name, o.values]))
-                ),
-                text = parts.map((p) => p.text).join(""),
-                negative = props.negative ?? "";
-            const called = (name) => name.replace(/[_-]/g, " "),
-                tone = (name) => options.findIndex((o) => o.name === name) % 8;
-            const [hot, setHot] = useState(""),
-                rows = useRef({}); // The option that the mouse is at, to find its words in a long prompt.
+                props.template ?? "",
+                picks,
+                Object.fromEntries(options.map((o) => [o.name, o.values]))
+            );
+
+            const text = parts.map((p) => p.text).join("");
+            const negative = props.negative ?? "";
+
+            const called = (name) => name.replace(/[_-]/g, " ");
+            const tone = (name) => options.findIndex((o) => o.name === name) % 8;
+
+            const [hot, setHot] = useState("");
+            const rows = useRef({}); // The option that the mouse is at, to find its words in a long prompt.
+
             let at = 0;
+
             const fills = parts
                 .map((p) => ({
                     from: at,
@@ -3499,17 +4131,21 @@ export default function components({
                     hot: !!p.name && p.name === hot
                 }))
                 .filter((p) => p.name);
+
             const goTo = (name) => {
                 const picked = rows.current[name]?.querySelector("[aria-checked=true]");
+
                 picked?.scrollIntoView({ block: "nearest" });
                 picked?.focus({ preventScroll: true });
             };
+
             const chance = () =>
                 setSaved(
                     Object.fromEntries(
                         options.map((o) => [o.name, o.values[Math.floor(Math.random() * o.values.length)]])
                     )
                 );
+
             return h(
                 "section",
                 { className: "forge-prompt forge-mixer", "aria-label": title },
@@ -3599,16 +4235,20 @@ export default function components({
         }),
         description: "Changes a picture that is there by an instruction, with buttons to start it",
         component: function Change({ props }) {
-            const sets = (props.sets ?? []).filter((s) => typeof s === "string"),
-                alone = sets.length === 1 && readEdit(sets[0]);
+            const sets = (props.sets ?? []).filter((s) => typeof s === "string");
+            const alone = sets.length === 1 && readEdit(sets[0]);
+
             const [grown, setGrown] = useSaved(`${props.title || "Edit"}: as sets`, null);
-            if (grown)
+
+            if (grown) {
                 return h(Sets, {
                     props: { ...props, ...grown },
                     sets: ["{}"],
                     edit: true,
                     onBack: () => setGrown(null)
                 });
+            }
+
             return sets.length > 1 || (alone && Object.keys(alone).join() !== "count")
                 ? h(Sets, { props, sets, edit: true })
                 : h(Edit, { onGrow: setGrown, props: alone ? { ...props, count: alone.count } : props });

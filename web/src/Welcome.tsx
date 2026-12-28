@@ -4,7 +4,13 @@ import { Icon, type IconName } from "./icons";
 import type { Chat, Model } from "./types";
 import { chatAge } from "./Sidebar";
 
-type Starter = { icon: IconName; title: string; about: string; text: string };
+interface Starter {
+    icon: IconName;
+    title: string;
+    about: string;
+    text: string;
+}
+
 const STARTERS: Starter[] = [
     {
         icon: "picture",
@@ -48,6 +54,7 @@ export function Welcome({
 }) {
     const [hello] = useState(() => greeting()); // One for as long as the page is open.
     const recent = [...chats].sort((a, b) => b.updated_at - a.updated_at).slice(0, 3);
+
     return (
         <div className="welcome">
             <div className="glow" aria-hidden="true">

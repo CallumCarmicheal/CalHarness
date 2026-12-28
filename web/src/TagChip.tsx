@@ -14,9 +14,13 @@ export function TagChip({ id }: { id: string }) {
 }
 
 function MadeChip({ id }: { id: string }) {
-    const { all, go } = useContext(MadeContext),
-        made = findMade(all, id);
-    if (!made) return <>#{id}</>;
+    const { all, go } = useContext(MadeContext);
+    const made = findMade(all, id);
+
+    if (!made) {
+        return <>#{id}</>;
+    }
+
     return (
         <span
             className="tag-chip"
@@ -44,17 +48,20 @@ function MadeChip({ id }: { id: string }) {
 
 /** Something of the Library, by its name as it is now. Pressed it opens there. */
 function NamedChip({ kind, id }: { kind: string; id: string }) {
-    const all = useNames(),
-        open = useContext(LibraryContext),
-        item = all?.find((i) => i.id === id),
-        title = titleOf(id);
-    if (!title)
+    const all = useNames();
+    const open = useContext(LibraryContext);
+    const item = all?.find((i) => i.id === id);
+    const title = titleOf(id);
+
+    if (!title) {
         return (
             <>
                 #{kind}:{id}
             </>
         );
-    if (!item)
+    }
+
+    if (!item) {
         return (
             <span
                 className={`tag-chip named ${all ? "gone" : ""}`}
@@ -64,6 +71,8 @@ function NamedChip({ kind, id }: { kind: string; id: string }) {
                 <span className="go">{title}</span>
             </span>
         );
+    }
+
     return (
         <span className="tag-chip named" data-hint={item.path}>
             {item.url ? (

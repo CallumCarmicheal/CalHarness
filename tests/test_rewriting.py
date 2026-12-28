@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import re
 import json
+import re
 import time
 
 import pytest
@@ -11,7 +11,7 @@ import pytest
 from server import rewriting
 
 from .conftest import path_of, text_of
-from .test_browser import SHOTS, browser, expect, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, last, page, say
 
 
 def begin(client, chat: str, **body) -> str:
@@ -318,7 +318,7 @@ def test_thoughts_notes_and_files_but_no_tools():
     )
 
 
-def test_fork_with_edits_in_the_page(page, client):  # noqa: F811
+def test_fork_with_edits_in_the_page(page, client):
     say(page, "a lamp for the hall")
     expect(last(page)).to_contain_text("You said")
     expect(page.get_by_role("button", name="Regenerate", exact=True)).to_be_visible()
@@ -361,7 +361,7 @@ def test_fork_with_edits_in_the_page(page, client):  # noqa: F811
     expect(page.locator(".message.user")).to_contain_text("a lamp for the hall")
 
 
-def test_watching_it_and_words_taken_back(page, client):  # noqa: F811
+def test_watching_it_and_words_taken_back(page, client):
     chat = client.new_chat()
     for n in range(2):
         client.send(chat, f"the hall {n} is long, slow and has a lamp")
@@ -459,7 +459,7 @@ def test_what_is_left_out_and_words(client, fake):
     assert ready["off"] == [] and "corridor" in ready["items"][0]["changes"] and not ready["items"][1]["changes"]
 
 
-def test_long_lines_stay_in_the_window(page, client):  # noqa: F811
+def test_long_lines_stay_in_the_window(page, client):
     chat = client.new_chat()
     for n in range(4):
         client.send(chat, f"lamp {n} " + "alongwordwithoutaspace" * 40 + "\n" + "a very long line about the lamp " * 30)

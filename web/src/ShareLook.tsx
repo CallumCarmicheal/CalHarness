@@ -10,6 +10,7 @@ export function ShareLook({ look, onChange }: { look: Appearance; onChange: (nex
     const [pasting, setPasting] = useState(false);
     const [before, setBefore] = useState<Appearance | null>(null);
     const [copied, setCopied] = useState(false);
+
     const copy = () =>
         void copyText(lookText(look)).then(
             () => {
@@ -18,6 +19,7 @@ export function ShareLook({ look, onChange }: { look: Appearance; onChange: (nex
             },
             () => {}
         );
+
     return (
         <Group title="Share your look" action={<LookChip />}>
             <div className="look-buttons">
@@ -65,15 +67,20 @@ function PasteLook({
 }) {
     const [text, setText] = useState("");
     const [css, setCss] = useState(false);
-    let found: LookFile | null = null,
-        error = "";
-    if (text.trim())
+
+    let found: LookFile | null = null;
+    let error = "";
+
+    if (text.trim()) {
         try {
             found = readLook(text, look);
         } catch (e) {
             error = (e as Error).message;
         }
+    }
+
     const nothing = found && !found.changes.length && !(css && found.css);
+
     return (
         <Dialog title="Paste a look" onClose={onClose} className="paste-look">
             <Field

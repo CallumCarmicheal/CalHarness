@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from .test_asking import call
-from .test_browser import SHOTS, browser, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, expect, finished, last, page, say
 from .test_workspaces import make
 
 
@@ -92,10 +92,13 @@ def test_everything_can_be_dragged(page, client, garden):
     page.goto(client.base)
     side = page.get_by_role("navigation", name="Chats")
     button = lambda name: side.get_by_role("button", name=name, exact=True)  # noqa: E731
-    place = lambda: {
-        f["name"]: (f["mount_id"], f["parent_id"])
-        for f in client.call("GET", "/api/workspaces")["workspaces"][0]["folders"]
-    }  # noqa: E731
+
+    def place():
+        return {
+            f["name"]: (f["mount_id"], f["parent_id"])
+            for f in client.call("GET", "/api/workspaces")["workspaces"][0]["folders"]
+        }
+
     expect(side.get_by_text("Nothing here yet")).to_be_visible()
     # A folder into another, and not into itself or what is in it.
     button("Beds").drag_to(button("Sheds"))

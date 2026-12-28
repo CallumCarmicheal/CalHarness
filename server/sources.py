@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import library, mcp_config, store, tags
+from . import library, mcp_config, store, tags, users
 from .builtin import AskUser, LocalImages
 from .config import Config
 from .db import Database
@@ -15,7 +15,6 @@ from .library_tools import LibraryTools
 from .mcp_host import McpHost
 from .memories import Memories
 from .plan import Plan
-from . import users
 from .texts import Texts, of_tools
 from .tools import Options, Source, api_names, definition, size
 

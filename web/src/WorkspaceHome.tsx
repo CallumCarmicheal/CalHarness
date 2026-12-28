@@ -8,7 +8,9 @@ import { IconButton } from "./ui";
 import { atLeast, Padlock, Avatar, useMe } from "./Users";
 
 const USED = "workspaces-used";
+
 type Used = Record<string, number>;
+
 const usedNow = (): Used => {
     try {
         return JSON.parse(localStorage.getItem(USED) ?? "{}");
@@ -16,6 +18,7 @@ const usedNow = (): Used => {
         return {};
     }
 };
+
 /** Remembers in this browser when one was open. */
 export const workspaceUsed = (id: string) => {
     try {
@@ -29,10 +32,12 @@ const chatsOf = (w: Workspace, chats: Chat[]) =>
     chats
         .filter((c) => c.workspace_id === w.id && !c.parent_id && !c.temporary)
         .sort((a, b) => b.updated_at - a.updated_at);
+
 /** Those used last come first: opened here, or with something new in them. */
 export function byUse(workspaces: Workspace[], chats: Chat[]): Workspace[] {
-    const used = usedNow(),
-        at = new Map(workspaces.map((w) => [w.id, Math.max(used[w.id] ?? 0, chatsOf(w, chats)[0]?.updated_at ?? 0)]));
+    const used = usedNow();
+    const at = new Map(workspaces.map((w) => [w.id, Math.max(used[w.id] ?? 0, chatsOf(w, chats)[0]?.updated_at ?? 0)]));
+
     return [...workspaces].sort((a, b) => at.get(b.id)! - at.get(a.id)!);
 }
 
@@ -62,29 +67,38 @@ export function WorkspaceHome({
 }) {
     const [hello] = useState(() => greeting());
     const [query, setQuery] = useState("");
-    const openMenu = useContext(MenuContext),
-        me = useMe();
+
+    const openMenu = useContext(MenuContext);
+    const me = useMe();
+
     const words = query.trim().toLowerCase();
     const [sorted] = useState(() => byUse(workspaces, chats).map((w) => w.id)); // They stay where they are while one looks at them.
+
     const place = (w: Workspace) => {
         const at = sorted.indexOf(w.id);
+
         return at < 0 ? -1 : at;
     };
+
     const all = [...workspaces].sort((a, b) => place(a) - place(b));
+
     const fits = (w: Workspace) =>
         !words ||
         `${w.name} ${w.owner ?? ""} ${w.mounts.map((m) => m.name).join(" ")}`.toLowerCase().includes(words) ||
         chatsOf(w, chats).some((c) => c.title.toLowerCase().includes(words));
-    const shown = all.filter(fits),
-        mine = shown.filter((w) => !w.owner),
-        theirs = shown.filter((w) => w.owner);
+
+    const shown = all.filter(fits);
+    const mine = shown.filter((w) => !w.owner);
+    const theirs = shown.filter((w) => w.owner);
 
     const card = (w: Workspace) => {
-        const its = chatsOf(w, chats),
-            running = its.filter((c) => c.running).length,
-            waits = its.filter((c) => c.waits_for).length;
-        const hits = words ? its.filter((c) => c.title.toLowerCase().includes(words)) : [],
-            list = (hits.length ? hits : its).slice(0, 3);
+        const its = chatsOf(w, chats);
+        const running = its.filter((c) => c.running).length;
+        const waits = its.filter((c) => c.waits_for).length;
+
+        const hits = words ? its.filter((c) => c.title.toLowerCase().includes(words)) : [];
+        const list = (hits.length ? hits : its).slice(0, 3);
+
         const menu: MenuItem[] = [
             ...(atLeast(w.level || undefined, "full") && !w.locked
                 ? [
@@ -99,6 +113,7 @@ export function WorkspaceHome({
                 ? [{ label: "Share…", icon: "user" as const, onSelect: () => onShare(w) }]
                 : [])
         ];
+
         return (
             <article
                 key={w.id}
@@ -195,7 +210,9 @@ export function WorkspaceHome({
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter" && words && shown[0]) onChoose(shown[0].id);
+                            if (e.key === "Enter" && words && shown[0]) {
+                                onChoose(shown[0].id);
+                            }
                         }}
                     />
                 </div>

@@ -13,7 +13,7 @@ from playwright.sync_api import expect
 from server import media
 
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, page  # noqa: F401  (fixtures)
+from .test_browser import SHOTS, browser, page
 from .test_browser_look import too_wide
 from .test_files import attach
 
@@ -34,7 +34,7 @@ def begun(client) -> str:
     return chat
 
 
-def test_choose_what_to_export_and_bring_it_back(page, client):  # noqa: F811
+def test_choose_what_to_export_and_bring_it_back(page, client):
     chat = begun(client)
     page.goto(f"{client.base}/#/chat/{chat}")
     page.get_by_role("button", name="Chat menu").click()
@@ -98,7 +98,7 @@ def test_choose_what_to_export_and_bring_it_back(page, client):  # noqa: F811
     assert len(client.call("GET", f"/api/chats/{new}/agents")) == 1
 
 
-def test_a_file_that_is_too_large(page, client, tmp_path):  # noqa: F811
+def test_a_file_that_is_too_large(page, client, tmp_path):
     data = client.call("GET", f"/api/chats/{begun(client)}/export")["chat"]
     parts = data["messages"][0]["parts"]
     with zipfile.ZipFile(path := tmp_path / "large.zip", "w") as z:
@@ -126,7 +126,7 @@ def test_a_file_that_is_too_large(page, client, tmp_path):  # noqa: F811
     expect(page.get_by_role("heading", name="The lamps", level=1)).to_be_visible()
 
 
-def test_a_look_is_copied_and_pasted(page, client):  # noqa: F811
+def test_a_look_is_copied_and_pasted(page, client):
     client.call("PATCH", "/api/settings", {"appearance": {"theme": "tokyo", "css": ".nothing { color: red }"}})
     page.reload()
     page.get_by_role("button", name="Appearance", exact=True).click()

@@ -6,10 +6,10 @@ import base64
 import re
 
 from .fake_mcp import png
-from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say  # noqa: F401
+from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say
 from .test_browser_live import CLOCK, show
 from .test_links import PARTS, change
-from .test_public import HOST, app, cloudflared, outside  # noqa: F401
+from .test_public import HOST, app, cloudflared, outside
 from .test_users import visitor
 
 BLOCK = 'root = Card([title, chart])\ntitle = CardHeader("Lamps", "By height")\nchart = BarChart(["Red", "Blue"], [Series("cm", [40, 25])])'
@@ -60,7 +60,10 @@ def test_a_link_until_a_date_and_time(page, client, tmp_path):
     make.click()
     row = box.get_by_role("list", name="Links").locator("li")
     expect(row).to_contain_text(f"{ahead}")
-    kept = lambda: client.call("GET", "/api/links")["links"][0]["expires_at"]
+
+    def kept():
+        return client.call("GET", "/api/links")["links"][0]["expires_at"]
+
     assert kept() == page.evaluate("(v) => new Date(v).getTime()", f"{ahead}-03-04T17:45")
     row.get_by_role("button", name="Change when it stops working").click()
     expect(row.get_by_label("Date and time it stops working")).to_have_value(f"{ahead}-03-04T17:45")
@@ -184,7 +187,7 @@ def test_a_random_password_and_a_link_that_has_it(page, client, tmp_path):
     page.goto(f"{client.base}/#/chat/{chat}")
     page.get_by_role("button", name="Share this chat").click()
     box = page.get_by_role("dialog", name="Share “The lamps”")
-    links, clip = [], lambda: page.evaluate("navigator.clipboard.readText()")  # noqa: E731
+    links, clip = [], lambda: page.evaluate("navigator.clipboard.readText()")
     for sealed in (False, True):
         box.get_by_role("button", name="Add a new one").click()
         for name in ("Ask for a password", *(["Encrypt the shared copy"] if sealed else [])):
@@ -248,9 +251,10 @@ def test_one_summary_and_an_encrypted_copy(page, client, tmp_path):
     expect(seen.get_by_role("region", name="Thinking")).to_be_visible()
     box.get_by_role("switch", name="Ask for a password").click()
     box.get_by_role("switch", name="Encrypt the shared copy").click()
-    pick = lambda group, name: (
-        box.get_by_role("group", name=group, exact=True).get_by_role("radio", name=name, exact=True).click()
-    )  # noqa: E731
+
+    def pick(group, name):
+        return box.get_by_role("group", name=group, exact=True).get_by_role("radio", name=name, exact=True).click()
+
     pick("Thinking", "Summary")
     expect(seen.locator(".worked-line")).to_contain_text("SECRET-GIST")
     expect(box).to_contain_text("The gist, without the rambling.")
@@ -381,7 +385,7 @@ def test_a_live_view_in_the_panel_and_in_a_tab(page, client):
         tab.get_by_role("button", name="Go back to chat").click()
 
 
-def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path):  # noqa: F811
+def test_a_link_for_the_whole_internet(page, client, app, cloudflared, tmp_path):
     """The page works with only what the listener for shared links gives out."""
     chat = prepared(page, client, tmp_path, f"Here:\n\n```openui\n{BLOCK}\n```\n\n{CLOCK}")
     page.set_viewport_size({"width": 1400, "height": 1000})
