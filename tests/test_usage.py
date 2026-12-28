@@ -122,7 +122,7 @@ def test_what_was_only_hidden_is_deleted_for_good(tmp_path, start_app):
     client.served.stop()
     c = sqlite3.connect(tmp_path / "chat.db")
     # As it was before.
-    c.executescript("ALTER TABLE users DROP COLUMN auto_login; DROP INDEX library_path; DROP TABLE library_gone; ALTER TABLE library_items ADD COLUMN deleted_at INTEGER;"
+    c.executescript("DROP TABLE chat_pages; DROP TABLE workspace_pages; ALTER TABLE users DROP COLUMN auto_login; DROP INDEX library_path; DROP TABLE library_gone; ALTER TABLE library_items ADD COLUMN deleted_at INTEGER;"
                     "CREATE UNIQUE INDEX library_path ON library_items(workspace_id, path COLLATE NOCASE) WHERE deleted_at IS NULL; PRAGMA user_version = 51;")
     c.execute("UPDATE library_items SET deleted_at = 5 WHERE id IN (?, ?)", (items["mine.png"]["id"], items["note.txt"]["id"]))
     c.commit()
