@@ -1,7 +1,7 @@
+import { saveBlob } from "./api";
 import { useNames } from "./modelNames";
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { setServer, useServer } from "./server";
-import { save } from "./dataMenu";
 import { Icon, type IconName } from "./icons";
 import { kwh, money, ownCurrency, usedIn } from "./money";
 import type { Energy, Gpu, MonitorPoint, MonitorState, ProgramUse, RequestRow, RunningCall } from "./types";
@@ -1157,7 +1157,7 @@ export function MonitorPage({
             processes: p.processes.map(({ path: _, ...rest }) => rest)
         }));
 
-        save(
+        saveBlob(
             new Blob(
                 [
                     JSON.stringify(

@@ -7,11 +7,12 @@ import { Area, Input } from "./fields";
 import { Icon } from "./icons";
 import { CARRIED, loadNames, nameInMessage, namesNow, nameWhole, type Named } from "./named";
 import { Markdown } from "./Markdown";
+import { MadeFacts } from "./Extras";
 import { Fold } from "./PictureInfo";
 import { chatsOf, DiskFiles, UnusedFiles, UsedIn, useChosen, type Uses } from "./Files";
 import { ShareDialog } from "./Sharing";
 import type { Attachment, Chat, Workspace } from "./types";
-import { IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
+import { FoldedSearch, IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
 import { compress, mayCompress } from "./compress";
 import type { MenuItem } from "./ContextMenu";
 import { ago } from "./unread";
@@ -860,20 +861,12 @@ export function LibraryView({
                             }}
                         />
                         {searching && (
-                            <input
-                                type="search"
-                                autoFocus
-                                aria-label="Search the Library"
+                            <FoldedSearch
+                                label="Search the Library"
                                 placeholder="Search names, tags and contents"
                                 value={query}
-                                onChange={(e) => setQuery(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === "Escape") {
-                                        e.stopPropagation();
-                                        setSearching(false);
-                                        setQuery("");
-                                    }
-                                }}
+                                onChange={setQuery}
+                                onClose={() => setSearching(false)}
                             />
                         )}
                     </div>
@@ -1717,16 +1710,7 @@ function HowMade({ made }: { made: NonNullable<LibraryItem["made"]> }) {
             )}
             {made.prompt && <Code code={made.prompt} label="prompt" />}
             {made.read && negative && <Code code={negative} label="Negative prompt" />}
-            {facts.length > 0 && (
-                <dl className="made-facts">
-                    {facts.map(([name, value]) => (
-                        <div key={name}>
-                            <dt>{name}</dt>
-                            <dd>{value}</dd>
-                        </div>
-                    ))}
-                </dl>
-            )}
+            {facts.length > 0 && <MadeFacts facts={facts} />}
         </Fold>
     );
 }

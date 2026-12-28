@@ -724,6 +724,12 @@ def path_to(c: Conn, message_id: str | None) -> list[dict[str, Any]]:
     return [_message(r) for r in rows]
 
 
+def open_branch(c: Conn, chat_id: str) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """What a request to the model starts from: the settings that count in a chat, the chat, and the messages of the branch that is open."""
+    chat = get_chat(c, chat_id)
+    return settings_for(c, chat_id), chat, path_to(c, chat["active_leaf_id"])
+
+
 def set_active_leaf(c: Conn, chat_id: str, leaf_id: str | None) -> None:
     """Make leaf_id current and remember, at each level above it, which child was in view."""
     c.execute("UPDATE chats SET active_leaf_id = ? WHERE id = ?", (leaf_id, chat_id))

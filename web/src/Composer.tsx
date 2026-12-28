@@ -1,3 +1,4 @@
+import { useClosing } from "./hooks";
 import { flushDrafts, heldDraft, holdDraft, loadDrafts } from "./drafts";
 import { CHARS_PER_TOKEN, IMAGE_TOKENS } from "./tokens";
 import { Icon } from "./icons";
@@ -9,7 +10,7 @@ import { isChatFile } from "./chatFile";
 import { isChatZip } from "./ImportDialog";
 import type { Command } from "./commands";
 import { readSlash, takesMore } from "./slash";
-import { dropFile, upload } from "./upload";
+import { dropFile, upload, uploadAll } from "./upload";
 import { ATTACH } from "./LibraryView";
 import {
     CARRIED,
@@ -43,16 +44,7 @@ function Meter({
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-
-        const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-
-        document.addEventListener("mousedown", away);
-        return () => document.removeEventListener("mousedown", away);
-    }, [open]);
+    useClosing(open, ref, () => setOpen(false));
 
     if (!size?.context_length || !size.room) {
         return null;
@@ -83,13 +75,6 @@ function Meter({
             className={`meter ${near ? "near" : ""}`}
             ref={ref}
             data-tip={`Context\n${label}. Click to see what fills it.`}
-            onKeyDown={(e) => {
-                if (open && e.key === "Escape") {
-                    e.stopPropagation();
-                    setOpen(false);
-                    ref.current?.querySelector("button")?.focus();
-                }
-            }}
         >
             <span
                 role="meter"
@@ -364,17 +349,12 @@ export function Composer({
     const add = async (list: File[]) => {
         setUploading((n) => n + list.length);
 
-        for (const file of list) {
-            try {
-                const part = await upload(file);
-
-                setFiles((old) => [...old, part]);
-            } catch (error) {
-                onError((error as Error).message);
-            }
-
-            setUploading((n) => n - 1);
-        }
+        await uploadAll(
+            list,
+            (part) => setFiles((old) => [...old, part]),
+            onError,
+            () => setUploading((n) => n - 1)
+        );
     };
 
     /** Chats among the files are opened. The button for attaching still attaches them. */

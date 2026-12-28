@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { SectionNav } from "./SectionNav";
 import { IconButton, Menu, useMedia } from "./ui";
+import { WidthHandle } from "./WidthHandle";
 
 export const VIEWS = {
     session: { title: "Session", icon: "gauge" },
@@ -63,33 +64,14 @@ export function Inspector({
 
     return (
         <aside className="inspector" aria-label={VIEWS[view].title} style={{ width }}>
-            <div
-                role="separator"
-                aria-label="Sidebar width"
-                aria-orientation="vertical"
-                aria-valuemin={MIN}
-                aria-valuemax={MAX}
-                aria-valuenow={width}
-                tabIndex={0}
-                onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                }}
-                onPointerMove={(e) => {
-                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                        resize(e.currentTarget.parentElement!.getBoundingClientRect().right - e.clientX);
-                    }
-                }}
-                onKeyDown={(e) => {
-                    const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key];
-
-                    if (!step) {
-                        return;
-                    }
-
-                    e.preventDefault();
-                    resize(width + step);
-                }}
+            <WidthHandle
+                label="Sidebar width"
+                value={width}
+                min={MIN}
+                max={MAX}
+                step={20}
+                widthAt={(x, panel) => panel.getBoundingClientRect().right - x}
+                onResize={resize}
             />
             <header>
                 <h2>{VIEWS[view].title}</h2>

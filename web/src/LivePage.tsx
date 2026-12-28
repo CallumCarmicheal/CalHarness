@@ -7,6 +7,7 @@ import { LookContext } from "./look";
 import { findBlock } from "./SidePanel";
 import type { Chat, Message } from "./types";
 import { Confirm, IconButton, useMedia, type ConfirmRequest } from "./ui";
+import { askToOpen, NOT_OPENED, webAddress } from "./webLink";
 
 /** A live view of a chat over a whole tab, at /view/<chat>/<message>/<block>. */
 export function LivePage({ chat, message, block }: { chat: string; message: string; block: string }) {
@@ -69,27 +70,13 @@ export function LivePage({ chat, message, block }: { chat: string; message: stri
         );
 
     const link = (url: string) => {
-        let target: URL | null = null;
+        const address = webAddress(url);
 
-        try {
-            target = new URL(url);
-        } catch {
-            /* handled below */
+        if (address) {
+            setConfirm(askToOpen(address));
+        } else {
+            setNotice(NOT_OPENED);
         }
-
-        if (!target || !/^https?:$/.test(target.protocol)) {
-            return setNotice("This link was not opened. Only web addresses are allowed.");
-        }
-
-        const { href, host } = target;
-
-        setConfirm({
-            title: `Open ${host}?`,
-            text: href,
-            action: "Open",
-            safe: true,
-            run: () => void window.open(href, "_blank", "noopener,noreferrer")
-        });
     };
 
     if (problem || (state && !found)) {

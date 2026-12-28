@@ -1,3 +1,4 @@
+import { useClosing } from "./hooks";
 import { useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { MenuContext } from "./ContextMenu";
@@ -152,6 +153,8 @@ export function AccessButton({
     const [tools, setTools] = useState<ServerList["servers"][number] | null>(null);
     const ref = useRef<HTMLDivElement>(null);
 
+    useClosing(open, ref, () => setOpen(false));
+
     useEffect(() => {
         if (!open) {
             return;
@@ -161,11 +164,6 @@ export function AccessButton({
             (l) => setTools(l.servers.find((s) => s.id === "files") ?? null),
             () => {}
         );
-
-        const away = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-
-        document.addEventListener("mousedown", away);
-        return () => document.removeEventListener("mousedown", away);
     }, [open]);
 
     const mounts = workspace?.mounts ?? [];
@@ -201,17 +199,7 @@ export function AccessButton({
           : "Mixed access";
 
     return (
-        <div
-            className="access"
-            ref={ref}
-            onKeyDown={(e) => {
-                if (open && e.key === "Escape") {
-                    e.stopPropagation();
-                    setOpen(false);
-                    ref.current?.querySelector("button")?.focus();
-                }
-            }}
-        >
+        <div className="access" ref={ref}>
             <button
                 type="button"
                 className="access-button"

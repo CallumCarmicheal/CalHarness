@@ -1,6 +1,7 @@
+import { useNow } from "./hooks";
 import { useNames } from "./modelNames";
 import { copyText } from "./clipboard";
-import { Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, memo, Suspense, useCallback, useContext, useState, type ReactNode } from "react";
 import { FromChat } from "./ChatLinks";
 import { olderQuote, Quoted } from "./Quoted";
 import { MenuContext } from "./ContextMenu";
@@ -94,13 +95,7 @@ const WAITING: Record<NonNullable<Message["phase"]>, string> = {
 
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
 export function ReadingPrompt({ reading: r }: { reading: NonNullable<Message["reading"]> }) {
-    const [now, setNow] = useState(Date.now);
-
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 250);
-
-        return () => clearInterval(timer);
-    }, []);
+    const now = useNow(250);
 
     const passed = Math.max(0, now - r.at) / 1000;
     const read = Math.min(r.total, r.read + Math.min(passed * r.speed, 2048)); // LM Studio reports every 2,048 tokens.

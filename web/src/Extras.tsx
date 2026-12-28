@@ -482,19 +482,22 @@ export function Extras({
                     })}
                 </div>
             )}
-            {!folded && told && (
-                <dl className="made-facts" aria-label="How it was made">
-                    {factsOf(told).map(([name, value]) => (
-                        <div key={name}>
-                            <dt>{name}</dt>
-                            <dd>{value}</dd>
-                        </div>
-                    ))}
-                </dl>
-            )}
+            {!folded && told && <MadeFacts label="How it was made" facts={factsOf(told)} />}
         </div>
     );
 }
+
+/** What a picture was made with: the seed, the size and the rest. */
+export const MadeFacts = ({ facts, label }: { facts: (string | number)[][]; label?: string }) => (
+    <dl className="made-facts" aria-label={label}>
+        {facts.map(([name, value]) => (
+            <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+            </div>
+        ))}
+    </dl>
+);
 
 /** Whether the user may delete pictures here. */
 export const DeleteContext = createContext(false);

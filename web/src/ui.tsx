@@ -1,4 +1,3 @@
-import { copyText } from "./clipboard";
 import {
     useContext,
     useEffect,
@@ -11,6 +10,7 @@ import {
     type ReactNode
 } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
+import { useCopy } from "./hooks";
 import { Icon, type IconName } from "./icons";
 import { sectionInfo } from "./sections";
 
@@ -237,28 +237,42 @@ export function Menu({
 }
 
 export function CopyButton({ text, label = "Copy" }: { text: () => string; label?: string }) {
-    const [copied, setCopied] = useState(false);
-
-    useEffect(() => {
-        if (!copied) {
-            return;
-        }
-
-        const timer = setTimeout(() => setCopied(false), 1500);
-
-        return () => clearTimeout(timer);
-    }, [copied]);
+    const { copied, copy } = useCopy();
 
     return (
-        <IconButton
-            icon={copied ? "check" : "copy"}
-            label={copied ? "Copied" : label}
-            onClick={() =>
-                copyText(text()).then(
-                    () => setCopied(true),
-                    () => {}
-                )
-            }
+        <IconButton icon={copied ? "check" : "copy"} label={copied ? "Copied" : label} onClick={() => copy(text())} />
+    );
+}
+
+/** A search that opens from a button in a bar. Escape empties it and folds it away again. */
+export function FoldedSearch({
+    label,
+    placeholder,
+    value,
+    onChange,
+    onClose
+}: {
+    label: string;
+    placeholder: string;
+    value: string;
+    onChange: (query: string) => void;
+    onClose: () => void;
+}) {
+    return (
+        <input
+            type="search"
+            autoFocus
+            aria-label={label}
+            placeholder={placeholder}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                    e.stopPropagation();
+                    onChange("");
+                    onClose();
+                }
+            }}
         />
     );
 }

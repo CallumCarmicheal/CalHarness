@@ -1,4 +1,5 @@
-import { useContext, useEffect, useId, useState } from "react";
+import { useContext, useId, useState } from "react";
+import { useNow } from "./hooks";
 import { Icon } from "./icons";
 import { findMade, MadeContext } from "./tags";
 import type { AskControl, ToolPart } from "./types";
@@ -154,13 +155,7 @@ export function Controls({
 
 /** The time that is left, and a way to take more. */
 export function TimeLeft({ until, limit, onHold }: { until: number; limit: number; onHold: () => void }) {
-    const [now, setNow] = useState(Date.now);
-
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 250);
-
-        return () => clearInterval(timer);
-    }, []);
+    const now = useNow(250);
 
     const left = Math.max(0, Math.ceil((until - now) / 1000));
     const text = left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} min` : `${left} s`;

@@ -4,6 +4,6 @@
     "ignore": ["**/node_modules/**", "**/__pycache__/**"],
     "minTokens": 50,
     "minLines": 6,
-    "threshold": 0.5,
+    "threshold": 0.1,
     "reporters": ["console", "threshold"]
 }

@@ -568,6 +568,15 @@ def edit_wish(size: str, quality: str, real: tuple[int, int], settings: dict, pr
     )
 
 
+def _sample(body: dict, preset: dict, get: Callable[[str], Any]) -> None:
+    """Puts in how it is sampled. What is empty stays out, so that Forge takes its own."""
+    for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
+        if get(key).strip():
+            body[name] = get(key).strip()
+    if "shift" in preset:
+        body["distilled_cfg_scale"] = preset["shift"]  # Forge has one number for both.
+
+
 def edit_body(job: Job) -> tuple[dict, dict]:
     """(request, preset). The pictures are put in when it is sent, so that they are not kept twice. Quality words, hires fix and ADetailer of the preset stay out: they would change what should stay."""
     preset = chosen(edit_presets(job.settings), job.data.get("preset"), job.settings.get("default_edit"))
@@ -591,11 +600,7 @@ def edit_body(job: Job) -> tuple[dict, dict]:
         "save_images": True,
         "send_images": True,  # Its code can take only one at a time. Several go one after another.
     }
-    for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
-        if get(key).strip():
-            body[name] = get(key).strip()
-    if "shift" in preset:
-        body["distilled_cfg_scale"] = preset["shift"]
+    _sample(body, preset, get)
     if (count := many(job, {}, "count", 16)) > 1:
         body["n_iter"] = count
     # All pictures go through ImageStitch, which forgets them for the next request. One given to img2img can get into pictures that are made later.
@@ -756,11 +761,7 @@ def request_body(job: Job) -> dict:
         "send_images": True,
         **variation_of(job, preset),
     }
-    for key, name in (("sampler", "sampler_name"), ("scheduler", "scheduler")):
-        if get(key).strip():
-            body[name] = get(key).strip()
-    if "shift" in preset:
-        body["distilled_cfg_scale"] = preset["shift"]  # Forge has one number for both.
+    _sample(body, preset, get)
     if preset.get("frames", 1) > 1:
         body["batch_size"] = (int(preset["frames"]) - 1) // 4 * 4 + 1  # Wan has no other number of them.
     elif (size := many(job, preset, "batch", 8)) > 1:
@@ -2029,10 +2030,29 @@ WAY = [
     {"value": "generate", "label": "Queue it in Forge"},
     {"value": "review", "label": "Queue it, and let the model review it"},
 ]
+WAY_ALL = [
+    {"value": "generate", "label": "Queue them in Forge"},
+    {"value": "review", "label": "Queue them, and let the model review them together"},
+]
 
 
 def _again() -> Control:
     return lasting("Ask me again", "Do this without asking in this chat", "Do this without asking in every chat")
+
+
+def _ways(what: str, presets: list[dict], default: str, *, many: bool = False) -> list[Control]:
+    """What the user is asked before something is made: how, with which preset when there are several, and whether to ask again."""
+    show = {
+        "value": "show",
+        "label": f"Show me the {what} first",
+        "hint": f"With all {'their' if what.endswith('s') else 'its'} buttons. Nothing is generated yet.",
+    }
+    named = [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets]
+    return [
+        Control("way", "choice", "", [*(WAY_ALL if many else WAY), show], default="generate"),
+        *([Control("preset", "choice", "Preset", named, default=default)] if len(named) > 1 else []),
+        _again(),
+    ]
 
 
 def _kept(wish: Wish) -> dict:
@@ -2140,34 +2160,12 @@ def _ask_edits(wish: Wish) -> Ask | None:
         f"Make {total} edited pictures “{title}”?" if total > 1 else f"Change this picture: “{title}”?",
         [
             *([which] if which else []),
-            Control(
-                "way",
-                "choice",
-                "",
-                [
-                    *(WAY_ALL if total > 1 else WAY),
-                    {
-                        "value": "show",
-                        "label": "Show me the edits first",
-                        "hint": "With all their buttons. Nothing is generated yet.",
-                    },
-                ],
-                default="generate",
+            *_ways(
+                "edits",
+                [] if any("preset" in s for s in plan["sets"]) else able,
+                plan["main"]["preset"],
+                many=total > 1,
             ),
-            *(
-                [
-                    Control(
-                        "preset",
-                        "choice",
-                        "Preset",
-                        [{"value": p["id"], "label": p.get("name") or "Preset"} for p in able],
-                        default=plan["main"]["preset"],
-                    )
-                ]
-                if len(able) > 1 and not any("preset" in s for s in plan["sets"])
-                else []
-            ),
-            _again(),
         ],
         details=details,
         images=[known[t]["url"] for t in shown],
@@ -2266,34 +2264,7 @@ def _ask_edit(wish: Wish) -> Ask | None:
         f"Make “{title}” from these pictures?" if len(pictures) > 1 else f"Change this picture: “{title}”?",
         [
             *([which] if which else []),
-            Control(
-                "way",
-                "choice",
-                "",
-                [
-                    *WAY,
-                    {
-                        "value": "show",
-                        "label": "Show me the edit first",
-                        "hint": "With all its buttons. Nothing is generated yet.",
-                    },
-                ],
-                default="generate",
-            ),
-            *(
-                [
-                    Control(
-                        "preset",
-                        "choice",
-                        "Preset",
-                        [{"value": p["id"], "label": p.get("name") or "Preset"} for p in able],
-                        default=preset,
-                    )
-                ]
-                if len(able) > 1
-                else []
-            ),
-            _again(),
+            *_ways("edit", able, preset),
         ],
         details=details,
         images=[p["url"] for p in pictures],
@@ -2378,34 +2349,7 @@ def ask(wish: Wish) -> Ask | None:
     return Ask(
         f"Make the image “{_said(wish, 'title') or 'Image'}”?",
         [
-            Control(
-                "way",
-                "choice",
-                "",
-                [
-                    *WAY,
-                    {
-                        "value": "show",
-                        "label": "Show me the prompt first",
-                        "hint": "With all its buttons. Nothing is generated yet.",
-                    },
-                ],
-                default="generate",
-            ),
-            *(
-                [
-                    Control(
-                        "preset",
-                        "choice",
-                        "Preset",
-                        [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets],
-                        default=_named_preset(wish, presets) or _last_preset(wish),
-                    )
-                ]
-                if len(presets) > 1
-                else []
-            ),
-            _again(),
+            *_ways("prompt", presets, _named_preset(wish, presets) or _last_preset(wish)),
         ],
         details=[_said(wish, "positive"), *([f"Size: {size[0]} × {size[1]}"] if size else [])],
         always=False,
@@ -2785,44 +2729,13 @@ def _ask_sets(wish: Wish) -> Ask | None:
     return Ask(
         f"Make {total} images “{plan['title']}”?" if total > 1 else f"Make the image “{plan['title']}”?",
         [
-            Control(
-                "way",
-                "choice",
-                "",
-                [
-                    *(WAY if total == 1 else WAY_ALL),
-                    {
-                        "value": "show",
-                        "label": "Show me the prompt first",
-                        "hint": "With all its buttons. Nothing is generated yet.",
-                    },
-                ],
-                default="generate",
+            *_ways(
+                "prompt", [] if any("preset" in s for s in plan["sets"]) else presets, runs[0]["preset"], many=total > 1
             ),
-            *(
-                [
-                    Control(
-                        "preset",
-                        "choice",
-                        "Preset",
-                        [{"value": p["id"], "label": p.get("name") or "Preset"} for p in presets],
-                        default=runs[0]["preset"],
-                    )
-                ]
-                if len(presets) > 1 and not any("preset" in s for s in plan["sets"])
-                else []
-            ),
-            _again(),
         ],
         details=details,
         always=False,
     )
-
-
-WAY_ALL = [
-    {"value": "generate", "label": "Queue them in Forge"},
-    {"value": "review", "label": "Queue them, and let the model review them together"},
-]
 
 
 def _start_sets(wish: Wish) -> Reply:

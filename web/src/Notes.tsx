@@ -10,6 +10,39 @@ import { ago } from "./unread";
 
 type Attempt = (work: Promise<unknown>) => Promise<boolean>;
 
+/** The line across the chat that unfolds the notes. */
+function NotesHead({
+    title,
+    notes,
+    hint,
+    open,
+    onToggle
+}: {
+    title: string;
+    /** To say how much shorter they are. */
+    notes?: { before: number; after: number };
+    hint?: string;
+    open: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <button type="button" className="fold-notes" aria-expanded={open} onClick={onToggle} title={hint}>
+            <i />
+            <span>
+                <Icon name="layers" size={14} />
+                <b>{title}</b>
+                {!!notes && notes.before > 0 && (
+                    <small>
+                        {short(notes.before)} → {short(notes.after)} tokens
+                    </small>
+                )}
+                <Icon name={open ? "up" : "down"} size={13} />
+            </span>
+            <i />
+        </button>
+    );
+}
+
 /** Where the model stops seeing the messages themselves. Everything above this line is replaced by notes for it. */
 export function NotesLine({
     message,
@@ -48,26 +81,13 @@ export function NotesLine({
 
     return (
         <section className={`notes-line ${current ? "" : "old"}`} aria-label="Shortened for the model">
-            <button
-                type="button"
-                className="fold-notes"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-                title={`${notes.messages} messages, from about ${notes.before.toLocaleString()} to ${notes.after.toLocaleString()} tokens`}
-            >
-                <i />
-                <span>
-                    <Icon name="layers" size={14} />
-                    <b>{current ? "The model has notes on everything above" : "Older notes"}</b>
-                    {notes.before > 0 && (
-                        <small>
-                            {short(notes.before)} → {short(notes.after)} tokens
-                        </small>
-                    )}
-                    <Icon name={open ? "up" : "down"} size={13} />
-                </span>
-                <i />
-            </button>
+            <NotesHead
+                title={current ? "The model has notes on everything above" : "Older notes"}
+                notes={notes}
+                hint={`${notes.messages} messages, from about ${notes.before.toLocaleString()} to ${notes.after.toLocaleString()} tokens`}
+                open={open}
+                onToggle={() => setOpen(!open)}
+            />
             {open && (
                 <div className="notes">
                     <p className="hint">
@@ -135,20 +155,7 @@ export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> 
 
     return (
         <section className="notes-line" aria-label="Compacted here">
-            <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
-                <i />
-                <span>
-                    <Icon name="layers" size={14} />
-                    <b>The chat was compacted here</b>
-                    {notes.before > 0 && (
-                        <small>
-                            {short(notes.before)} → {short(notes.after)} tokens
-                        </small>
-                    )}
-                    <Icon name={open ? "up" : "down"} size={13} />
-                </span>
-                <i />
-            </button>
+            <NotesHead title="The chat was compacted here" notes={notes} open={open} onToggle={() => setOpen(!open)} />
             {open && (
                 <div className="notes">
                     <p className="hint">From here on the model had these notes in place of the messages above.</p>
@@ -165,15 +172,7 @@ export function StepNotes({ notes }: { notes: NonNullable<ToolPart["so_far"]> })
 
     return (
         <section className="notes-line in-steps" aria-label="Notes to go on">
-            <button type="button" className="fold-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
-                <i />
-                <span>
-                    <Icon name="layers" size={14} />
-                    <b>The model made notes to go on</b>
-                    <Icon name={open ? "up" : "down"} size={13} />
-                </span>
-                <i />
-            </button>
+            <NotesHead title="The model made notes to go on" open={open} onToggle={() => setOpen(!open)} />
             {open && (
                 <div className="notes">
                     <p className="hint">

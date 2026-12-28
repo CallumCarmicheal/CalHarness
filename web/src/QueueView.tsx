@@ -6,7 +6,7 @@ import { Icon } from "./icons";
 import type { Chat, Queued } from "./types";
 import { hide, namesNow, readable, show } from "./named";
 import { IconButton } from "./ui";
-import { upload } from "./upload";
+import { uploadAll } from "./upload";
 
 const WHY: Record<Chat["queue_paused"], string> = {
     "": "",
@@ -68,15 +68,7 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
     const add = async (list: File[]) => {
         setBusy(true);
 
-        for (const file of list) {
-            try {
-                const part = await upload(file);
-
-                setFiles((old) => [...old, part]);
-            } catch (error) {
-                onError((error as Error).message);
-            }
-        }
+        await uploadAll(list, (part) => setFiles((old) => [...old, part]), onError);
 
         setBusy(false);
     };

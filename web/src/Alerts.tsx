@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Icon } from "./icons";
+import { useClosing } from "./hooks";
+import { useRef, useState, type ReactNode } from "react";
+import { Icon, type IconName } from "./icons";
 import type { Chat } from "./types";
 import { newsText, type LinkNews } from "./Visits";
 
@@ -31,35 +32,14 @@ export function Alerts({
     const box = useRef<HTMLDivElement>(null);
     const waiting = chats.filter((c) => c.waits_for);
 
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-
-        const away = (e: PointerEvent) => {
-            if (!box.current?.contains(e.target as Node)) {
-                setOpen(false);
-            }
-        };
-
-        const key = (e: KeyboardEvent) => {
-            if (e.key === "Escape") {
-                e.stopPropagation();
-                setOpen(false);
-                box.current?.querySelector("button")?.focus();
-            }
-        };
-
-        document.addEventListener("pointerdown", away);
-        document.addEventListener("keydown", key, true);
-
-        return () => {
-            document.removeEventListener("pointerdown", away);
-            document.removeEventListener("keydown", key, true);
-        };
-    }, [open]);
+    useClosing(open, box, () => setOpen(false));
 
     const over = chats.filter((c) => c.goal && !c.goal.seen && ["done", "blocked", "limit"].includes(c.goal.state));
+
+    const show = (chat: string) => {
+        setOpen(false);
+        onOpen(chat);
+    };
 
     const count = waiting.length + over.length;
     const news = texts.length + links.length > 0;
@@ -145,48 +125,30 @@ export function Alerts({
                     {count ? (
                         <ul>
                             {waiting.map((c) => (
-                                <li key={c.id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setOpen(false);
-                                            onOpen(c.id);
-                                        }}
-                                    >
-                                        <Icon name={c.waits_as === "approval" ? "shield" : "chats"} size={16} />
-                                        <span>
-                                            <b>{c.title}</b>
-                                            <small>
-                                                {c.waits_as === "approval" ? "Asks before it uses a tool: " : ""}
-                                                {c.waits_text || "Needs your answer"}
-                                            </small>
-                                        </span>
-                                    </button>
-                                </li>
+                                <ChatAlert
+                                    key={c.id}
+                                    title={c.title}
+                                    icon={c.waits_as === "approval" ? "shield" : "chats"}
+                                    onOpen={() => show(c.id)}
+                                >
+                                    {c.waits_as === "approval" ? "Asks before it uses a tool: " : ""}
+                                    {c.waits_text || "Needs your answer"}
+                                </ChatAlert>
                             ))}
                             {over.map((c) => (
-                                <li key={c.id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setOpen(false);
-                                            onOpen(c.id);
-                                        }}
-                                    >
-                                        <Icon name={c.goal!.state === "done" ? "check" : "warning"} size={16} />
-                                        <span>
-                                            <b>{c.title}</b>
-                                            <small>
-                                                {c.goal!.state === "done"
-                                                    ? "Its goal is reached: "
-                                                    : c.goal!.state === "blocked"
-                                                      ? "Its goal needs you: "
-                                                      : "Its goal stopped at the limit: "}
-                                                {c.goal!.said || c.goal!.text}
-                                            </small>
-                                        </span>
-                                    </button>
-                                </li>
+                                <ChatAlert
+                                    key={c.id}
+                                    title={c.title}
+                                    icon={c.goal!.state === "done" ? "check" : "warning"}
+                                    onOpen={() => show(c.id)}
+                                >
+                                    {c.goal!.state === "done"
+                                        ? "Its goal is reached: "
+                                        : c.goal!.state === "blocked"
+                                          ? "Its goal needs you: "
+                                          : "Its goal stopped at the limit: "}
+                                    {c.goal!.said || c.goal!.text}
+                                </ChatAlert>
                             ))}
                         </ul>
                     ) : (
@@ -200,5 +162,30 @@ export function Alerts({
                 </section>
             )}
         </div>
+    );
+}
+
+/** A chat that wants something of the user, or is finished with something. */
+function ChatAlert({
+    title,
+    icon,
+    onOpen,
+    children
+}: {
+    title: string;
+    icon: IconName;
+    onOpen: () => void;
+    children: ReactNode;
+}) {
+    return (
+        <li>
+            <button type="button" onClick={onOpen}>
+                <Icon name={icon} size={16} />
+                <span>
+                    <b>{title}</b>
+                    <small>{children}</small>
+                </span>
+            </button>
+        </li>
     );
 }

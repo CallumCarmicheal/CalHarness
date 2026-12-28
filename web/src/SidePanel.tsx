@@ -4,6 +4,7 @@ import type { MessageActions } from "./MessageView";
 import { splitReply } from "./segments";
 import type { Message, Plugin } from "./types";
 import { IconButton } from "./ui";
+import { WidthHandle } from "./WidthHandle";
 
 const OpenUIBlock = lazy(() => import("./OpenUIBlock"));
 const MIN = 20;
@@ -48,35 +49,18 @@ export function SidePanel({
 
     return (
         <aside className="side-panel" aria-label="Side panel" style={{ width: `${width}%` }}>
-            <div
-                role="separator"
-                aria-label="Panel width"
-                aria-orientation="vertical"
-                aria-valuemin={MIN}
-                aria-valuemax={MAX}
-                aria-valuenow={width}
-                tabIndex={0}
-                onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                }}
-                onPointerMove={(e) => {
-                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
-                        return;
-                    }
+            <WidthHandle
+                label="Panel width"
+                value={width}
+                min={MIN}
+                max={MAX}
+                step={5}
+                widthAt={(x, panel) => {
+                    const area = panel.parentElement!.getBoundingClientRect();
 
-                    const area = e.currentTarget.parentElement!.parentElement!.getBoundingClientRect();
-
-                    resize(((area.right - e.clientX) / area.width) * 100);
+                    return ((area.right - x) / area.width) * 100;
                 }}
-                onKeyDown={(e) => {
-                    const step = { ArrowLeft: 5, ArrowRight: -5 }[e.key];
-
-                    if (step) {
-                        e.preventDefault();
-                        resize(width + step);
-                    }
-                }}
+                onResize={resize}
             />
             <header>
                 <h2>Side panel</h2>

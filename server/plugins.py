@@ -944,15 +944,19 @@ class Plugins:
 
     # --- buttons ----------------------------------------------------------
 
-    async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> dict[str, Any]:
-        plugin = self.all.get(plugin_id)
-        action = plugin.action(label, action_id) if plugin else None
+    async def _place(self, message_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """A message and the chat it is in."""
 
         def read(c):
             message = store.get_message(c, message_id)
             return message, store.get_chat(c, message["chat_id"])
 
-        message, chat = await self.db.run(read)
+        return await self.db.run(read)
+
+    async def start(self, message_id: str, plugin_id: str, action_id: str, label: str, text: str) -> dict[str, Any]:
+        plugin = self.all.get(plugin_id)
+        action = plugin.action(label, action_id) if plugin else None
+        message, chat = await self._place(message_id)
         if not action or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         block, after = find_blocks(plugin, message, label, text)
@@ -960,12 +964,7 @@ class Plugins:
 
     async def again(self, message_id: str, extra_id: str) -> None:
         """Runs something that was cut off once more, exactly as it was. The result keeps its place, and messages that wait for it get it."""
-
-        def read(c):
-            message = store.get_message(c, message_id)
-            return message, store.get_chat(c, message["chat_id"])
-
-        message, chat = await self.db.run(read)
+        message, chat = await self._place(message_id)
         extra = next((e for e in message["extras"] or [] if e["id"] == extra_id), None)
         # How far it got stays, and this becomes another picture. But a message that waits for this one gets the finished one.
         waited = await self.db.run(
@@ -1006,12 +1005,7 @@ class Plugins:
             ),
             None,
         )
-
-        def read(c):
-            message = store.get_message(c, message_id)
-            return message, store.get_chat(c, message["chat_id"])
-
-        message, chat = await self.db.run(read)
+        message, chat = await self._place(message_id)
         if not action or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         if message["role"] != "assistant" or message["status"] == "streaming":
@@ -1039,12 +1033,7 @@ class Plugins:
             ),
             None,
         )
-
-        def read(c):
-            message = store.get_message(c, message_id)
-            return message, store.get_chat(c, message["chat_id"])
-
-        message, chat = await self.db.run(read)
+        message, chat = await self._place(message_id)
         if not action or not self.ready(plugin, chat):
             raise PluginError("This plugin is not ready.")
         extra = next((e for e in message["extras"] or [] if e["id"] == extra_id and e["plugin"] == plugin_id), None)
