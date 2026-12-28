@@ -248,3 +248,4 @@
 - [x] Press and hold on a touch screen opens the menus of a right click, larger and beside the finger, with "Mark this text" in messages (28 Dec 2026).
 - [x] Large attached files: the model is told only of tools it has, no text falls off the list after a compaction, and a reply that reads more than fits makes notes in the middle and goes on (28 Dec 2026).
 - [x] Compressing pictures: a PNG becomes a JPG with its prompt kept, by hand for one, for all from the settings, or by itself after a day (off by default). Its address stays, so every chat, link and Library file goes on with it (28 Dec 2026). Only tried with drawn pictures.
+- [x] What is picked in a "mix a prompt" card of Forge always shows in the prompt, also when the model named a place differently from its option or left it out (28 Dec 2026). Before, such a choice did nothing.

@@ -466,8 +466,37 @@ export function cutRuns(runs, from, to) {
   return runs.flatMap((r) => { const text = r.text.slice(Math.max(0, from - at), Math.max(0, to - at)); at += r.text.length; return text ? [{ ...r, text }] : []; });
 }
 
-export function filled(template, picks) {
-  return template.replace(/\{([^{}]+)\}/g, (whole, name) => picks[name.trim()] ?? whole);
+const nameOnly = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const asWords = (text) => new RegExp(`(?<![\\p{L}\\p{N}])${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
+
+/** The template of a PromptMixer with what was picked. `values` has all of each option. Models do not always name a place just as its option, or leave it out.
+ *  A choice always has to show in the prompt, so each option finds its place by name, by its values, as the only one left, or goes to the end. */
+export function filled(template, picks, values = {}) {
+  const place = /\{\{([^{}]+)\}\}|\{([^{}]+)\}/g, names = Object.keys(picks), left = new Set(names), given = new Map();
+  const places = [...new Set([...template.matchAll(place)].map((m) => (m[1] ?? m[2]).trim()))];
+  const byName = (p, n) => nameOnly(p) === nameOnly(n);
+  const give = (fits) => {
+    for (const p of places) {
+      const name = given.has(p) ? undefined : names.find((n) => (left.has(n) || fits === byName) && fits(p, n));
+      if (name !== undefined) { given.set(p, name); left.delete(name); }
+    }
+  };
+  give(byName);
+  give((p, n) => p.split("|").some((v) => (values[n] ?? []).some((x) => nameOnly(x) === nameOnly(v)))); // {red|blue}
+  give((p, n) => [[p, n], [n, p]].some(([a, b]) => nameOnly(a).length > 2 && nameOnly(b).startsWith(nameOnly(a)))); // {light} for "lighting"
+  if (left.size === 1 && places.filter((p) => !given.has(p)).length === 1) give(() => true);
+  // The values are put in last, so that nothing in them is taken for a place.
+  const spots = [], keep = (name) => `\u0001${spots.push(picks[name]) - 1}\u0001`;
+  let text = template.replace(place, (whole, a, b) => { const name = given.get((a ?? b).trim()); return name === undefined ? whole : keep(name); });
+  for (const name of left) {
+    const written = [`[${name}]`, `<${name}>`, `$${name}`].find((w) => text.toLowerCase().includes(w.toLowerCase()));
+    // Or the template is a whole prompt, with one of the values in it already.
+    const there = written ? null : [...(values[name] ?? [])].sort((a, b) => b.length - a.length).map((v) => v && asWords(v).exec(text)).find(Boolean);
+    const at = written ? text.toLowerCase().indexOf(written.toLowerCase()) : there ? there.index : -1;
+    if (at >= 0) text = text.slice(0, at) + keep(name) + text.slice(at + (written ?? there[0]).length);
+    else text = `${text.replace(/[\s,]+$/, "")}, ${keep(name)}`;
+  }
+  return text.replace(/\u0001(\d+)\u0001/g, (_, n) => spots[n]);
 }
 
 export default function components({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBlock, useSaved, useFolded, useMenu }) {
@@ -988,7 +1017,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       const options = (props.options ?? []).map((o) => o?.props).filter((o) => o?.name && o.values?.length);
       const [saved, setSaved] = useSaved(`${title}: picks`, {});
       const picks = Object.fromEntries(options.map((o) => [o.name, o.values.includes(saved[o.name]) ? saved[o.name] : o.values[0]]));
-      const text = filled(props.template ?? "", picks), negative = props.negative ?? "";
+      const text = filled(props.template ?? "", picks, Object.fromEntries(options.map((o) => [o.name, o.values]))), negative = props.negative ?? "";
       const chance = () => setSaved(Object.fromEntries(options.map((o) => [o.name, o.values[Math.floor(Math.random() * o.values.length)]])));
       return h("section", { className: "forge-prompt", "aria-label": title },
         h("header", null, h("h4", null, title), h("button", { type: "button", className: "link", onClick: chance }, "Surprise me"), h(CopyButton, { label: "Copy the prompt", text: () => text })),

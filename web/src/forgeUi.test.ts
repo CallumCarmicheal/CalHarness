@@ -190,3 +190,15 @@ test("two sets become one", () => {
   expect(combined({ positive: "Make it red." }, { positive: "Put snow on it.", pictures: ["img:1"] }, true)).toMatchObject({ positive: "Make it red.\nPut snow on it.", pictures: ["img:1"] });
   expect([says({ title: "As it is" }), says({ title: "x", seed: 0 })]).toEqual([false, true]);
 });
+
+test("a choice of a mixer always shows in the prompt", () => {
+  const values = { "Hair color": ["black", "dark red"], light: ["golden hour", "neon"] }, pick = { "Hair color": "dark red", light: "neon" };
+  for (const template of [
+    "a woman, {Hair color} hair, {light}", "a woman, {hair_color} hair, {Light}", "a woman, {{hair-color}} hair, {{ light }}", "a woman, {hair} hair, {lighting}",
+    "a woman, {black|dark red} hair, {golden hour|neon}", "a woman, {tone} hair, {light}", "a woman, [Hair color] hair, $light", "a woman, black hair, golden hour", "a woman, {hair color} hair",
+  ]) expect(filled(template, pick, values)).toBe("a woman, dark red hair, neon");
+  expect(filled("{hair}, {hair}", { hair: "red" })).toBe("red, red");
+  expect(filled("a {b}", { x: "{b}", b: "$x" })).toBe("a $x, {b}"); // What was picked is not read again.
+  expect(filled("a redwood", { hair: "blue" }, { hair: ["red", "blue"] })).toBe("a redwood, blue");
+  expect(filled("(1girl:1.2), {pose} <lora:ink:0.8>", { pose: "sitting" })).toBe("(1girl:1.2), sitting <lora:ink:0.8>");
+});

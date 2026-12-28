@@ -166,6 +166,22 @@ def test_prompt_set_and_mixer(page, client, forge_on):
     page.screenshot(path=SHOTS / "forge-390.png")
 
 
+def test_the_mixer_sends_what_was_picked(page, client, forge_on):
+    """The model named the places differently from the options. It stays picked after a reload, and Forge gets it."""
+    visual(page, client, MIXER.replace("{hair}", "{Hair_Colour}").replace('PromptOption("hair"', 'PromptOption("Hair colour"').replace(", {light}", ""), "mix")
+    mixer = page.get_by_role("region", name="Portrait mixer")
+    mixer.get_by_role("radio", name="silver").click()
+    mixer.get_by_role("radio", name="candle light").click()
+    text = "portrait of a woman with silver hair, film grain, candle light"
+    expect(mixer.locator(".forge-text").first).to_have_text(text)
+    page.wait_for_timeout(600)
+    page.reload()
+    expect(mixer.locator(".forge-text").first).to_have_text(text)
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/plugin")) as asked:
+        mixer.get_by_role("button", name="Generate", exact=True).click()
+    assert asked.value.post_data_json["text"] == text
+
+
 def test_what_forge_would_be_sent():
     from plugins.forge.plugin import request_body
     from server.plugins import Block, Job
