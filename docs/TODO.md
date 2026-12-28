@@ -515,6 +515,13 @@ The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed
 ### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
 What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."
 The model answered that it has no `read_attachment`, only `library__view_item`, and had to guess whether the id works there.
+
+**Found in the code** (28 Dec 2026):
+- `prompt._user_part` names all three tools by their short names, always. `Agent.prepare` already knows which one the chat has (`offered`), but does not say it there. The model has `library__view_item`, or `chat_files__read_attachment`, never both.
+- The list after a compaction (`compaction._listed`) is written by the app, but ends after 40 files, and names the tools without their front part too. Texts and pictures count together, so many pictures push out the texts.
+- Notes only ever stand for whole turns (`context.turn_starts`). **Nothing makes room inside one reply**: when the results of its own tool calls fill the context, only older messages go, and then the request is too large. So a file larger than the context cannot be read to its end in one reply.
+
+**Plan**: first the names and the list. Then notes inside a reply: when what this reply has read no longer fits, the model writes down how far it is, what comes next and what is carried along, and goes on from there. The app adds the last calls itself, so that the place in the file does not depend on the model. The user sees all steps as before, with a line where it was shortened.
 - [ ] The likely cause: `prompt.py` always names `search_items`, `view_item` and `read_attachment`, whichever of them the model has in that chat, and without the front part of their names. It may only name tools that are there, by their full names. Confirm with that chat.
 - [ ] The model is told which attachments it can use: name, id, kind, size, and the tool that reads each.
 - [ ] That list goes through a compaction unchanged. The app writes it, not the model, so no file is lost or renamed.
