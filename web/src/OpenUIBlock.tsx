@@ -173,6 +173,11 @@ export default function OpenUIBlock({ message, id, code, closed, actions, plugin
       {(showCode || failed) && <Code code={source ?? code} label="OpenUI" />}
       {/* Kept mounted behind the code, so nothing typed into a form is lost. */}
       <div ref={view} hidden={showCode || failed} onContextMenu={menu} onErrorCapture={(e) => void onImageError(e)}
+        onClick={(e) => {
+          // Another tab is read from its beginning, also when it was picked from far down in a long one.
+          const bar = (e.target as Element).closest('[role="tab"]')?.closest(".openui-tabs-list-container"), tabs = bar?.closest(".openui-tabs");
+          if (bar && tabs) requestAnimationFrame(() => { if (tabs.getBoundingClientRect().top < bar.getBoundingClientRect().top - 1) tabs.scrollIntoView({ block: "start" }); });
+        }}
         onClickCapture={(e) => {
           const link = (e.target as HTMLElement).closest("a[href]");
           if (!link) return;

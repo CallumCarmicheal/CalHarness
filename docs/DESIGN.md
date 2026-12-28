@@ -52,6 +52,7 @@ Drawn from what the user asked for, corrected and praised while CalHarness was b
 - **Dragging** works where order or place matters, also into each other.
 - **Names** people read first, technical ones small and muted beside them or in the tooltip.
 - **Long things**: headings and copy buttons stay in view while scrolling, long messages fade out and unfold, lists of many show a few and "View more".
+- A head in a visual reply that stays in view while scrolling stops at `top: var(--head)`: 0 in a chat, below the buttons of the block in the side panel, and below the names of the tabs inside tabs.
 - **Pictures** side by side, not one in each line. Shown whole, without empty bands. A click opens them large, with what can be done with them. A small picture and its `#` name are two things: the picture opens it, the name goes to where it was made.
 - **Space**: enough room inside boxes, edges in line with each other, nothing "cramped", nothing that wraps by accident. A new line on purpose is better than luck with word wrap.
 - **Motion** is small and has a purpose: a state that changes, something that opens, light that follows the mouse as an extra. All of it can be switched off.

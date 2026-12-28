@@ -29,7 +29,7 @@ test("what changed", () => {
   expect([[...made!.added], made!.gone]).toEqual([["black hair"], ["blonde hair"]]);
   expect(changesBetween("a woman, blonde hair, night", "sunset over the sea, golden light, waves")).toBeNull();
   expect(changesBetween("A tall woman with blonde hair stands in the rain", "A tall woman with black hair stands in the rain")).not.toBeNull();
-  expect(filled("a {hair} cat, {x}", { hair: "red" })).toBe("a red cat, {x}");
+  expect(filled("a {hair} cat, {x}", { hair: "red" })).toBe("a red cat, x");
 });
 
 test("what stands in a block", () => {
@@ -201,6 +201,10 @@ test("a choice of a mixer always shows in the prompt", () => {
   expect(filled("a {b}", { x: "{b}", b: "$x" })).toBe("a $x, {b}"); // What was picked is not read again.
   expect(filled("a redwood", { hair: "blue" }, { hair: ["red", "blue"] })).toBe("a redwood, blue");
   expect(filled("(1girl:1.2), {pose} <lora:ink:0.8>", { pose: "sitting" })).toBe("(1girl:1.2), sitting <lora:ink:0.8>");
+  // As a model wrote it: other names for the places than for the options.
+  const names = ["Subject", "Paint", "Fine details", "People", "Lighting", "Camera angle", "Final touch"], picks = Object.fromEntries(names.map((n) => [n, `<${n}>`]));
+  expect(filled("a red {hero}, {paint} paint, {detail}, {crowd}, {lights}, {angle}, {extra}, photo", picks)).toBe("a red <Subject>, <Paint> paint, <Fine details>, <People>, <Lighting>, <Camera angle>, <Final touch>, photo");
+  expect(filled("a {car}, {mood}, {a|b}", { car: "coupe" })).toBe("a coupe, mood, {a|b}"); // Nothing fills these.
   expect(filledParts("a {b}, {b} c", { b: "x, y" })).toEqual([{ text: "a " }, { text: "x, y", name: "b" }, { text: ", " }, { text: "x, y", name: "b" }, { text: " c" }]);
 });
 

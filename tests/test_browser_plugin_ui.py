@@ -171,11 +171,12 @@ def test_prompt_set_and_mixer(page, client, forge_on):
 
 
 CAR = """root = Card([m])
-m = PromptMixer("Cool red car", "a red sports car, {paint}, {style} body kit, {wheels} wheels, {setting}, {lighting}, {camera_angle}, shallow depth of field, automotive photography", [a, b, c, d, e, f])
+m = PromptMixer("Cool red car", "a red {hero}, {paint}, {style} body kit, {wheels} wheels, {setting}, {lights}, {angle}, shallow depth of field, automotive photography", [z, a, b, c, d, e, f])
+z = PromptOption("Subject", ["sports car", "hypercar", "classic coupe", "convertible", "tuned drift car"])
 a = PromptOption("paint", ["candy-apple red", "metallic red", "matte red", "deep maroon red"])
 b = PromptOption("style", ["stock sleek", "wide-body", "aero", "classic curves"])
 c = PromptOption("wheels", ["black alloy", "chrome", "gold", "dark graphite"])
-d = PromptOption("setting", ["city street at night", "mountain road at dusk, fog", "race track", "coastal cliff road"])
+d = PromptOption("setting", ["city street at night", "mountain road at dusk, fog", "race track", "coastal cliff road", "helipad rooftop", "old European square", "salt flat at sunrise"])
 e = PromptOption("lighting", ["neon signs reflecting", "golden hour sun", "headlight beams in darkness"])
 f = PromptOption("camera_angle", ["low front three-quarter view", "rear three-quarter view", "side profile from ground level"])"""
 
@@ -186,17 +187,107 @@ def test_a_mixer_on_a_phone(page, client, forge_on):
     mixer = page.get_by_role("region", name="Cool red car")
     mixer.get_by_role("radio", name="mountain road at dusk, fog").click()
     marks = mixer.locator(".forge-text").first.locator("mark")
-    assert "".join(marks.all_text_contents()) == "candy-apple redstock sleekblack alloymountain road at dusk, fogneon signs reflectinglow front three-quarter view"
+    assert "".join(marks.all_text_contents()) == "sports carcandy-apple redstock sleekblack alloymountain road at dusk, fogneon signs reflectinglow front three-quarter view"
     row = mixer.get_by_role("radiogroup", name="camera_angle")
     expect(row.locator("mark")).to_have_text("camera angle")
     name, choice = row.locator("mark"), row.get_by_role("radio").first
     assert name.bounding_box()["x"] + name.bounding_box()["width"] < choice.bounding_box()["x"]
     page.wait_for_timeout(300)
+    expect(mixer.locator(".forge-text").first).not_to_contain_text("{")
+    row.hover()
+    expect(mixer.locator("mark.hot")).to_have_text("low front three-quarter view")
+    marks.first.click()
+    expect(mixer.get_by_role("radio", name="sports car")).to_be_focused()
     mixer.screenshot(path=SHOTS / "forge-mixer-dark.png")
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(400)
     assert name.bounding_box()["y"] + name.bounding_box()["height"] < choice.bounding_box()["y"] and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     mixer.screenshot(path=SHOTS / "forge-mixer-390.png")
+    # The head stays in view while the choices scroll by.
+    mixer.locator(".forge-text").first.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    for part in (mixer.get_by_role("heading"), mixer.get_by_role("button", name="Surprise me"), mixer.get_by_role("button", name="Copy the prompt")):
+        expect(part).to_be_in_viewport(ratio=1)
+    top = page.locator(".chat-scroll, .messages").first.evaluate("e => { while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e.getBoundingClientRect().top; }")
+    assert mixer.bounding_box()["y"] < top - 50 and abs(mixer.locator("header").bounding_box()["y"] - top) < 2  # It really was scrolled, with nothing left free above.
+    page.screenshot(path=SHOTS / "forge-mixer-scrolled.png")
+    before = mixer.locator(".forge-text").first.text_content()
+    for _ in range(6):  # By chance it can be the same again.
+        mixer.get_by_role("button", name="Surprise me").click()
+        if mixer.locator(".forge-text").first.text_content() != before:
+            break
+    else:
+        raise AssertionError("Surprise me did nothing")
+
+
+SCROLLED = """(e, by) => { let s = e.parentElement; while (!/auto|scroll/.test(getComputedStyle(s).overflowY) || s.scrollHeight <= s.clientHeight + 5) s = s.parentElement;
+    s.scrollTop += e.getBoundingClientRect().top - s.getBoundingClientRect().top + by; return s.getBoundingClientRect().top; }"""
+
+
+def lines(name):
+    return "\\n".join(f"{name}_{n} = {n}" for n in range(90))
+
+
+def test_titles_of_code_stay_at_the_very_top(page, client, forge_on):
+    visual(page, client, f'root = Card([g])\ng = Grid([[a], [b]], 2)\na = CodeBlock("python", "{lines("a")}")\nb = CodeBlock("javascript", "{lines("b")}")')
+    titles = page.locator(".openui-block .code-title")
+    expect(titles).to_have_count(2)
+    top = titles.first.evaluate(SCROLLED, 600)
+    page.wait_for_timeout(500)
+    for n in range(2):
+        assert abs(titles.nth(n).bounding_box()["y"] - top) < 2
+        expect(titles.nth(n).get_by_role("button").last).to_be_in_viewport(ratio=1)
+    page.screenshot(path=SHOTS / "code-heads.png")
+    # The code of the block has no other way back, so there its buttons stay in view.
+    block = page.locator(".openui-block")
+    block.evaluate("e => e.scrollIntoView()")
+    block.hover()
+    block.get_by_role("button", name="View code").click()
+    block.locator(".code-title").first.evaluate(SCROLLED, 100)
+    expect(block.get_by_role("button", name="View result")).to_be_in_viewport(ratio=1)
+
+
+def test_tabs_stay_in_view(page, client, forge_on):
+    visual(page, client, f'root = Card([t])\nt = Tabs([TabItem("py", "Python", [x]), TabItem("js", "JavaScript", [y]), TabItem("mix", "Mixer", [m])])\n'
+        f'x = CodeBlock("python", "{lines("a")}")\ny = CodeBlock("javascript", "{lines("b")}")\n' + CAR.split("\n", 1)[1])
+    block = page.locator(".openui-block").first
+    bar, tab = block.locator(".openui-tabs-list-container"), lambda name: block.get_by_role("tab", name=name)
+    title = block.locator(".code-title:visible")
+    expect(title).to_contain_text("python", ignore_case=True)
+
+    def stuck(at, head):
+        bars, heads = bar.bounding_box(), head.bounding_box()
+        assert abs(bars["y"] - at) < 2 and abs(heads["y"] - bars["y"] - bars["height"]) < 2, (at, bars, heads)
+
+    top = title.evaluate(SCROLLED, 700)
+    page.wait_for_timeout(400)
+    stuck(top, title)
+    page.screenshot(path=SHOTS / "tabs-stuck.png")
+    # Another tab begins at its beginning.
+    tab("JavaScript").click()
+    page.wait_for_timeout(400)
+    expect(block.get_by_text("b_0 = 0")).to_be_in_viewport()
+    # On a phone, with a mixer in a tab: its head stops below the tabs.
+    page.set_viewport_size({"width": 390, "height": 844})
+    tab("Mixer").click()
+    mixer = block.get_by_role("region", name="Cool red car")
+    top = mixer.evaluate(SCROLLED, 260)
+    page.wait_for_timeout(400)
+    stuck(top, mixer.locator("header").first)
+    page.screenshot(path=SHOTS / "tabs-390.png")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # In the side panel the buttons of the block are always there, and the tabs stop below them.
+    page.set_viewport_size({"width": 1500, "height": 900})
+    block.evaluate("e => e.scrollIntoView()")
+    block.hover()
+    block.get_by_role("button", name="Open in side panel").click()
+    panel = page.locator(".side-panel .openui-block")
+    head = panel.locator(".code-title:visible")
+    head.evaluate(SCROLLED, 700)
+    page.wait_for_timeout(400)
+    tools, bars, heads = (panel.locator(of).first.bounding_box() for of in (".block-tools", ".openui-tabs-list-container", ".code-title:visible"))
+    page.screenshot(path=SHOTS / "tabs-panel.png")
+    assert abs(tools["y"] + tools["height"] - bars["y"]) < 1 and abs(bars["y"] + bars["height"] - heads["y"]) < 2, (tools, bars, heads)
 
 
 def test_several_prompts_share_their_settings(page, client, forge_on):

@@ -947,16 +947,26 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .openui-block .number { font-variant-numeric: tabular-nums; }
 .openui-block { position: relative; margin: 4px 0 14px; }
 /* Above the block, so they do not lie on buttons in it. The row has no height, and stays in view while a long block scrolls by. */
-.openui-block > .block-tools { position: sticky; top: 34px; z-index: 2; display: flex; align-items: flex-end; justify-content: flex-end; height: 0; opacity: 0; }
+.openui-block > .block-tools { position: sticky; top: 34px; z-index: 3; display: flex; align-items: flex-end; justify-content: flex-end; height: 0; opacity: 0; }
 .openui-block > .block-tools > * { flex: none; background-color: var(--bg); }
 .openui-block > .block-tools:has(> [aria-pressed="true"]) { opacity: 1; }
 .openui-block { scroll-margin-top: 40px; }
-/* Below those buttons, with the room above it filled. */
-.openui-block .code-title { top: 34px; box-shadow: 0 -34px 0 var(--side); }
+/* `--head` is where a head in the block stops: below those buttons, with the room above it filled. */
+.openui-block { --head: 34px; }
+.side-panel .openui-block { --head: 30px; }
+.openui-block .code-title { top: var(--head); box-shadow: 0 calc(-1 * var(--head)) 0 var(--side); }
+/* A block with heads of its own has the very top for them, and its buttons stay where it begins. Further down, a right click has the same. */
+.openui-block:not(.side-panel *, .live-block, :has(> .block-tools > [aria-pressed="true"])):has(.code-title, .openui-tabs, .forge-mixer) { --head: 0px; }
+.openui-block:not(.side-panel *, .live-block, :has(> .block-tools > [aria-pressed="true"])):has(.code-title, .openui-tabs, .forge-mixer) > .block-tools { position: relative; top: 0; }
+/* The names of tabs stay in view, and heads in a tab stop below them. */
+.openui-tabs { --below: calc(var(--head) + 38px); scroll-margin-top: var(--head); }
+.openui-tabs-list-container { position: sticky; top: var(--head); z-index: 2; flex: none; height: 38px; background: var(--bg); }
+.openui-tabs-trigger:focus-visible { outline-offset: -2px; }
+.openui-tabs-content { --head: var(--below); }
 .openui-block:hover > .block-tools, .openui-block:focus-within > .block-tools { opacity: 1; }
 /* The frame has 2px around its content, for the ring around what has the focus. */
 .live-view { display: block; width: calc(100% + 4px); margin: 0 -2px; border: 0; background: none; }
-.side-panel .openui-block > .block-tools { top: 0; height: auto; background: var(--bg); opacity: 1; }
+.side-panel .openui-block > .block-tools { top: 0; height: auto; background: var(--bg); box-shadow: 0 -4px 0 var(--bg); opacity: 1; }
 .block-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; padding: 8px 12px; border-radius: var(--radius); background: var(--warn); font-size: 0.93rem; }
 .block-notice details { flex-basis: 100%; }
 .block-notice ul { margin: 4px 0; padding-left: 20px; }

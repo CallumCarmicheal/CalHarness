@@ -493,10 +493,15 @@ export function filledParts(template, picks, values = {}) {
   give(byName);
   give((p, n) => p.split("|").some((v) => (values[n] ?? []).some((x) => nameOnly(x) === nameOnly(v)))); // {red|blue}
   give((p, n) => [[p, n], [n, p]].some(([a, b]) => nameOnly(a).length > 2 && nameOnly(b).startsWith(nameOnly(a)))); // {light} for "lighting"
-  if (left.size === 1 && places.filter((p) => !given.has(p)).length === 1) give(() => true);
+  // {angle} for "Camera angle", {lights} for "Lighting": one word of each begins alike.
+  const words = (name) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+  const kin = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n >= Math.min(4, a.length, b.length) && n >= Math.min(a.length, b.length) - 2; };
+  give((p, n) => words(p).some((a) => words(n).some((b) => kin(a, b))));
+  // The rest have other names altogether, such as {hero} for "Subject". They come in the same order in both.
+  if (left.size) give((p) => !p.includes("|"));
   // The values are put in last, so that nothing in them is taken for a place.
   const spots = [], keep = (name) => `\u0001${spots.push({ text: picks[name], name }) - 1}\u0001`;
-  let text = template.replace(place, (whole, a, b) => { const name = given.get((a ?? b).trim()); return name === undefined ? whole : keep(name); });
+  let text = template.replace(place, (whole, a, b) => { const name = given.get((a ?? b).trim()); return name === undefined ? ((a ?? b).includes("|") ? whole : a ?? b) : keep(name); }); // A place that nothing fills is a word, as Forge would read the braces too.
   for (const name of left) {
     const written = [`[${name}]`, `<${name}>`, `$${name}`].find((w) => text.toLowerCase().includes(w.toLowerCase()));
     // Or the template is a whole prompt, with one of the values in it already.
@@ -513,7 +518,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
 
   /** The prompt with its pieces to click. Commas are faint, and what a piece does gives it its colour. Sentences are left as text. */
   const COLOURS = { "Whole phrases": "phrase", Green: "green", None: "none" }; // Else word by word.
-  function Viewer({ text, colours, added, gone = [], picked, onPick, label, fills }) {
+  function Viewer({ text, colours, added, gone = [], picked, onPick, label, fills, onFill }) {
     const pieces = useMemo(() => piecesOf(text), [text]);
     const how = COLOURS[colours] ?? "word", byMeaning = how === "word" || how === "phrase";
     const told = (runs) => runs.map((r, n) => (r.about ? h("span", { key: n, className: `is-${r.about}`, title: SAID[r.about] }, r.text) : r.text));
@@ -525,7 +530,7 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
         const cuts = [...new Set([from, to, ...fills.flatMap((f) => [f.from, f.to]).filter((x) => x > from && x < to)])].sort((a, b) => a - b), runs = byMeaning && (p.kind === "plain" || p.kind === "sentence") ? aboutRuns(p.text, how === "phrase") : [{ text: p.text }];
         return cuts.slice(1).map((end, n) => {
           const start = cuts[n], fill = fills.find((f) => f.from <= start && f.to >= end);
-          return fill ? h("mark", { key: n, className: `forge-tone-${fill.tone}${start === fill.from ? " first" : ""}${end === fill.to ? " last" : ""}`, title: fill.name }, p.text.slice(start - from, end - from)) : h(React.Fragment, { key: n }, told(cutRuns(runs, start - from, end - from)));
+          return fill ? h("mark", { key: n, className: `forge-tone-${fill.tone}${start === fill.from ? " first" : ""}${end === fill.to ? " last" : ""}${fill.hot ? " hot" : ""}`, title: `${fill.name}\nClick for its choices`, onClick: () => onFill(fill.of) }, p.text.slice(start - from, end - from)) : h(React.Fragment, { key: n }, told(cutRuns(runs, start - from, end - from)));
         });
       }
       const runs = byMeaning && (p.kind === "plain" || p.kind === "sentence") ? aboutRuns(p.text, how === "phrase") : [{ text: p.text }];
@@ -1108,15 +1113,17 @@ export default function components({ React, h, z, define, Icon, IconButton, Copy
       const picks = Object.fromEntries(options.map((o) => [o.name, o.values.includes(saved[o.name]) ? saved[o.name] : o.values[0]]));
       const parts = filledParts(props.template ?? "", picks, Object.fromEntries(options.map((o) => [o.name, o.values]))), text = parts.map((p) => p.text).join(""), negative = props.negative ?? "";
       const called = (name) => name.replace(/[_-]/g, " "), tone = (name) => options.findIndex((o) => o.name === name) % 8;
+      const [hot, setHot] = useState(""), rows = useRef({}); // The option that the mouse is at, to find its words in a long prompt.
       let at = 0;
-      const fills = parts.map((p) => ({ from: at, to: at += p.text.length, name: p.name && called(p.name), tone: tone(p.name) })).filter((p) => p.name);
+      const fills = parts.map((p) => ({ from: at, to: at += p.text.length, of: p.name, name: p.name && called(p.name), tone: tone(p.name), hot: !!p.name && p.name === hot })).filter((p) => p.name);
+      const goTo = (name) => { const picked = rows.current[name]?.querySelector("[aria-checked=true]"); picked?.scrollIntoView({ block: "nearest" }); picked?.focus({ preventScroll: true }); };
       const chance = () => setSaved(Object.fromEntries(options.map((o) => [o.name, o.values[Math.floor(Math.random() * o.values.length)]])));
-      return h("section", { className: "forge-prompt", "aria-label": title },
+      return h("section", { className: "forge-prompt forge-mixer", "aria-label": title },
         h("header", null, h("h4", null, title), h("button", { type: "button", className: "link", onClick: chance }, "Surprise me"), h(CopyButton, { label: "Copy the prompt", text: () => text })),
-        h("div", { className: "forge-mix" }, options.map((o) => h("div", { key: o.name, className: `forge-option forge-tone-${tone(o.name)}`, role: "radiogroup", "aria-label": o.name }, h("span", null, h("mark", null, called(o.name))),
+        h("div", { className: "forge-mix" }, options.map((o) => h("div", { key: o.name, ref: (el) => { rows.current[o.name] = el; }, onMouseEnter: () => setHot(o.name), onMouseLeave: () => setHot(""), className: `forge-option forge-tone-${tone(o.name)}`, role: "radiogroup", "aria-label": o.name }, h("span", null, h("mark", null, called(o.name))),
           h("div", null, o.values.map((v) => h("button", { key: v, type: "button", role: "radio", className: "forge-chip", "aria-checked": picks[o.name] === v, onClick: () => setSaved({ ...picks, [o.name]: v }) }, v)))))),
         h("div", { className: "forge-texts" },
-          h("div", { className: "forge-body" }, h("span", { "aria-hidden": true }, "Prompt"), h(Viewer, { colours: block.settings.colours, text, label: "Prompt", fills })),
+          h("div", { className: "forge-body" }, h("span", { "aria-hidden": true }, "Prompt"), h(Viewer, { colours: block.settings.colours, text, label: "Prompt", fills, onFill: goTo })),
           negative && h("div", { className: "forge-negative" }, h("span", null, "Kept out"), h(Viewer, { colours: block.settings.colours, text: negative, label: "Kept out of the image" }))),
         h(Start, { text, negative, title, edited: true }));
     },

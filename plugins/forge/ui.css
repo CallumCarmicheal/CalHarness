@@ -124,8 +124,15 @@
 .forge-tone-5 { --fill: #06b6d4; }
 .forge-tone-6 { --fill: #f97316; }
 .forge-tone-7 { --fill: #84cc16; }
-.forge-mix { display: grid; grid-template-columns: fit-content(170px) 1fr; gap: 8px 14px; margin: 0 6px; }
-.forge-mix > .forge-option { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0; }
+/* Its head stays in view, in the side panel below the buttons of the block. Nothing shows through above it, and `clip` keeps that inside the card. */
+.forge-mixer { overflow: clip; }
+.forge-mixer > header { position: sticky; top: var(--head, 0px); z-index: 1; margin: -8px -10px -2px; padding: 8px 10px 6px; background: var(--raised); }
+.forge-mixer > header::before { content: ""; position: absolute; inset: auto 0 100%; height: var(--head, 0px); background: inherit; }
+/* A band in its own colour for each, so that one with several lines of choices still reads as one. */
+.forge-mix { display: grid; grid-template-columns: fit-content(170px) 1fr; gap: 6px 14px; }
+.forge-mix > .forge-option { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0; padding: 8px 10px 8px 6px; border-radius: calc(var(--radius) * 0.8); background: color-mix(in oklab, var(--fill) 7%, transparent); transition: background 0.15s; }
+.forge-mix > .forge-option:hover { background: color-mix(in oklab, var(--fill) 13%, transparent); }
+.forge-mix .forge-chip { background: var(--raised); }
 .forge-mix > .forge-option > span { width: auto; }
 .forge-prompt mark { padding: 1px 5px; border-radius: 5px; background: color-mix(in oklab, var(--fill) 26%, transparent); color: var(--text); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* One value can be several phrases, and is one mark all the same. */
@@ -133,9 +140,11 @@
 .forge-text mark.first { padding-left: 3px; border-radius: 5px 0 0 5px; }
 .forge-text mark.last { padding-right: 3px; border-radius: 0 5px 5px 0; }
 .forge-text mark.first.last { border-radius: 5px; }
+.forge-text mark { cursor: pointer; }
+.forge-text mark:is(.hot, :hover) { background: color-mix(in oklab, var(--fill) 55%, transparent); }
 .forge-mix .forge-chip[aria-checked="true"] { border-color: var(--fill); background: color-mix(in oklab, var(--fill) 26%, transparent); }
 @container (max-width: 560px) {
-  .forge-mix { grid-template-columns: 1fr; gap: 14px; }
+  .forge-mix { grid-template-columns: 1fr; gap: 8px; }
   .forge-mix > .forge-option { row-gap: 7px; }
 }
 .forge-go .forge-refer { flex: none; margin-left: -8px; padding: 5px 7px; }
