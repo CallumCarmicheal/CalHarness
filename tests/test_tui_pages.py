@@ -8,7 +8,7 @@ import pytest
 from textual.widgets import Input, TextArea
 
 from tui.box import Box
-from tui.pages import Folder, Gone, Made, ago, path_line
+from tui.pages import Cleaning, Folder, Made, ago, path_line, weight
 from tui.parts import Log
 from tui.pictures import Picture
 from tui.viewer import Viewer
@@ -180,15 +180,18 @@ def test_the_library_by_keyboard(client, tmp_path):
         await s.press("escape")
         assert s.app.page and s.app.page.found is None
         await go_to(s, "todo.txt")
-        await s.press("x", "d")
-        await s.until(lambda: isinstance(s.app.page, Gone) and s.app.page.all["deleted"], "what was deleted")
-        await s.press("r")
-        await s.shows("Nothing is deleted.")
-        await s.press("escape", "escape")
+        await s.press("x")  # For good, so it asks, and the first answer leaves it.
+        await s.shows("This cannot be undone.")
+        await s.press("enter")
+        await s.pilot.pause(0.2)
+        assert "todo.txt" in items(client)
+        await s.press("x", "down", "enter")
+        await s.until(lambda: "todo.txt" not in [w["path"] for k, w in s.app.page.shown if k == "item"], "it to be gone")
+        await s.press("escape")
         assert not s.app.pages and s.app.main.focused.id == "box"
 
     play(client, story, chat=chat)
-    assert items(client) == ["Recipes/bread.md", "Recipes/plan.md", "sample.png", "todo (2).txt", "todo.txt"]
+    assert items(client) == ["Recipes/bread.md", "Recipes/plan.md", "sample.png", "todo (2).txt"]
 
 
 def test_everything_by_mouse(client):
@@ -217,7 +220,10 @@ def test_everything_by_mouse(client):
         await s.until(lambda: len(s.app.pages) == 1 and s.app.page.folder == "", "the Library")
         await s.pilot.click(offset=await where(s, "todo.txt"), button=3)
         await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
-        await s.pilot.click(offset=await where(s, "Delete"))
+        await s.pilot.click(offset=await where(s, "Delete…"))
+        await s.shows("This cannot be undone.")
+        x, y = await where(s, "Leave it")
+        await s.pilot.click(offset=(x, y + 1))  # The answer below it.
         await s.until(lambda: len(s.app.page.shown) == 3, "it to be gone")
         await s.pilot.click(offset=await where(s, "Baking"))
         if s.app.pages:  # The name also stands in the list of chats.
@@ -226,6 +232,78 @@ def test_everything_by_mouse(client):
 
     play(client, story, chat=chat)
     assert "todo.txt" not in items(client)
+
+
+def test_several_files_at_once(client):
+    shelf(client)
+    client.call("POST", "/api/library", {"name": "old.txt", "folder": "", "text": "old"})
+    chat = client.new_chat(title="Baking")
+
+    async def story(s: Screen):
+        await s.until(lambda: s.app.chat.info, "the chat")
+        s.app.open_library()
+        await s.shows("old.txt")
+        await go_to(s, "old.txt")
+        await s.press("space")
+        await go_to(s, "todo.txt")
+        await s.press("space")
+        await s.shows("delete 2")
+        await s.press("p")
+        await s.until(lambda: len(s.app.files) == 2 and not s.app.page.marked, "both to go along")
+        y = next(y for y, line in enumerate(s.text().split("\n")) if "old.txt" in line)
+        await s.pilot.click(offset=(40, y), control=True)  # The same by mouse.
+        await s.until(lambda: len(s.app.page.marked) == 1, "the mark")
+        await s.press("v")
+        await s.shows("Library, in no folder")
+        await s.press(*"recipes", "enter")
+        await s.until(lambda: "Recipes/old.txt" in items(client), "the move")
+
+    play(client, story, chat=chat)
+
+
+def test_cleaning_up(client):
+    shelf(client)
+    chat = client.new_chat(title="Baking")
+
+    async def story(s: Screen):
+        await s.until(lambda: s.app.chat.info, "the chat")
+        s.app.open_library()
+        await s.shows("todo.txt")
+        await s.press("u")
+        await s.shows("In no chat, but yours")
+        await s.shows("Recipes/bread.md")
+        page = s.app.page
+        assert isinstance(page, Cleaning) and len(page.files) == 3 and not page.ticked  # All were added by the user.
+        await s.press("space")
+        assert len(page.ticked) == 1
+        await s.press("a")
+        await s.shows("delete 3 files")
+        await s.press("x")
+        await s.shows("Delete 3 files for good?")
+        await s.press("down", "enter")
+        await s.shows("Nothing is left over.")
+        await s.press("escape")
+        s.app.go(Cleaning(s.app.workspace_id, disk=True))
+        await s.shows("Nothing is left over.")
+
+    play(client, story, chat=chat)
+    assert items(client) == [] and weight(1500) == "2 KB" and weight(3 * 1024 ** 2) == "3.0 MB"
+
+
+@pytest.mark.parametrize(("answer", "left"), [("files", 0), ("yes", 1)])
+def test_a_chat_goes_with_its_pictures_or_without(client, forge, answer, left):
+    chat, _ = generated(client, forge, 1)
+    assert len(items(client)) == 1
+
+    async def story(s: Screen):
+        await s.until(lambda: s.app.chat.info, "the chat")
+        s.app.delete()
+        await s.shows("Delete it, and 1 file")
+        await s.press(*["down"] * (1 if answer == "files" else 2), "enter")  # The first answer keeps it.
+        await s.until(lambda: not s.app.chat_id, "it to be closed")
+
+    play(client, story, chat=chat)
+    assert len(items(client)) == left
 
 
 def test_the_menus_work_without_a_mouse_too(client):

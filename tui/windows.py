@@ -180,7 +180,7 @@ class Bar(Static):
 class Choices(OptionList):
     """A list whose rows also have a menu, with the right button."""
 
-    class Menu(Event):
+    class Clicked(Event):
         def __init__(self, rows: "Choices", at: Offset):
             super().__init__()
             self.rows, self.at = rows, at
@@ -189,15 +189,21 @@ class Choices(OptionList):
         def control(self) -> "Choices":
             return self.rows
 
+    class Menu(Clicked):
+        """The right button."""
+
+    class Tick(Clicked):
+        """Ctrl and the left button: this one too."""
+
     async def on_click(self, event: events.Click) -> None:
-        if event.button != 3:
+        if event.button != 3 and not event.ctrl:
             return
         event.stop()
         event.prevent_default()  # The list would open the row.
         at = event.style.meta.get("option")
         if at is not None and not self.get_option_at_index(at).disabled:
             self.highlighted = at
-        self.post_message(self.Menu(self, event.screen_offset))
+        self.post_message((self.Menu if event.button == 3 else self.Tick)(self, event.screen_offset))
 
 
 class Menu(Window):

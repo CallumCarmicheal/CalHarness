@@ -61,6 +61,10 @@ def ago(when: float, now: float | None = None) -> str:
     return "just now"
 
 
+def weight(size: int) -> str:
+    return f"{-(-size // 1024):,} KB" if size < 1024 ** 2 else f"{size / 1024 ** 2:.1f} MB" if size < 1024 ** 3 else f"{size / 1024 ** 3:.2f} GB"
+
+
 def path_line(names: list[str], width: int, sep: str = " › ") -> list[str]:
     """The names of a path, cut so that all of them fit. The last one is where one is, so it is cut last."""
     names = [one_line(n) or "…" for n in names]
@@ -308,8 +312,31 @@ class Shelf(Page):
 
     def __init__(self, title: str, place: str):
         super().__init__(title, place)
-        self.all: dict[str, Any] = {"items": [], "deleted": [], "folders": [], "knowledge": [], "shared": False}
+        self.all: dict[str, Any] = {"items": [], "folders": [], "knowledge": [], "shared": False}
+        self.used: dict[str, Any] = {"uses": {}, "hidden": {}, "chats": {}}
         self.known = False
+
+    async def look_up(self) -> None:
+        """The Library, and which chats use what."""
+        client = self.app.client  # type: ignore[attr-defined]
+        self.all = await client.call("GET", f"/library?workspace={self.place}")
+        try:
+            self.used = await client.call("GET", f"/library/uses?workspace={self.place}")
+        except Failed:
+            pass  # The list is of use without it.
+
+    def chats_of(self, id: str) -> list[tuple[str, str]]:
+        return [(c, self.used["chats"][c]) for c in self.used["uses"].get(id, [])]
+
+    def warning(self, ids: list[str]) -> str:
+        """What to know before these go."""
+        names = list(dict.fromkeys(title for id in ids for _, title in self.chats_of(id)))
+        where = [f"“{one_line(n, 60)}”" for n in names[:3]] + ([counted(len(names) - 3, "other chat")] if len(names) > 3 else []) + (["chats that you cannot open now"] if any(self.used["hidden"].get(i) for i in ids) else [])
+        return f"{'It is' if len(ids) == 1 else 'They are'} deleted from the Library and from the disk, with all older versions. This cannot be undone." + (f" Still used in {', '.join(where)}: what was sent there stays there until that is deleted too." if where else "")
+
+    def drop_items(self, gone: list[dict[str, Any]]) -> None:
+        ids = [i["id"] for i in gone]
+        self.app.sure(f"Delete {name_of(gone[0]['path']) if len(gone) == 1 else counted(len(gone), 'file')}?", self.warning(ids), "Delete", lambda: self.act(("POST", "/remove", {"ids": ids}), then=self.moved_away))  # type: ignore[attr-defined]
 
     def size_of(self, i: dict[str, Any]) -> str:
         return f"{i['size'] // 1024 + 1:,} KB" if i["kind"] == "image" else f"{tokens(i['size'] / 3.7)} tokens"
@@ -396,8 +423,8 @@ class Shelf(Page):
             Command("about", "", "Say what it is…", lambda: app.push_screen(Line("One sentence about it, for you and the model", i["about"]), lambda said: app.run_worker(about(said)) if said is not None else None)),
             Command("describe", "", "Write its summary again" if i["summary"] else "Write a summary", lambda: self.act(("POST", f"/{id}/describe"), said="The model writes it when nothing else is to do")),
             *([Command("always", "", "Always give the model all of this", lambda: self.act(("PATCH", f"/{id}", {"always": not i.get("always")})), on=bool(i.get("always")), switch=True, hint=f"In every chat that uses {name_of(base['path'])}")] if base and text else []),
-            *([Command("chat", "", "Go to its chat", lambda: app.open(i["chat_id"]), hint=one_line(i["chat_title"], 40))] if i.get("chat_title") is not None else []),
-            Command("drop", "", "Delete", lambda: self.act(("DELETE", f"/{id}"), said=f"{name_of(path)} is deleted. {'D' if not opened else 'D in the Library'} shows what can be restored", then=self.moved_away), keys="X"),
+            *([Command("used", "", "Go to a chat that uses it…", list=lambda: [Command(c, "", one_line(title, 60), lambda c=c: app.go_to_chat(c)) for c, title in self.chats_of(id)])] if self.chats_of(id) else []),
+            Command("drop", "", "Delete…", lambda: self.drop_items([i]), keys="X"),
         ]
 
     async def edit(self, id: str) -> None:
@@ -420,7 +447,8 @@ class Shelf(Page):
 
         def drop() -> None:
             go = lambda: self.act(("DELETE", "/folders", {"path": path}), then=self.moved_away)  # noqa: E731
-            app.sure(f"Delete the folder {name_of(path)}?", f"It holds {counted(count, 'item')}. You can restore {'it' if count == 1 else 'them'} under Deleted.", "Delete", go) if count else go()
+            inside = [i["id"] for i in self.all["items"] if below(i["path"], path)]
+            app.sure(f"Delete the folder {name_of(path)}?", f"It holds {counted(count, 'file')}. {self.warning(inside)}", "Delete", go) if count else go()
 
         def mark(**changes: Any) -> None:
             self.act(("PUT", "/knowledge", {"path": path, **changes}))
@@ -470,6 +498,7 @@ class Folder(Shelf):
         self.shown: list[tuple[str, Any]] = []
         self.found: list[dict[str, Any]] | None = None
         self.left: dict[str, Any] = {}
+        self.marked: set[str] = set()  # Chosen files, for doing something with all of them.
         self.wide = 0
 
     def compose(self) -> ComposeResult:
@@ -490,7 +519,7 @@ class Folder(Shelf):
     async def load(self, quiet: bool = False) -> None:
         app: Any = self.app
         try:
-            self.all = await app.client.call("GET", f"/library?workspace={self.place}")
+            await self.look_up()
             self.left = await app.client.call("GET", f"/library/describing?workspace={self.place}")
         except Failed as error:
             return None if quiet else app.tell(error, bad=True)
@@ -514,6 +543,7 @@ class Folder(Shelf):
         else:
             shown = [("folder", f) for f in self.all["folders"] if same(folder_of(f), self.folder)] + [("item", i) for i in items.values() if same(folder_of(i["path"]), self.folder)]
         stay, self.shown = self.chosen_key, shown
+        self.marked &= {w["id"] for k, w in shown if k == "item"}
         width = max(20, rows.size.width - 4)
         options = [Option(self.row(kind, what, width), id=str(n)) for n, (kind, what) in enumerate(shown)]
         top = rows.scroll_y
@@ -551,8 +581,10 @@ class Folder(Shelf):
             return self.line(f"{signs['folder']} {name_of(what)}/", "$accent", right, width)
         i, hit = what, what.get("hit")
         by = "Attached" if i["origin"] == "attached" and i["versions"] == 1 else "Model" if i["by"] == "model" else "You"
-        right = sep.join(t for t in ("Not finished" if (i.get("made") or {}).get("partial") else "", "Always whole" if i.get("always") else "", self.size_of(i), by, ago(i["updated_at"])) if t)
-        first = self.line(f"{signs['picture' if i['kind'] == 'image' else 'file']} {i['path'] if hit else name_of(i['path'])}", "$ink", right, width)
+        chats = len(self.used["uses"].get(i["id"], [])) + self.used["hidden"].get(i["id"], 0)
+        right = sep.join(t for t in (f"In {counted(chats, 'chat')}" if chats else "", "Not finished" if (i.get("made") or {}).get("partial") else "", "Always whole" if i.get("always") else "", self.size_of(i), by, ago(i["updated_at"])) if t)
+        sign = signs["done"] if i["id"] in self.marked else signs["picture" if i["kind"] == "image" else "file"]
+        first = self.line(f"{sign} {i['path'] if hit else name_of(i['path'])}", "$accent" if i["id"] in self.marked else "$ink", right, width)
         about = " … ".join(one_line(line["text"], 200) for line in hit["lines"] if line["hit"]) if hit else one_line(i["about"] or i["summary"] or i["start"], 300)
         about = about or i["tags"]
         return first + Content.styled("\n  " + Content(about).truncate(width - 2, ellipsis=True).plain, "$muted") if about else first
@@ -591,7 +623,10 @@ class Folder(Shelf):
         mine = {"item": [("Enter", "open", "open"), ("N", "name it", "name"), ("W", "all of it", "whole"), ("E", "edit", "edit")], "folder": [("Enter", "open", "open"), ("N", "name it", "name")]}.get(kind, [])
         if chosen and kind == "item" and chosen[1]["kind"] == "image":
             mine = mine[:2]
-        self.query_one(Hint).show([*mine, ("A", "add files", "add"), ("T", "text", "text"), ("F", "folder", "folder"), ("/", "search", "search")])
+        if self.marked:
+            n = len(self.marked)
+            return self.query_one(Hint).show([("Space", "choose", "mark"), ("P", f"attach {n}", "attach"), ("V", f"move {n}", "move"), ("X", f"delete {n}", "drop"), ("C", "choose nothing", "mark-none")])
+        self.query_one(Hint).show([*mine, ("A", "add files", "add"), ("T", "text", "text"), ("F", "folder", "folder"), *([("Space", "choose", "mark")] if kind == "item" else []), ("/", "search", "search")])
 
     # --- searching ---
 
@@ -625,7 +660,47 @@ class Folder(Shelf):
         self.query_one(Choices).focus()
         return True
 
+    def mark(self) -> None:
+        if self.chosen and self.chosen[0] == "item":
+            self.marked ^= {self.chosen[1]["id"]}
+            self.fill()
+
+    def marked_commands(self) -> list[Command]:
+        """For several files at once."""
+        app: Any = self.app
+        files = [w for k, w in self.shown if k == "item" and w["id"] in self.marked]
+        n = counted(len(files), "file")
+
+        async def attach() -> None:
+            chat = app.chat_id
+            for i in files:
+                if part := await self.ask("POST", f"/{i['id']}/attach"):
+                    app.add_file(chat, part)
+            none()
+
+        def move(to: str, sure: bool = False) -> None:
+            """A name that is taken there gets a number."""
+            if (app.workspace or {}).get("has_password") and in_shared(to) and not sure and any(not in_shared(i["path"]) for i in files):
+                return app.sure(f"Move {n} to {SHARED}?", "This workspace has a password. What is there can be seen in your other workspaces without it.", "Move", lambda: move(to, True))
+            self.act(*(("PATCH", f"/{i['id']}", {"path": "/".join(p for p in (to, name_of(i["path"])) if p), "clash": "number"}) for i in files if not same(folder_of(i["path"]), to)), said=f"Moved to {to or 'Library'}")
+
+        def none() -> None:
+            self.marked = set()
+            self.fill()
+
+        def all_here() -> None:
+            self.marked = {w["id"] for k, w in self.shown if k == "item"}
+            self.fill()
+
+        return [Command("mark", n, "Choose or not", self.mark, keys="Space"), Command("mark-all", n, "Choose all here", all_here), Command("mark-none", n, "Choose nothing", none, keys="C"),
+                Command("attach", n, f"Attach {n}", lambda: app.run_worker(attach()), keys="P"),
+                Command("move", n, f"Move {n} to…", keys="V", list=lambda: [Command(f"to {f}", "", f or "Library, in no folder", lambda f=f: move(f)) for f in ["", *self.all["folders"]]]),
+                Command("drop", n, f"Delete {n}…", lambda: self.drop_items(files), keys="X")]
+
     def key(self, key: str) -> bool:
+        if key == "space":
+            self.mark()
+            return True
         if key == "slash":
             search = self.query_one(Input)
             search.display = True
@@ -682,9 +757,11 @@ class Folder(Shelf):
             if said and said.strip():
                 app.run_worker(go(local.dropped(said) or [local.full(said.strip().strip("\"'"))]))
 
-        own = [] if not chosen else self.folder_commands(chosen[1]) if chosen[0] == "folder" else self.item_commands(chosen[1])
+        own = self.marked_commands() if self.marked else [] if not chosen else self.folder_commands(chosen[1]) if chosen[0] == "folder" else self.item_commands(chosen[1])
         used = {c.keys for c in own}
-        if own:
+        if own and not self.marked:
+            if chosen and chosen[0] == "item":
+                own.append(Command("mark", "", "Choose, to do something with several", self.mark, keys="Space"))
             for c in own:
                 c.group = name_of(chosen[1] if chosen[0] == "folder" else chosen[1]["path"])  # type: ignore[index]
         place = self.title
@@ -693,7 +770,8 @@ class Folder(Shelf):
             Command("text", place, "New text…", lambda: app.push_screen(Line("New text", placeholder="Name, such as notes.md"), new_text), keys="T"),
             Command("folder", place, "New folder…", lambda: app.push_screen(Line("New folder", placeholder="Name of the folder"), new_folder), keys="F"),
             Command("sort", place, "Sort by name", lambda: self.act(("PUT", "/order", {"folder": here, "items": []})), hint="Alt+↑ and Alt+↓ move one"),
-            Command("gone", place, "Deleted", lambda: app.go(Gone(self.place)), hint=str(len(self.all["deleted"]) or ""), keys="D"),
+            Command("unused", place, "Clean up unused files…", lambda: app.go(Cleaning(self.place)), keys="U"),
+            Command("disk", place, "Clean up removed files…", lambda: app.go(Cleaning(self.place, disk=True))),
         ]
         if "A" in used:  # Adding is what people look for here. Attaching one has its place in the menu.
             next(c for c in own if c.keys == "A").keys = "P"
@@ -731,7 +809,7 @@ class Item(Shelf):
         try:
             item = await app.client.call("GET", f"/library/{self.id_}?workspace={self.place}" + (f"&version={self.version}" if self.version else ""))
             if not quiet or not self.known:
-                self.all = await app.client.call("GET", f"/library?workspace={self.place}")
+                await self.look_up()
         except Failed as error:
             if error.code == 404:
                 app.tell(error, bad=True)
@@ -766,6 +844,9 @@ class Item(Shelf):
                  f"{'by the model' if version['by'] == 'model' else 'by you'} {ago(version['created_at'])}", "Always whole" if item.get("always") else ""]
         lines = [Content.styled(sep.join(f for f in facts if f), "$muted")]
         lines += [Content.styled(one_line(t, 400), s) for t, s in ((item["about"], "$ink"), (item["summary"], "$muted"), (item["tags"], "$muted italic")) if t]
+        chats, hidden = [title for _, title in self.chats_of(item["id"])], self.used["hidden"].get(item["id"], 0)
+        where = [one_line(t, 60) for t in chats[:5]] + ([counted(len(chats) - 5, "other chat")] if len(chats) > 5 else []) + ([f"{counted(hidden, 'chat')} that you cannot open now"] if hidden else [])
+        lines.append(Content.styled(f"Used in {', '.join(where)}" if where else "No chat uses it.", "$muted"))
         self.query_one("#item-facts", Static).update(Content("\n").join(lines))
         self.query_one(Hint).show([("Enter", "large", "large") if shown else ("E", "edit", "edit"), ("N", "name it", "name"), *([] if shown else [("W", "all of it", "whole")]), ("A", "attach", "attach"), ("S", "save", "save"),
                                    *([("U", "use this version", "use")] if old else []), *([("H", "versions", "versions")] if len(item["history"]) > 1 else [])])
@@ -803,14 +884,20 @@ class Item(Shelf):
         ]
 
 
-class Gone(Shelf):
-    """What was deleted, by the user or by the model."""
+class Cleaning(Shelf):
+    """Files with a tick each, which go for good: those that no chat uses, or what the disk and the Library do not agree about. As Files.tsx."""
 
-    def __init__(self, place: str):
-        super().__init__("Deleted", place)
+    EVERY = 3600.0  # It looks through all chats, and nobody wants the list to move while ticking.
+
+    def __init__(self, place: str, disk: bool = False):
+        super().__init__("Removed files" if disk else "Unused files", place)
+        self.disk = disk
+        self.files: list[dict[str, Any]] = []
+        self.ticked: set[str] = set()
+        self.others = False  # There may be files that only an administrator is told about.
 
     def compose(self) -> ComposeResult:
-        yield Static(classes="page-line", id="gone-note")
+        yield Static(classes="page-line", id="cleaning-note")
         yield Choices(classes="page-body")
         yield Hint()
 
@@ -820,40 +907,88 @@ class Gone(Shelf):
     @work(exclusive=True)
     async def load(self, quiet: bool = False) -> None:
         app: Any = self.app
-        try:
-            found = await app.client.call("GET", f"/library?workspace={self.place}")
-        except Failed as error:
-            return None if quiet else app.tell(error, bad=True)
-        if self.known and found == self.all:
+        if not self.known:
+            self.query_one("#cleaning-note", Static).update(Content.styled("Looking through your chats…", "$muted"))
+        if (found := await self.ask("GET", "/disk" if self.disk else "/unused")) is None:
             return
-        self.all, self.known = found, True
-        rows, width = self.query_one(Choices), max(20, self.size.width - 6)
-        at = rows.highlighted or 0
+        came, own = "Left from chats", "In no chat, but yours"
+        nowhere, lost = "On the disk, but known nowhere", "In the Library, but not on the disk"
+        if self.disk:
+            files = [{"id": f["name"], "name": f"{'Picture' if f['kind'] == 'image' else 'Text'} {f['name'][:8]}", "kind": f["kind"], "size": f["size"], "at": f["changed"], "heap": nowhere, "tick": True} for f in found["strays"]]
+            files += [{"id": i["id"], "name": i["path"], "kind": i["kind"], "size": 0, "at": i["updated_at"], "heap": lost, "tick": True} for i in found["missing"]]
+            self.others = not found["all"]
+        else:
+            files = [{"id": i["id"], "name": i["path"], "kind": i["kind"], "size": i["size"], "at": i["updated_at"], "why": i["keep"], "heap": own if i["keep"] else came, "tick": not i["keep"] and i["kind"] == "image"} for i in found["items"]]
+            files.sort(key=lambda f: f["heap"] == own)
+        before = {f["id"] for f in self.files}
+        self.ticked = {f["id"] for f in files if (f["id"] in self.ticked if f["id"] in before else f["tick"])}
+        self.files, self.known = files, True
+        self.fill()
+        if app.page is self and not self.app.main.focused:
+            self.target().focus()
+
+    def fill(self) -> None:
+        rows, width, sep = self.query_one(Choices), max(20, self.size.width - 6), f" {self.app.signs['sep']} "  # type: ignore[attr-defined]
+        at, options, heap = rows.highlighted, [], ""
+        for f in self.files:
+            if f["heap"] != heap:
+                heap = f["heap"]
+                options.append(Option(Content.styled(heap, "$muted bold"), disabled=True))
+            mark = self.app.signs["done"] if f["id"] in self.ticked else " "  # type: ignore[attr-defined]
+            options.append(Option(Folder.line(f"[{mark}] {f['name']}", "$ink", sep.join(t for t in (f.get("why"), weight(f["size"]) if f["size"] else "", ago(f["at"])) if t), width), id=f["id"]))
         rows.clear_options()
-        rows.add_options([Option(Folder.line(i["path"], "$ink", f"Deleted {ago(i['deleted_at'])}", width)) for i in found["deleted"]])
-        if found["deleted"]:
-            rows.highlighted = min(at, len(found["deleted"]) - 1)
-        self.query_one("#gone-note", Static).update(Content.styled("Deleted by you or by the model. The model cannot read these, but it can restore them." if found["deleted"] else "Nothing is deleted.", "$muted"))
-        self.query_one(Hint).show([("R", "restore", "restore"), ("X", "remove for good", "remove")] if found["deleted"] else [])
+        rows.add_options(options)
+        if options:
+            rows.highlighted = min(at or 1, len(options) - 1)
+        note = {False: "What is ticked goes for good. Pictures that came from a chat are ticked, and nothing that you added, moved or changed.", True: "Files that nothing knows any more, and entries whose file is gone."}[self.disk] if self.files else "Nothing is left over."
+        if self.others:
+            note += " Files on the disk that nothing knows are shown to an administrator."
+        self.query_one("#cleaning-note", Static).update(Content.styled(note, "$muted"))
+        self.query_one(Hint).show([("Space", "tick", "tick"), ("A", "all or none", "all"), ("X", self.sum_of(), "drop")] if self.files else [])
+
+    def on_resize(self) -> None:
+        if self.known:
+            self.fill()
+
+    def sum_of(self) -> str:
+        size = sum(f["size"] for f in self.files if f["id"] in self.ticked)
+        return f"delete {counted(len(self.ticked), 'file')}" + (f", {weight(size)}" if size else "") if self.ticked else "delete"
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        self.app.page_menu()  # type: ignore[attr-defined]
+        self.tick(event.option_id)
+
+    def tick(self, id: str | None) -> None:
+        if id:
+            self.ticked ^= {id}
+            self.fill()
+
+    def key(self, key: str) -> bool:
+        if key == "space":
+            rows = self.query_one(Choices)
+            if rows.highlighted is not None:
+                self.tick(rows.get_option_at_index(rows.highlighted).id)
+        return key == "space"
 
     def commands(self) -> list[Command]:
         app: Any = self.app
-        gone, at = self.all["deleted"], self.query_one(Choices).highlighted
-        if at is None or at >= len(gone):
+        if not self.files:
             return []
-        i, all = gone[at], counted(len(gone), "deleted item")
+        rows, ids = self.query_one(Choices), [f["id"] for f in self.files if f["id"] in self.ticked]
+        chosen = rows.get_option_at_index(rows.highlighted).id if rows.highlighted is not None else None
 
-        def for_good(what: str, body: dict[str, Any]) -> None:
-            app.sure(f"Remove {what} for good?", "Its older versions go too. This cannot be undone. Messages it was attached to keep their own copy.", "Remove", lambda: self.act(("POST", "/remove", body)))
+        def all_or_none() -> None:
+            self.ticked = set() if len(self.ticked) == len(self.files) else {f["id"] for f in self.files}
+            self.fill()
 
-        return [Command("restore", "", "Restore", lambda: self.act(("POST", "/restore", {"id": i["id"]}), said=f"{name_of(i['path'])} is back"), keys="R"),
-                Command("restore-all", "", f"Restore all {len(gone)}", lambda: self.act(("POST", "/restore", {}), said="All of them are back")),
-                Command("remove", "", "Remove for good…", lambda: for_good(name_of(i["path"]), {"id": i["id"]}), keys="X"),
-                Command("remove-all", "", "Remove all for good…", lambda: for_good(all, {"all": True}))]
+        def drop() -> None:
+            stray = {f["id"] for f in self.files if f["heap"].startswith("On the disk")}
+            call = ("POST", "/disk", {"files": [i for i in ids if i in stray], "items": [i for i in ids if i not in stray]}) if self.disk else ("POST", "/remove", {"ids": ids, "unused": True})
+            app.sure(f"Delete {counted(len(ids), 'file')} for good?", "This cannot be undone.", "Delete for good", lambda: self.act(call, said="They are gone"))
+
+        look = [Command("open", "", "Open", lambda: app.go(Item(self.place, chosen, "")), keys="O")] if chosen and not self.disk else []
+        return [Command("tick", "", "Untick" if chosen in self.ticked else "Tick", lambda: self.tick(chosen), keys="Space"), *look, Command("all", "", "All or none", all_or_none, keys="A"),
+                Command("drop", "", f"{self.sum_of().capitalize()}…", drop, keys="X", off="" if ids else "Nothing is ticked")]
 
 
 # --- where one is ---
@@ -1028,6 +1163,16 @@ class Paging(Acting):
     def _row_menu(self: Any, event: Choices.Menu) -> None:
         event.stop()
         self.chat_menu(event.at) if event.rows.id == "list" else self.page_menu(event.at)
+
+    @on(Choices.Tick)
+    def _row_tick(self: Any, event: Choices.Tick) -> None:
+        event.stop()
+        if self.page and event.rows.id != "list":
+            self.page.key("space")
+
+    def go_to_chat(self: Any, id: str) -> None:
+        self.back_to(0)
+        self.open(id)
 
     def chat_menu(self: Any, at: Offset | None = None) -> None:
         """For a row of the list of chats, whichever chat is open."""

@@ -28,6 +28,7 @@ from .acting import AGAIN, Suggest
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
+from .acting import counted
 from .client import ROOT, Client, Failed
 from .commands import Command
 from .named import hide
@@ -1093,13 +1094,27 @@ class Terminal(Paging):
         self.push_screen(Line("Save this chat as Markdown", f"{name}.md"), lambda said: self.run_worker(save(said)) if said else None)
 
     def delete(self, chat: dict[str, Any] | None = None) -> None:
+        """Says what it has in the Library, and whether that goes too. As DeleteChat in Files.tsx."""
         id, title = (chat or self.chat.info)["id"], one_line((chat or self.chat.info)["title"], 80)
 
-        async def go() -> None:
-            if await self.ask("DELETE", f"/chats/{id}") is not None and self.chat_id == id:
+        async def go(files: bool) -> None:
+            if await self.ask("DELETE", f"/chats/{id}", {"files": files}) is not None and self.chat_id == id:
                 self.open(None)
 
-        self.push_screen(Choose("Delete this chat?", f"{title}\nIt cannot be brought back.", [("no", "Keep it"), ("yes", "Delete it")]), lambda a: self.run_worker(go()) if a == "yes" else None)
+        async def ask() -> None:
+            try:
+                found = await self.client.call("GET", f"/chats/{id}/files")
+                gone, stay, said = len(found["go"]), len(found["stay"]), ""
+            except Failed as error:
+                gone, stay, said = 0, 0, f"\nIts files could not be looked up, so they stay: {error}"
+            if stay:
+                said = f"\n{counted(stay, 'file')} of it {'is' if stay == 1 else 'are'} used elsewhere or yours, and {'stays' if stay == 1 else 'stay'} in the Library."
+            answers = [("no", "Keep it"), *([("files", f"Delete it, and {counted(gone, 'file')} that nothing else uses")] if gone else []), ("yes", "Delete it, and keep its files in the Library" if gone else "Delete it")]
+            answer = await self.push_screen_wait(Choose("Delete this chat?", f"{title}, with all its versions. This cannot be undone.{said}", answers))
+            if answer in ("yes", "files"):
+                await go(answer == "files")
+
+        self.run_worker(ask())
 
     def change_queue(self) -> None:
         chat, queue = self.chat_id, self.chat.queue
