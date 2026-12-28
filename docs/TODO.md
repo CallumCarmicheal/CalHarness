@@ -6,14 +6,23 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 ## Next
 Looked through against the code on 28 Dec 2026.
 
-1. **8zo**: the Library tools for administrators.
-2. **The audit of settings and code** (below): first a list by weight for the user. Its first part, one list of all settings, is also what 8zy needs.
-3. **8zy** settings as JSON, **8zw** the workspace window with a sidebar.
-4. **8zu** "Redescribe" for several files (its menu for several chosen comes first, 8zx uses it), **8zv** key bindings, **8zt** `.env` at a restart, **8zs** live status in the window of the server.
-5. **8zl** and **8o** for the home page, **8u** tools in the command center.
-6. The small rest of 8zi and 8zj, then what is most useful of the others. The user said: "continue the TODO, do what ever you think is good next".
-7. Last of all, the audit of who can see what. **8zr** (encrypted workspaces) is a stretch goal.
-8. Low priority, before other people get accounts: **8zza** what only administrators change. Late in development: **8zzb** roles and permissions.
+The user chose this order on 28 Dec 2026, by what makes chatting better:
+
+1. **8f** web search and opening pages. **In work**, see "Where it stands" there.
+2. **8c** memories: first a small version, one list for each workspace that the user sees and edits and the model can add to. Tiers, expiry and summaries later.
+3. **8i** longer chats: better compaction, measured on made-up chats with the real model.
+4. **Commands in the background**, and **plan first** (both in "Features of an agent harness").
+
+After that, in this order:
+
+5. **8zo** the Library tools for administrators.
+6. **The audit of settings and code** (below): first a list by weight for the user. Its first part, one list of all settings, is also what 8zy needs.
+7. **8zy** settings as JSON, **8zw** the workspace window with a sidebar.
+8. **8zu** "Redescribe" for several files (its menu for several chosen comes first, 8zx uses it), **8zv** key bindings, **8zt** `.env` at a restart, **8zs** live status in the window of the server.
+9. **8zl** and **8o** for the home page, **8u** tools in the command center.
+10. The small rest of 8zi and 8zj, then what is most useful of the others.
+11. Last of all, the audit of who can see what. **8zr** (encrypted workspaces) is a stretch goal.
+12. Low priority, before other people get accounts: **8zza**. Late in development: **8zzb** roles and permissions.
 
 **8zm**, the terminal, is built by another chat in the branch `tui`. What is left there stands in the TODO of that branch.
 
