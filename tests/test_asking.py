@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -203,6 +205,13 @@ def test_the_env_file(tmp_path, monkeypatch):
     monkeypatch.setenv("CALHARNESS_PORT", "99999")
     with pytest.raises(SystemExit, match="1 to 65535"):
         Config()
+
+
+def test_the_example_has_every_setting_once():
+    root = Path(__file__).parent.parent
+    lines = [line.partition("=")[0].lstrip("#") for line in (root / ".env.example").read_text("utf-8").splitlines() if re.match("#?CALHARNESS_", line)]
+    read = set(re.findall(r'"(CALHARNESS_[A-Z_]+)"', (root / "server" / "config.py").read_text("utf-8")))
+    assert len(lines) == len(set(lines)) and set(lines) == read - {"CALHARNESS_ENV", "CALHARNESS_HOST"}  # The first is not for the file, the second an older one.
 
 
 def test_the_start_says_where_everything_comes_from(tmp_path, monkeypatch):
