@@ -105,8 +105,13 @@ export function Composer({ guard, passing, made, chatId, running, blind, size, s
 
   useLayoutEffect(() => {
     const el = box.current!;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    let width = el.clientWidth;
+    const fit = () => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
+    fit();
+    // The page can begin in a window that is still very narrow, where even the hint takes many lines.
+    const watch = new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; fit(); } });
+    watch.observe(el);
+    return () => watch.disconnect();
   }, [text]);
   useEffect(() => {
     if (guard) return;

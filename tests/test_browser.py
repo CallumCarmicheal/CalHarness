@@ -264,3 +264,19 @@ def test_errors_and_settings(page, client):
     page.keyboard.press("Escape")  # Closing saves what was typed.
     expect(page.locator(".banner")).to_contain_text("not reachable")
     page.screenshot(path=SHOTS / "disconnected.png")
+
+
+def test_the_message_box_fits_when_the_window_gets_wider(page, client):  # noqa: F811
+    box = page.get_by_role("textbox", name="Message")
+    usual = box.bounding_box()["height"]
+    page.set_viewport_size({"width": 160, "height": 900})
+    page.reload()  # The page begins in a window that is still very narrow.
+    expect(box).to_be_visible()
+    assert box.bounding_box()["height"] > usual * 1.5
+    page.set_viewport_size({"width": 1400, "height": 900})
+    expect(box).to_have_css("height", f"{usual:g}px")
+    box.fill("a lamp for the hall " * 30)
+    long = box.bounding_box()["height"]
+    page.set_viewport_size({"width": 500, "height": 900})
+    page.wait_for_timeout(200)
+    assert box.bounding_box()["height"] > long
