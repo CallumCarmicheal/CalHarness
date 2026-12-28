@@ -13,6 +13,7 @@ Looked through against the code on 28 Dec 2026.
 5. **8zl** and **8o** for the home page, **8u** tools in the command center.
 6. The small rest of 8zi and 8zj, then what is most useful of the others. The user said: "continue the TODO, do what ever you think is good next".
 7. Last of all, the audit of who can see what. **8zr** (encrypted workspaces) is a stretch goal.
+8. Low priority, before other people get accounts: **8zza** what only administrators change. Late in development: **8zzb** roles and permissions.
 
 **8zm**, the terminal, is built by another chat in the branch `tui`. What is left there stands in the TODO of that branch.
 
@@ -565,6 +566,21 @@ Work that is finished but was only tested against stand-ins:
 - The user's own MCP servers, an SSE server, `npx`, `start.sh`.
 
 ## Stretch goals (not soon)
+
+### 8zza. Mounts, remote images and image folders only for administrators (asked for on 28 Dec 2026, low priority)
+The user does not plan to give others access soon, so this waits until then. Nothing of it is built.
+- [ ] A setting that only administrators can add and change mounts, like "Who loads and unloads models" (`load_by`) in the admin center. Today everyone who may use this computer does it in their own workspaces.
+  It has to count for adding, changing and taking out (`RULES` in `users.py`). Taking one out does not even ask for the right to use the computer today.
+- [ ] "Load remote images" is changed by administrators only. Today it is each user's own (`USER_LEVEL`). What the administrator has set for themself must become what counts for everyone, or it could be switched on without a word.
+- [ ] "Image folders" is changed by administrators only, which is so already, but other users do not see it at all (`PRIVATE` in `app.py`).
+- [ ] Other users **see** all three and cannot change them, with the lock and "An administrator set this for everyone." (`Kept` in `SettingsViews.tsx`). The server refuses it too.
+- [ ] To decide with the user: who may use the computer can also open any folder to a single chat, without a mount. If that stays, the setting for mounts keeps nobody out of a folder.
+
+### 8zzb. Roles and permissions, finer than today (asked for on 28 Dec 2026, low priority, late in development)
+An access control list (ACL), maybe with roles. Today there are two rights for a user, "Administrator" and "May use this computer", beside the levels of what is shared.
+- [ ] Discuss first: which rights are worth having one by one (mounts, commands, tool servers, plugins, models, links to the internet, settings), and whether roles that bundle them are enough.
+- [ ] One place that decides. `RULES` in `users.py` names the right for each route already, so it should grow from there and take the switches of 8zza and `load_by` with it.
+- [ ] Goes together with the audit of who can see what.
 
 ### 8zr. Encrypted workspaces (asked for on 28 Dec 2026, a stretch goal)
 "Enable encryption" for a workspace, as encrypted shared chats have it (8zg, `server/seal.py`): its data lies encrypted in the database and on the disk, and the browser decrypts it with the password. It costs a lot of speed and work, so first find out whether it is worth it. A very complex refactor, so only later.
