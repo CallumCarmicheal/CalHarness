@@ -9,6 +9,7 @@ import { Input } from "./fields";
 import { Icon } from "./icons";
 import type { Level, Person, Workspace } from "./types";
 import { Dialog, Field, Group, IconButton, Switch } from "./ui";
+import { serverName, setServerName } from "./serverName";
 
 /** Whose page this is. */
 export type Me = Person & {
@@ -57,6 +58,8 @@ export const LEVELS: Record<"read" | "interact" | "full", { name: string; hint: 
 
 interface Answer {
     user: Person | null;
+    /** What this server is called, for whoever asks. */
+    title: string;
     waiting: Waiting[];
     looking: Me["looking"];
     /** Nobody has an account yet. */
@@ -95,6 +98,12 @@ export function Gate({ children }: { children: ReactNode }) {
                     if (a.user) {
                         remember({ login: loginOf(a.user), name: a.user.name });
                     }
+                }
+
+                setServerName(a.title);
+
+                if (!a.user) {
+                    document.title = a.title;
                 }
 
                 setAnswer(a);
@@ -383,7 +392,7 @@ export function SignIn({
 
     return (
         <main className="gate">
-            <h1>CalHarness</h1>
+            <h1>{serverName()}</h1>
             {note && <p className="hint">{note}</p>}
             <p className="hint">{chosen ? "Welcome back" : people.length && !other ? "Who is there?" : "Sign in"}</p>
             {!chosen && !other && (

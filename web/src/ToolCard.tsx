@@ -12,6 +12,7 @@ import { PlanList } from "./PlanBar";
 import { duration } from "./Thinking";
 import type { ToolPart } from "./types";
 import { Picture } from "./ui";
+import { WEB, WebPages } from "./WebAccess";
 
 const STATES: Record<ToolPart["status"], string> = {
     waiting: "Waiting",
@@ -537,6 +538,7 @@ export function ToolCard({
                     <div className="tool-body">
                         {part.data?.steps && <PlanList steps={part.data.steps} />}
                         {part.data?.diff !== undefined && <Diff text={part.data.diff} />}
+                        {part.server === WEB && part.data?.pages && <WebPages pages={part.data.pages} />}
                         <Detail
                             title="Arguments"
                             preview={part.raw ?? JSON.stringify(input)}

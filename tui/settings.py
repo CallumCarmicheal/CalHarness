@@ -11,6 +11,8 @@ from .forms import Form
 from .places import access_field, inherited
 from .windows import Palette
 
+WEB = "internet"  # The id of its tools.
+WEB_SEARCH = "Web search"
 LOCKED = "An administrator set this for everyone."
 SERVER = "The model server's"
 
@@ -352,6 +354,27 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
     ),
     (
         "Tools and files",
+        "Web search",
+        "Whether the model may search the web and read pages, and who is asked.",
+        [
+            (
+                "web_searxng",
+                "Your own SearXNG",
+                "text",
+                "Its address, such as http://127.0.0.1:8888. The most private way: it is asked first, and passes your words on without saying who you are. Its settings.yml needs json below search, formats.",
+                {"only": "admin", "placeholder": "None"},
+            ),
+            (
+                "web_engines",
+                "Search engines",
+                "choices",
+                "Each gets the words and the address of your network. DuckDuckGo often refuses programs, above all behind a VPN. Then the next one is asked. Exa answers most reliably. It is a company that makes a search engine for AI models, and without a key it answers a limited number of searches.",
+                {"only": "admin", "of": {"duckduckgo": "DuckDuckGo", "exa": "Exa"}},
+            ),
+        ],
+    ),
+    (
+        "Tools and files",
         "Goals",
         "How long a chat works on a goal by itself, and who says that it is reached. /goal sets one.",
         [
@@ -398,6 +421,28 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "number",
                 "Longer results are cut before the model gets them.",
                 {"min": 1000, "max": 1_000_000, "step": 1000},
+            ),
+        ],
+    ),
+    (
+        "CalHarness",
+        "Name of this server",
+        "What stands in the tab of the browser, above the sign-in, and where a new chat begins.",
+        [
+            ("title", "Title", "text", "For everyone who is signed in.", {"only": "admin", "limit": 80}),
+            (
+                "titles_linked",
+                "Linked",
+                "switch",
+                "Both titles are the same, so visitors see the title as well.",
+                {"only": "admin"},
+            ),
+            (
+                "public_title",
+                "Public title",
+                "text",
+                "For everyone who is not signed in. A shared chat shows its own title.",
+                {"only": "admin", "limit": 80, "unless": "titles_linked"},
             ),
         ],
     ),
@@ -507,6 +552,10 @@ def shown(app: Any, key: str, value: Any) -> str:
     return one_line(str(value), 80) or "Empty"
 
 
+def web_of(servers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return next((s for s in servers if s["id"] == WEB), None)
+
+
 class Section(Form):
     """One part of the settings, for the user or for the open chat."""
 
@@ -528,6 +577,8 @@ class Section(Form):
             self.more["project"] = await self.get(f"/chats/{self.chat}/project")
         if self.name_ == "Files" and not self.chat and app.me.get("admin"):
             self.more["undo"] = await self.get("/file-changes")
+        if self.name_ == WEB_SEARCH:
+            self.more["web"] = web_of((await self.get("/servers"))["servers"])
 
     async def drawn(self) -> None:
         if self.wanted and self.rows():
@@ -561,6 +612,8 @@ class Section(Form):
             or key not in settings
             or more.get("when")
             and not settings.get(more["when"])
+            or more.get("unless")
+            and settings.get(more["unless"])
         ):
             return None
         own, usual, whose, home = own_value(self.one, key) if self.chat else None, settings[key], "By default", None
@@ -583,12 +636,12 @@ class Section(Form):
             "off": LOCKED if how else "",
             "kind": kind,
             "save": lambda v: self.give(key, v),
-            **{k: more[k] for k in ("min", "max", "step", "placeholder") if k in more},
+            **{k: more[k] for k in ("min", "max", "step", "placeholder", "limit") if k in more},
         }
         if kind == "number":
             out["whole"] = more.get("whole", True)
             out["save"] = lambda v: self.give(key, usual if v is None else v)
-        elif kind == "choice":
+        elif kind in ("choice", "choices"):
             out["options"] = [{"value": v, "label": name} for v, name in more["of"].items()]
         elif kind == "model":
             out = {
@@ -656,7 +709,10 @@ class Section(Form):
         out: list[dict[str, Any]] = [{"kind": "text", "text": self.about, "tone": "muted"}]
         if self.name_ == "Sampling":
             return out + self.sampling()
-        out += [f for spec in self.fields if (f := self.field_of(spec))]
+        if self.name_ == WEB_SEARCH:
+            out += self.web_switches()
+        if self.name_ != WEB_SEARCH or (self.more.get("web") or {}).get("enabled"):
+            out += [f for spec in self.fields if (f := self.field_of(spec))]
         if notes := self.more.get("project") if self.chat else None:
             if notes["on"]:
                 said = (
@@ -726,6 +782,42 @@ class Section(Form):
             )
         if len(out) == 1:
             out.append({"kind": "text", "text": "There is nothing here that you can change.", "tone": "muted"})
+        return out
+
+    def web_switches(self) -> list[dict[str, Any]]:
+        """The web is a source of tools like any other, so these two are kept there and not in the settings."""
+        if not (web := self.more.get("web")):
+            return []
+
+        async def save(changes: dict[str, Any]) -> Any:
+            got = await self.app.ask("PATCH", f"/servers/{WEB}", changes)  # type: ignore[attr-defined]
+            if got:
+                self.app.servers = got["servers"]  # type: ignore[attr-defined]
+                self.more["web"] = web_of(got["servers"])
+                self.app.say()  # type: ignore[attr-defined]
+            return got
+
+        out = [
+            {
+                "kind": "switch",
+                "name": "enabled",
+                "label": "Web search",
+                "hint": "The model can search the web and read pages. The search words and the addresses of the pages leave this computer, through the network it uses now. You are asked first, until you allow it for good.",
+                "value": web["enabled"],
+                "save": lambda v: save({"enabled": v}),
+            }
+        ]
+        if web["enabled"]:
+            out.append(
+                {
+                    "kind": "switch",
+                    "name": "by_default",
+                    "label": "On in new chats",
+                    "hint": "/web turns it on or off for one chat.",
+                    "value": web["by_default"],
+                    "save": lambda v: save({"by_default": v}),
+                }
+            )
         return out
 
     async def access(self, mount: str, value: str) -> Any:

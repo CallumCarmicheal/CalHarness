@@ -4760,6 +4760,12 @@ TEXTS = {
 }
 
 
+def positive_in(text: str) -> str:
+    """The prompt in the text Forge writes into a picture: all before the negative one, or before the line with the settings."""
+    before = re.split(r"(?:^|\n)Negative prompt:", text.strip(), maxsplit=1)
+    return (before[0] if len(before) > 1 else text.strip().rpartition("\n")[0]).strip()
+
+
 def settings_in(text: str) -> dict:
     """A preset from the text Forge writes into a picture. Its negative prompt comes along. The positive one belongs to that picture."""
     said = {name.strip(): value.strip().strip('"') for name, value in FACT.findall(text.strip().rsplit("\n", 1)[-1])}
@@ -4815,7 +4821,8 @@ def read(data: bytes) -> dict:
     found = settings_in(text) if isinstance(text, str) else {}
     if not found:
         raise PluginError("Nothing from Forge is written in this picture. Use the file as Forge saved it.")
-    return found
+    # The prompt belongs to that picture, so it is only offered, below its field.
+    return {**found, **({"offers": {"positive": positive}} if (positive := positive_in(text)) else {})}
 
 
 # --- the monitor ----------------------------------------------------------

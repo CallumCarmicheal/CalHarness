@@ -40,7 +40,7 @@ from .chat import (
 from .client import Failed
 from .commands import Command
 from .making import Making, name_of, running, titled
-from .parts import Log, MessageView, diff_of
+from .parts import Log, MessageView, about_page, diff_of, pages_of
 from .pictures import Gallery, Picture, Shown, of_extra, of_message
 from .themes import mix, tone
 from .viewer import Viewer
@@ -362,6 +362,11 @@ class Acting(App[int]):
                 else []
             ),
             *(
+                [Command("web-pages", "", "Pages of the web…", list=lambda: self.web_pages(m), keys="W")]
+                if any(pages_of(p) for p in m["parts"])
+                else []
+            ),
+            *(
                 [Command("pictures", "", "Pictures, large", lambda: self.show_pictures(message=m["id"]), keys="I")]
                 if of_message(m)
                 else []
@@ -638,6 +643,20 @@ class Acting(App[int]):
                         Content(""),
                     ]
         self.push_screen(Reader(only or "Changed files", lambda: Content("\n").join(rows)))
+
+    def web_pages(self: Any, m: Message) -> list[Command]:
+        """What a reply found and read there, each of them once."""
+        pages = {p["url"]: p for part in m["parts"] for p in pages_of(part)}
+        return [
+            Command(
+                f"page {url}",
+                "",
+                one_line(p.get("title") or url, 100),
+                lambda x=url: self.ask_link(x),
+                hint=about_page(p),
+            )
+            for url, p in pages.items()
+        ]
 
     def changed_files(self: Any) -> None:
         """Every file that was changed in this chat, and the way back."""

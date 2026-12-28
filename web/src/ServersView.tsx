@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { serverFrom } from "./serverText";
 import type { Server, ServerList } from "./types";
 import { Confirm, Field, Switch, type ConfirmRequest } from "./ui";
+import { WEB_CHANGED } from "./WebAccess";
 
 const STATUS: Record<string, string> = {
     ready: "Ready",
@@ -362,6 +363,7 @@ export function ServersView() {
                 changes.current++;
                 setList(next);
                 setError("");
+                window.dispatchEvent(new Event(WEB_CHANGED));
                 return true;
             },
             (e: Error) => {

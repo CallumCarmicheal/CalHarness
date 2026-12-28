@@ -48,7 +48,7 @@ import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { ModelsDialog } from "./ModelsDialog";
 import { setAnswer, setServer, useServer } from "./server";
 import { TitleDialog } from "./TitleDialog";
-import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
+import { ChatView, MonitorSettings, ServerNames, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
@@ -60,6 +60,8 @@ import { usePresence } from "./presence";
 import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
+import { WebButton } from "./WebAccess";
+import { serverName } from "./serverName";
 import { QueueBar, QueuePanel } from "./QueueView";
 import { JumpMarks, titleOf } from "./JumpMarks";
 import { NotesLine, WritingNotes } from "./Notes";
@@ -74,7 +76,7 @@ import { Sidebar } from "./Sidebar";
 import { activePath, goesWith, plainText, versionsOf } from "./tree";
 import { findBlock, SidePanel } from "./SidePanel";
 import { goToCard } from "./Quoted";
-import { foldAll, foldings } from "./foldAll";
+import { foldAll, foldedNow } from "./foldAll";
 import type {
     ContextPart,
     MarkPart,
@@ -232,6 +234,7 @@ export function App() {
     /** What the next new chat may do in the mounts, where that differs from them. */
     const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
     const [newAccess, setNewAccess] = useState<Record<string, string>>({});
+    const [newServers, setNewServers] = useState<string[] | null>(null);
 
     const [placing, setPlacing] = useState<
         | { title: string; start?: string; action: string; save: (name: string) => void }
@@ -349,6 +352,7 @@ export function App() {
         setTemporary(false);
         setNewPlace(null);
         setNewAccess({});
+        setNewServers(null);
         setNewApproval(null);
         setCover(null);
         setPanel(null);
@@ -826,12 +830,14 @@ export function App() {
     }, [sidebarOpen]);
 
     useEffect(() => {
+        const name = settings?.title ?? serverName();
+
         document.title = cover
-            ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · CalHarness`
+            ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · ${name}`
             : state
-              ? `${state.chat.title} · CalHarness`
-              : "CalHarness";
-    }, [state?.chat.title, state === null, cover]);
+              ? `${state.chat.title} · ${name}`
+              : name;
+    }, [state?.chat.title, state === null, cover, settings?.title]);
 
     useEffect(() => {
         if (!notice) {
@@ -1042,6 +1048,7 @@ export function App() {
             ...(workspace ? { workspace_id: workspace.id } : {}),
             ...newPlace,
             ...(me.computer ? { access: newAccess } : {}),
+            ...(me.computer && newServers ? { servers: newServers } : {}),
             ...(newApproval ? { overrides: { approval: newApproval } } : {})
         });
 
@@ -2916,24 +2923,40 @@ export function App() {
                 : []),
             ...(chat ? ((chatPlugins ?? plugins)?.plugins ?? []) : [])
                 .filter((p) => p.enabled && p.ready && p.ui?.folding)
-                .flatMap((p) => {
+                .flatMap((p): Command[] => {
                     const there = path.some(
                         (m) =>
                             m.extras?.some((e) => e.plugin === p.id) ||
                             p.ui!.views.some((v) => JSON.stringify(m.parts).includes(v))
                     );
 
-                    return foldings(p.ui!.folding!).map((f): Command => ({
-                        id: `plugin ${p.id} ${f.id}`,
-                        group: "This chat",
-                        title: f.title,
-                        hint: p.name,
-                        words: "collapse expand close open hide prompts images",
-                        icon: f.id.includes("pictures") ? "picture" : "layers",
-                        quiet: true,
-                        off: there ? undefined : "There are none in this chat",
-                        run: inChat(() => foldAll(chatId!, p.id, f.to))
-                    }));
+                    return [
+                        {
+                            id: `plugin ${p.id} folding`,
+                            group: "This chat",
+                            title: `${p.ui!.folding!}: Change visibility`,
+                            hint: p.name,
+                            words: "fold unfold collapse expand close open hide show all only prompts pictures images",
+                            icon: "layers",
+                            quiet: true,
+                            off: there ? undefined : "There are none in this chat",
+                            form: {
+                                fields: () => [
+                                    {
+                                        id: "blocks",
+                                        label: "Collapse prompts",
+                                        value: foldedNow(chatId!, p.id, "blocks")
+                                    },
+                                    {
+                                        id: "pictures",
+                                        label: "Collapse pictures",
+                                        value: foldedNow(chatId!, p.id, "pictures")
+                                    }
+                                ],
+                                run: (to) => inChat(() => foldAll(chatId!, p.id, to))()
+                            }
+                        }
+                    ];
                 }),
             ...((chatPlugins ?? plugins)?.plugins ?? [])
                 .filter((p) => p.enabled && p.ready)
@@ -3920,6 +3943,29 @@ export function App() {
                                                                                                 }
                                                                                             />
                                                                                         )}
+                                                                                        {mayChange && me.computer && (
+                                                                                            <WebButton
+                                                                                                chat={
+                                                                                                    state?.chat ?? null
+                                                                                                }
+                                                                                                chosen={newServers}
+                                                                                                onChange={(servers) =>
+                                                                                                    chatId
+                                                                                                        ? void attempt(
+                                                                                                              api(
+                                                                                                                  "PATCH",
+                                                                                                                  `/chats/${chatId}`,
+                                                                                                                  {
+                                                                                                                      servers
+                                                                                                                  }
+                                                                                                              )
+                                                                                                          )
+                                                                                                        : setNewServers(
+                                                                                                              servers
+                                                                                                          )
+                                                                                                }
+                                                                                            />
+                                                                                        )}
                                                                                         {settings &&
                                                                                             mayChange &&
                                                                                             me.computer && (
@@ -4435,6 +4481,7 @@ export function App() {
                                                 onLook={() => {}}
                                             />
                                             <AppearanceGroups look={look} onChange={() => {}} />
+                                            <ServerNames settings={settings} onSave={() => {}} />
                                             <MonitorSettings settings={settings} onSave={() => {}} />
                                             <PluginGroups list={plugins} onList={() => {}} />
                                         </>

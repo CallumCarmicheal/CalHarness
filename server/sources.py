@@ -17,6 +17,7 @@ from .memories import Memories
 from .plan import Plan
 from .texts import Texts, of_tools
 from .tools import Options, Source, api_names, definition, size
+from .web import Web
 
 
 class Sources:
@@ -41,6 +42,7 @@ class Sources:
                 LibraryTools(db, config.library_dir, config.media_dir),
                 Knowledge(db, config.library_dir),
                 Files(db),
+                Web(db),
             )
         }
 
@@ -96,6 +98,11 @@ class Sources:
         server = self.host.servers.get(id)
         return {"notes": server.notes(), **of_tools(server.tools())} if server else {}
 
+    def _options(self, options: dict[str, Any], id: str) -> Options:
+        """What the user chose for a source. One that reaches out of this computer is off until they turn it on."""
+        off = getattr(self.builtin.get(id), "off_at_first", False)
+        return Options.of({**({"enabled": False} if off else {}), **options.get(id, {})})
+
     def default(self, server: str | None, tool: str | None) -> str:
         """Whether a tool asks before it runs, as long as the user has not chosen."""
         source = self.builtin.get(server or "")
@@ -121,7 +128,7 @@ class Sources:
         """The sources a chat uses: its own choice, or else those on by default. Only those that the user at hand may use."""
         chosen, out, who = chat.get("servers"), [], users.current()
         for id, source in {**self.builtin, **self.host.servers}.items():
-            mine = Options.of(options.get(id))
+            mine = self._options(options, id)
             if mine.enabled and who and who.may_use(id) and (mine.by_default if chosen is None else id in chosen):
                 out.append((source, mine))
         return out
@@ -141,7 +148,7 @@ class Sources:
         )
         rows = []
         for id in [*self.builtin, *self.host.config]:
-            mine, source = Options.of(options.get(id)), self.get(id)
+            mine, source = self._options(options, id), self.get(id)
             config = self.host.config.get(id)
             running = self.host.servers.get(id)
             invalid = self.host.invalid(id) if config is not None else ""

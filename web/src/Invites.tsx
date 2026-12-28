@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { AccountFields, checkAccount, day, PasswordFields, remember, type Account } from "./Users";
 import type { Person } from "./types";
 import { Confirm, Dialog, Field, IconButton, Slant, Switch, type ConfirmRequest } from "./ui";
+import { serverName } from "./serverName";
 
 export interface Invite {
     id: string;
@@ -89,7 +90,7 @@ export function InvitePage({
     if (gone) {
         return (
             <main className="gate">
-                <h1>CalHarness</h1>
+                <h1>{serverName()}</h1>
                 <p role="alert">{gone}</p>
                 <button type="button" onClick={onAway}>
                     {user ? "Go on" : "Sign in"}
@@ -104,7 +105,7 @@ export function InvitePage({
 
     return (
         <main className="gate">
-            <h1>CalHarness</h1>
+            <h1>{serverName()}</h1>
             <p className="hint">
                 {look.password ? `Choose a new password, ${look.name}` : `${look.by} invites you. Make your account.`}
             </p>
@@ -180,7 +181,7 @@ export function Register({ onDone, onBack }: { onDone: () => void; onBack: () =>
 
     return (
         <main className="gate">
-            <h1>CalHarness</h1>
+            <h1>{serverName()}</h1>
             <p className="hint">Create an account</p>
             <form
                 onSubmit={(e) => {

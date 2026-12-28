@@ -1152,6 +1152,7 @@ class Users:
                 if who
                 else None,
                 "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None,
+                "title": await self.db.run(store.title, who is not None),
                 "setup": self.unclaimed,
                 "new": await self.new_here(),
                 "register": not self.unclaimed

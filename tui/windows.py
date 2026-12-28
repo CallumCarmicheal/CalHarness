@@ -383,13 +383,15 @@ class Choose(Window):
 class SignIn(Window):
     """The same sign-in as on the page, or the first account of a new CalHarness. The password is sent and then forgotten."""
 
-    def __init__(self, client: Client, new: bool):
+    def __init__(self, client: Client, new: bool, name: str = "CalHarness"):
         super().__init__()
-        self.client, self.new = client, new
+        self.client, self.new, self.called = client, new, name
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
-            yield Label("Your first account" if self.new else "Sign in to CalHarness", classes="window-title")
+            yield Label(
+                Content("Your first account" if self.new else f"Sign in to {self.called}"), classes="window-title"
+            )
             yield Label(
                 Content.assemble((self.client.address, "$muted"), "   ", ("Change", "$accent underline")), id="server"
             )

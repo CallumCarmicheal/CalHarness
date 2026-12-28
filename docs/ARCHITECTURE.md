@@ -164,6 +164,8 @@ No AI attribution in commits, ever. A global hook enforces it; never bypass it.
 - The sidebar's Appearance view reuses `AppearanceGroups` and `StepsSettings`, so both places always match.
 - `ContextMenu.tsx`: call the function from `MenuContext` with the event and the items. The browser's own menu stays for
   links, pictures, fields and selected text, and with Shift held.
+- **Press and hold** on a touch screen opens the same menus. `hold.ts` sends the `contextmenu` event itself, since iPhones have none and Android sends it at its own time, so no component has to know of it. The press is no click, and
+  scrolling and dragging still work. Holding a message opens its menu, so marking text is an entry there ("Mark this text").
 - Every menu, also those of buttons, is a `ContextMenu`. `dataMenu.ts` has the ones for tables, charts and all other parts of a visual reply. Charts are matched by the order in which the library draws them, which for slices is by size. `openuiLibrary.tsx`
   wraps every OpenUI component whose name ends in "Chart", so its data comes from what the model wrote. What is under the pointer
   is found by colour: each mark has the colour of its series, in the order of the data.
@@ -180,7 +182,8 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | --- | --- |
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
 | Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
-| Server: files and the computer | `image_folders` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
+| Server: what it is called | `title` `public_title` `titles_linked` |
+| Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
@@ -291,11 +294,15 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
 
 At 720 px and less, the strip on the right becomes one menu in the top bar (`Rail`), and the chat list lies over the chat.
 
+## What the server is called
+`title` and `public_title`, both of the server. `store.title` decides which one somebody gets: the public one only if they are not signed in and `titles_linked` is off. It is written into index.html when it is served and comes with `GET /api/me`, so nobody who is not signed in ever receives the other one. In the page `serverName.ts` keeps it for what is drawn before the settings are there. A shared chat has its own title in the tab.
+
 ## Finding things: marks and the command palette
 
 - `JumpMarks.tsx` draws one mark per message at the left edge, or only the user's own when there are more than 34, or a sample of those.
   Pointing at them lists every message by its first line. It uses the stored path of the chat, not what is sent to the model.
 - `commands.ts` holds the ranking and the prefixes, `Palette.tsx` the box. Ctrl+P searches everything, Ctrl+Space or F1 starts with `>`. What acts on the open chat (`HERE`) comes first when its title or hint has the words, unless another title was typed in full.
+- A command can lead to another step: `list` gives more commands, `ask` wants a text, `form` has switches that count together at "Apply" (Ctrl+Enter). The steps stand above the box as a path, each to be clicked. Esc, or ← and Backspace in an empty box, goes one back; → goes in.
   `>` commands, `@` chats, `#` messages, `!` tools and servers, `:` settings, `?` the list of these.
 - **Messages are not in the search without a prefix.** On 60 chats of real prose "model" was in 35 messages and "settings" in 18, which would bury
   the commands of that name. The last line offers the same words with `#` instead.
@@ -333,6 +340,9 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - The first ones are what the full visual instructions have and the compact ones do not. `pnpm prompts` makes them from the library (`openui-guides.json`), and checks their examples.
 - `{{MORE}}` in the compact instructions names the tool, only where the chat has it. The result comes at the end of the chat, so what the model has read before still counts.
 - **`ToolResult.again`** says what a result was, such as `guide: visual-cards`, when the model can get the same at any time. The notes of compaction then leave out what it says and only name it. Any tool can use it.
+
+## The web
+`server/web.py` and three files beside it. All of it is in [WEB-TOOLS.md](WEB-TOOLS.md).
 
 ## Compaction
 - `server/compaction.py`. Notes take the place of old messages for the model only. They are kept with the last message they cover (`messages.compact`),
@@ -450,6 +460,7 @@ among the messages that are sent. So a memory shows up there by itself once its 
   `report_goal` (`_check`, which sees the goal, the claim and the newest work, one entry for each reply), and writes the next message itself: a context part with
   `goal`, `turn` and `why`, and no text of the user. While it checks, no reply runs, and pausing cancels it. The tool stays offered until the goal is cleared, so that the
   start of the prompt does not change when it is reached. What is otherwise done after a reply (title, recap, notes) waits until the goal is over.
+  Stopping a reply pauses it, and so does a restart. The limits (`goal_turns`, `goal_minutes`, usually 25 and 120) leave out the time it waits for the user, and one last turn sums up. It also pauses after three turns in a row that did nothing or ended in the same error (`SAME`).
 - The user changes the plan in `PlanBar.tsx` (`PUT /api/chats/{id}/plan`, the whole plan, with the one they had before them as `from`). It is kept with the last message
   there is (`plan` in `messages`), with the call it comes after, so each branch has its own and a later call counts again. `plan.standing` says which one counts, here and
   in `planOf` on the page. The model hears of a change once: with the next message, or with the next result of any tool (`plan_at` marks where it was told).
@@ -832,7 +843,7 @@ back. The server only hands out the two files named in plugin.json, and only whi
   - **Edits** have them too: a set of `edit_image` or of a `forgeedit` block can have other `pictures`, words to `replace` in the instruction, or a whole `instruction`. `edits_of` and `editsOf` do it with `runs_of` and `runsOf`, and the card is the same `Sets`. `_planned_edits` checks all before anything starts.
     A call without `sets` and `count` goes the way of before (`_several`). Of edits started together, only those of the same picture count as its newer versions (`line` in `_set_of`).
 - **Folding all of them**: `foldAll.ts` keeps what was said for all blocks and all pictures of a plugin, by chat, in the page only. A block or its pictures ask `useTold` first and their own state second. A press writes down that this one has gone past the last order (`goOwnWay`). Plugins join in with `ui.folding` and `useFolded`.
-- "From a picture made with Forge" reads the text Forge writes into its files. The prompt is left out, since it belongs to that picture.
+- "From a picture made with Forge" reads the text Forge writes into its files. The prompt belongs to that picture, so `read` gives it back under `offers` and `EntryList` only shows a button below the field (`load` in plugin.json). Offers are never saved.
 
 ## Starting again
 
@@ -912,6 +923,8 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - The page is the panel `web/src/RewriteView.tsx` beside the chat. While the model answers, `_ask` publishes `rewriting` events with all it has written so far, at most every 0.4 seconds, and `useChat` hands them on as an event of the window, so that the chat itself does not draw again. What the user leaves out is `off` in `chats.rewrite` (`leave`). A word can be taken back (`word`) in the texts where the app only replaced words (`only_words`). `further` begins with what is taken.
 - Phases: `scan` (the model says which texts are touched and writes rules), `ready` (the user changes both), `work` (each touched text is written anew), `review` (a diff for each), `done`. Find and replace makes its rows without a model and starts at `review`.
 - A text goes to the model in pieces of 3,000 to 14,000 characters, cut between paragraphs and code blocks (`pieces`), with the rules and up to 6,000 characters of what came before it, already rewritten. That is why the chat can be longer than the context, and names stay the same. New names come back as `<rule>`.
+- **All of a step is one conversation** (`Talk`): new texts are added at its end, so the model server keeps what it has read, and names stay the same. When it is full it begins again with the instruction and the rules. Several short texts go in one request (`BATCH`).
+  The model names pairs that are only a word for a word, and the app replaces those itself (`with_words`). Looking through all texts stays a pass of its own, as reading is cheap and it shows which texts the words settle. The numbers are in NOTES.md.
 - The answer is places to change, the whole piece, or `<same/>` (`changed`). A place that is not there exactly once is not guessed: it is asked for once more as a whole, and after that the piece stays and says why. Ids of pictures that got lost are said too (`lost`).
 - Every text is saved when it is done, so pausing, a server that is gone and a restart cost at most one text. It never goes on by itself after a restart. A reply in any chat goes first.
 - `apply` writes what the user took, in one transaction. A text that is different by then than when it was read is left alone, and counted. Tool calls and their results are never offered.

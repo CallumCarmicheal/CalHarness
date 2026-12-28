@@ -451,6 +451,17 @@ def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):
         palette(page, title)
         page.get_by_role("option", name=title).first.click()
 
+    def fold(prompts: bool, pictures: bool):
+        """In the second step both are set, and count once Apply is pressed."""
+        run("Forge blocks: Change visibility")
+        for name, wanted in (("Collapse prompts", prompts), ("Collapse pictures", pictures)):
+            switch = page.get_by_role("option", name=name)
+            if (switch.get_attribute("aria-checked") == "true") != wanted:
+                switch.click()
+            expect(switch).to_have_attribute("aria-checked", str(wanted).lower())
+        page.screenshot(path=SHOTS / "palette-folding.png")
+        page.get_by_role("option", name="Apply").click()
+
     # Under the name of the plugin, and what is for this chat comes first.
     box = palette(page, "forge", "Control+p")
     expect(box.get_by_role("group").first).to_have_accessible_name("This chat")
@@ -458,12 +469,28 @@ def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "palette-forge.png")
     page.keyboard.press("Escape")
-    run("Fold all Forge blocks")
+    # By keys alone: into the step, back along the path, in again, both on, Apply.
+    box = palette(page, "forge blocks")
+    page.keyboard.press("Enter")
+    where = box.get_by_role("navigation", name="Where you are")
+    expect(where.get_by_role("button")).to_have_text(["All commands", "Forge blocks: Change visibility"])
+    page.keyboard.press("Escape")
+    expect(where).to_have_count(0)
+    box.get_by_role("combobox").fill("> forge blocks")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Space")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(box.locator("[aria-checked=true]")).to_have_count(2)
+    expect(images).to_have_count(4)  # Nothing counts before it is applied.
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(box).to_have_count(0)
     expect(images).to_have_count(0)
     expect(texts).to_have_count(0)
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-folded.png")
-    run("Unfold all pictures of Forge blocks")
+    fold(True, False)
     expect(images).to_have_count(4)
     expect(texts).to_have_count(0)
     page.wait_for_timeout(300)
@@ -471,6 +498,14 @@ def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "forge-only-pictures-phone.png")
+    page.emulate_media(color_scheme="dark")
+    run("Forge blocks: Change visibility")
+    expect(page.get_by_role("option", name="Collapse prompts")).to_have_attribute("aria-checked", "true")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "palette-folding-phone.png")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    page.emulate_media(color_scheme="light")
     page.set_viewport_size({"width": 1600, "height": 900})
     # A press on one counts from then on, also for what is in it.
     sets.get_by_role("button", name="Unfold Various vehicles").click()
@@ -478,11 +513,11 @@ def test_all_blocks_are_folded_from_the_palette(page, client, forge_on, forge):
     sets.get_by_role("button", name="Fold Various vehicles").click()
     expect(sets.locator("img[alt^=Made]")).to_have_count(0)
     expect(fox.locator("img[alt^=Made]")).to_have_count(1)
-    run("Show only the pictures of Forge blocks")
+    fold(True, False)
     expect(images).to_have_count(4)
-    run("Fold all pictures of Forge blocks")
+    fold(True, True)
     expect(images).to_have_count(0)
-    run("Unfold all Forge blocks")
+    fold(False, False)
     expect(images).to_have_count(4)
     expect(texts).to_have_count(2)
     # It is a passing thing: after a load each is as it was left. The one with sets was folded by hand.

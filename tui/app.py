@@ -37,6 +37,7 @@ from .options import KEYS, Options, folder
 from .parts import ASCII, UNICODE, Log
 from .pictures import Pictures
 from .places import place_name
+from .settings import WEB, WEB_SEARCH, web_of
 from .sidebar import BESIDE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
 from .windows import Choose, Line, Look, Palette, SignIn, Write
@@ -81,6 +82,9 @@ class Terminal(Siding):
         self.workspace_id = ""
         self.chat_id: str | None = None
         self.chat = Chat()
+        self.offers: dict[
+            str, dict[str, str]
+        ] = {}  # What a file had besides an entry that was read from it, by its id.
         self.new: dict[str, Any] = {}  # What the next new chat gets: model, approval, temporary.
         self.drafts: dict[str | None, tuple[str, list[Any], dict[str, Any]]] = {}  # Text, files, and how much of each.
         self.recent: list[str] = []
@@ -235,6 +239,7 @@ class Terminal(Siding):
         while True:
             try:
                 me = await self.client.me()
+                self.called = one_line(me.get("title") or "", 80) or self.TITLE
                 if not me["user"]:
                     self.trouble = ""
                     self.say()
@@ -253,7 +258,7 @@ class Terminal(Siding):
                             await self.client.resume(who)
                             continue
                         self.someone = True
-                    what = await self.push_screen_wait(SignIn(self.client, bool(me["setup"])))
+                    what = await self.push_screen_wait(SignIn(self.client, bool(me["setup"]), self.called))
                     if what == "server":
                         await self.other_server()
                     elif not what:
@@ -305,6 +310,7 @@ class Terminal(Siding):
             except OSError as error:
                 self.tell(f"The address could not be kept for the next start: {error}", bad=True)
         with contextlib.suppress(Failed):
+            await self._look_at_servers()
             self.plugins = (await self.client.call("GET", "/plugins"))["plugins"]
             self.dirty |= {m["id"] for m in self.chat.path}  # Their cards are known only now.
             self.redraw.set()
@@ -361,6 +367,8 @@ class Terminal(Siding):
 
     def _forget_all(self) -> None:
         """Nothing of one server is shown or sent to another."""
+        self.servers, self.called = [], self.TITLE
+        self.offers.clear()
         self.live, self.trouble, self.me, self.settings = False, "", {}, {}
         self.back_to(0)
         self.leave_side()
@@ -470,8 +478,53 @@ class Terminal(Siding):
                         },
                     )
                 await self._look_at_places()
+                await self._look_at_servers()
                 self.say()
             await asyncio.sleep(15)
+
+    called = TITLE  # What the server is called.
+    servers: list[dict[str, Any]] = []  # The sources of tools.
+
+    async def _look_at_servers(self) -> None:
+        self.servers = (await self.client.call("GET", "/servers"))["servers"] if self.me.get("computer") else []
+
+    @property
+    def tools_here(self) -> list[str]:
+        """The sources that this chat uses, or the next new one."""
+        chosen = (self.chat.info if self.chat_id else self.new).get("servers")
+        return [s["id"] for s in self.servers if s["enabled"] and s["by_default"]] if chosen is None else chosen
+
+    @property
+    def on_the_web(self) -> bool:
+        """Whether the model can reach the web from this chat."""
+        return bool((web := web_of(self.servers)) and web["enabled"]) and WEB in self.tools_here
+
+    @work(group="web")
+    async def turn_web(self) -> None:
+        """The globe of the page: the web for this chat only."""
+        try:
+            await self._look_at_servers()
+        except Failed as error:
+            return self.tell(error, bad=True)
+        if not (web := web_of(self.servers)) or not web["enabled"]:
+            if not self.me.get("admin"):
+                return self.tell("Web search is off. An administrator can turn it on.")
+            self.tell("Web search is off everywhere. Turn it on here first.")
+            return self.show_section(WEB_SEARCH)
+        on, chat = not self.on_the_web, self.chat_id
+        servers = [*self.tools_here, WEB] if on else [s for s in self.tools_here if s != WEB]
+        if not chat:
+            self.new["servers"] = servers
+        elif (got := await self.ask("PATCH", f"/chats/{chat}", {"servers": servers})) is None:
+            return None
+        elif self.chat_id == chat:
+            self.chat.info = {**self.chat.info, **got}
+        self.say()
+        return self.tell(
+            "The model can search the web and open pages from this chat"
+            if on
+            else "Nothing of this chat goes to the web"
+        )
 
     async def _look_at_places(self) -> None:
         """A workspace also locks by itself, after some time or when it is left."""
@@ -707,6 +760,8 @@ class Terminal(Siding):
             said["workspace"] = one_line(self.workspace["name"], 30)
         if (chat or self.new).get("temporary"):
             said["model"] += f"{sep}Temporary"
+        if self.on_the_web:
+            said["model"] += f"{sep}Web"
         first = self.first_of_pairs
         hints = Content(sep).join(
             Content(f"{key} {what}").stylize(Style.from_meta({"@click": f"app.{does}"}))
@@ -784,7 +839,7 @@ class Terminal(Siding):
             ("right", "into the list at the right"),
             ("look", "colours and layout"),
         ]
-        head = Content.styled("CalHarness", "bold $accent")
+        head = Content.styled(one_line(self.settings.get("title") or "", 80) or self.called, "bold $accent")
         if self.new.get("temporary"):
             head = Content.assemble(head, ("\nThis chat will not be saved", "$muted"))
         if where := place_name(self.workspace, self.new):
@@ -1149,6 +1204,7 @@ class Terminal(Siding):
             **({"temporary": True} if self.new.get("temporary") else {}),
             **({"workspace_id": self.workspace_id} if self.workspace_id else {}),
             **{k: self.new[k] for k in ("mount_id", "folder_id") if self.new.get(k)},
+            **({"servers": self.new["servers"]} if self.new.get("servers") is not None else {}),
             **({"overrides": {"approval": self.new["approval"]}} if self.new.get("approval") else {}),
         }
         made = await self.ask("POST", "/chats", body)
@@ -1447,6 +1503,23 @@ class Terminal(Siding):
                     )
                     for m in self.models
                 ],
+            ),
+            *(
+                [
+                    Command(
+                        "web",
+                        group,
+                        "Web search in this chat",
+                        self.turn_web,
+                        words="internet browse globe search online",
+                        on=self.on_the_web,
+                        switch=True,
+                        quiet=True,
+                        slash=["web"],
+                    )
+                ]
+                if self.me.get("computer")
+                else []
             ),
             Command(
                 "approval",

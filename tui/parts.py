@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from typing import Any
+from urllib.parse import urlsplit
 
 from pygments.token import Token
 from textual import events
@@ -14,6 +15,7 @@ from textual.content import Content
 from textual.geometry import Offset
 from textual.highlight import HighlightTheme, highlight
 from textual.message import Message as Event
+from textual.style import Style
 from textual.widget import Widget
 from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
@@ -260,6 +262,17 @@ class Said(Vertical):
                 await piece.settle()
 
 
+def pages_of(part: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a search of the web found, or the page that was read."""
+    pages = (part.get("data") or {}).get("pages") if part.get("server") == "internet" else None
+    return [p for p in pages or [] if str(p.get("url")).startswith(("http://", "https://"))]
+
+
+def about_page(page: dict[str, Any]) -> str:
+    """Where a page is and from when."""
+    return "  ".join(one_line(x, 60) for x in (urlsplit(page["url"]).netloc, page.get("date")) if x)
+
+
 class Step(Static):
     """A thought or a tool call: one line, that unfolds with a click or with the key for all of them."""
 
@@ -272,8 +285,11 @@ class Step(Static):
 
     def on_click(self, event: events.Click) -> None:
         if event.button != 1 or self.screen.get_selected_text():
-            return
+            return None
+        if (page := event.style.meta.get("page")) is not None:
+            return self.app.ask_link(pages_of(self.part)[page]["url"])  # type: ignore[attr-defined]
         self.fold(not self.open)
+        return None
 
     def fold(self, open: bool) -> None:
         self.open = open
@@ -343,6 +359,16 @@ class Step(Static):
         if not self.open:
             return line
         out = [line]
+        if pages := pages_of(part):
+            out.append(
+                Content("\n").join(
+                    Content.styled(one_line(p.get("title") or p["url"], 100), "$accent underline").stylize(
+                        Style.from_meta({"page": n})
+                    )
+                    + Content.styled(f"  {about_page(p)}", "$muted")
+                    for n, p in enumerate(pages)
+                )
+            )
         if diff := (part.get("data") or {}).get("diff"):
             out.append(diff_of(diff))
         elif not asked:

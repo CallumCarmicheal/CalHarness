@@ -309,6 +309,7 @@ class Config:
         return self.data_dir / "library"
 
 
+NAME = "CalHarness"  # Of a server that nobody has named.
 DEFAULT_SETTINGS = {
     "lmstudio_url": "http://localhost:1234/v1",
     "default_model": "",
@@ -352,6 +353,11 @@ DEFAULT_SETTINGS = {
     "attach_limit": 60_000,  # Characters. Of a longer text only the start is sent, and the model reads the rest in the Library.
     "answer_limit": 0,  # Seconds a tool waits for the user. 0 waits for as long as it takes.
     "undo_files": False,  # Keep how to take back what the model changed in files: the replaced lines, not whole files. See undo.py.
+    "title": NAME,  # What this server is called, for those who signed in.
+    "public_title": NAME,  # The same for everybody else, unless `titles_linked`.
+    "titles_linked": True,
+    "web_engines": ["duckduckgo"],  # Those that may be asked, see web_search.ENGINES.
+    "web_searxng": "",  # The address of the user's own SearXNG, which is asked first.
     "undo_mb": 50,  # All of that together, for all chats.
     "project_notes": True,  # AGENTS.md of the mount a chat is in. See project.py.
     "answer_limits": {"images/view_images": 30},  # Its own for a tool, by server and name.
@@ -391,6 +397,11 @@ SERVER_LEVEL = {
     "compress_quality",
     "image_folders",
     "undo_mb",
+    "title",
+    "public_title",
+    "titles_linked",
+    "web_engines",
+    "web_searxng",
     "answer_limits",
     "judge_url",
     "judge_key",

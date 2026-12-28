@@ -59,11 +59,6 @@ export const useTold = (chat: string | undefined, plugin: string, what: What, pl
         useCallback(() => toldFor(chat, plugin, what, place), [chat, plugin, what, place])
     );
 
-/** The commands for a plugin whose blocks can be folded, by what plugin.json calls them, such as "Forge blocks". */
-export const foldings = (name: string): { id: string; title: string; to: Partial<Record<What, boolean | null>> }[] => [
-    { id: "fold", title: `Fold all ${name}`, to: { blocks: true, pictures: true } },
-    { id: "unfold", title: `Unfold all ${name}`, to: { blocks: false, pictures: null } },
-    { id: "only-pictures", title: `Show only the pictures of ${name}`, to: { blocks: true, pictures: false } },
-    { id: "unfold-pictures", title: `Unfold all pictures of ${name}`, to: { pictures: false } },
-    { id: "fold-pictures", title: `Fold all pictures of ${name}`, to: { pictures: true } }
-];
+/** What was last said for all of them. Without a word they are open, as far as anybody knows. */
+export const foldedNow = (chat: string, plugin: string, what: What): boolean =>
+    orders.get(keyOf(chat, plugin, what))?.folded ?? false;

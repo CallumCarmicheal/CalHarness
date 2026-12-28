@@ -70,6 +70,8 @@ export type ToolPart = {
         diff?: string;
         /** That file, as the model names it. */
         path?: string;
+        /** What a search of the web found, or the page that was read. */
+        pages?: { title: string; url: string; date: string }[];
         /** A file in the Library. */
         item?: { id: string; path: string };
         /** The other chat this is about. */
@@ -279,6 +281,8 @@ export interface PluginSetting {
     key: string;
     /** The most letters of a text. */
     limit?: number;
+    /** Of a field that `read` can offer something for: what the button below it says. */
+    load?: string;
     /** How tall the box of a long text is. */
     rows?: number;
     /** Of a list: for a choice, what is usual for each of its options. */
@@ -758,6 +762,15 @@ export interface Settings {
     answer_limit: number;
     /** Whether a judge looks at a call before the user is asked. */
     approval: "ask" | "auto";
+    /** What this server is called, for those who signed in and for everybody else. */
+    title: string;
+    public_title: string;
+    /** Everybody sees `title`. */
+    titles_linked: boolean;
+    /** Search engines that may be asked, by id. */
+    web_engines: string[];
+    /** The address of the user's own SearXNG. */
+    web_searxng: string;
     judge_url: string;
     judge_key: string;
     judge_model: string;

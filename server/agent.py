@@ -41,6 +41,7 @@ from .prompt import LoadImage, assistant_messages, build_messages, in_turns, no_
 from .providers import AT_USE
 from .sources import Sources
 from .tools import Options, Source, Toolbox, ToolError, cut, parse_args, written_calls
+from .web import read_web
 
 log = logging.getLogger("calharness")
 # A reply that is being written is saved whole each time, so a long one is saved less often: about this many characters a second. What is lost by
@@ -913,7 +914,7 @@ class Agent:
                 part.update(status="approval", **({"allowed": True} if allowed else {}))
                 run.approvals[part["call_id"]] = asyncio.get_running_loop().create_future()
                 if settings["approval"] == "auto" and (part.get("ask") or {}).get("kind") != "question":
-                    if why := needs_user(part) or (
+                    if why := needs_user(part, read_web([*request.path, {"parts": run.parts}])) or (
                         "Several calls in a row were not approved, so the rest of this reply is yours to decide."
                         if run.refused >= GIVE_UP
                         else None

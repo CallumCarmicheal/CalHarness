@@ -17,6 +17,7 @@ import { useMe } from "./Users";
 import { Icon } from "./icons";
 import { weight } from "./compress";
 import { Field, Group, Switch } from "./ui";
+import { WebSettings } from "./WebAccess";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
 
@@ -987,6 +988,11 @@ export function SettingsGroups({
                 </Group>
             )}
             {tools}
+            {app && admin && (
+                <Group title="Web search">
+                    <WebSettings settings={settings} onSave={onSave} />
+                </Group>
+            )}
             {has("Approval of tool calls") && (
                 <Group title="Approval of tool calls">
                     <PerChat of="approval" level={level} show={(v) => APPROVAL[v]}>
@@ -1257,6 +1263,41 @@ function ServerExtras({ log }: { log: boolean }) {
                 )}
             </p>
         </div>
+    );
+}
+
+export function ServerNames({
+    settings,
+    onSave
+}: {
+    settings: Settings;
+    onSave: (changes: Partial<Settings>) => void;
+}) {
+    const linked = settings.titles_linked;
+
+    return (
+        <Group title="Name of this server">
+            <Field label="Title" hint="In the tab of the browser, for everyone who is signed in.">
+                <Input maxLength={80} value={settings.title} onSave={(title) => onSave({ title })} />
+            </Field>
+            <Switch
+                label="Linked"
+                hint="Both titles are the same, so visitors see the title as well."
+                checked={linked}
+                onChange={(titles_linked) => onSave({ titles_linked })}
+            />
+            <Field
+                label="Public title"
+                hint="In the tab and above the sign-in, for everyone who is not signed in. A shared chat shows its own title."
+            >
+                <Input
+                    maxLength={80}
+                    disabled={linked}
+                    value={linked ? settings.title : settings.public_title}
+                    onSave={(public_title) => onSave({ public_title })}
+                />
+            </Field>
+        </Group>
     );
 }
 

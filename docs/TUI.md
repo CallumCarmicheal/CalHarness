@@ -191,6 +191,7 @@ Why not something else:
 | Servers, tools and permissions, per chat too | Same (built) |
 | Add or change an MCP server | Same: a command, an address or JSON, in the editor (built) |
 | Access to mounts (read, write, execute) | Same |
+| Web search: settings, on or off for a chat, what was found as links | Same. `/web` for this chat, and "Web" in the bottom line while it is on. W on a chosen reply lists its pages |
 
 ### Around the chat
 | Feature | In the terminal |
@@ -214,6 +215,7 @@ Why not something else:
 |---|---|
 | Settings, for everyone, a user and a chat | Same, one list with a search |
 | Models: choose, load, unload | Same |
+| Title and public title of the server | Same. They stand above the sign-in and where a new chat begins |
 | Sampling, prompts | Same. Long texts in the editor |
 | Theme and accent | Same colours. Sizes, fonts, backgrounds and CSS mean nothing here |
 | Plugins on and off, their settings | Same. Lists such as Forge's presets are pages of their own (built) |

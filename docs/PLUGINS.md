@@ -64,7 +64,7 @@ A setting of the type `list` holds entries the user makes, each with a name and 
   the type `text` too. A `PluginError` in there is shown above the list.
 - `summary` of the list says what a closed entry shows about itself: `["{model}", "{width} × {height}"]`. A part with an empty field is left out, and a switch gives its label. `"wide": true` gives a
   field a row of its own. A switch with the same label as its group, first in it, becomes the heading of the group.
-- `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry.
+- `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry. What it puts under `offers`, such as `{"offers": {"positive": "…"}}`, is not filled in: a button below that field does it, and says what its `load` says.
 - An ordinary setting can pick an entry of a list: `{"key": "usual", "type": "text", "of": "presets", "with": "edit", "mark": "For edits"}`. It holds the entry's id. `with` offers only entries where that switch is on, and `mark` stands beside the picked one.
 - An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
 - `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. On the first of a group of ordinary settings it does the same, and the group is open where a single chat gets its own values. A bar needs `default` to show where it stands.
@@ -111,7 +111,7 @@ export default ({ React, h, z, define, Icon, IconButton, CopyButton, Made, useBl
 ```
 
 - `useSaved(name, initial)` is `useState` that is kept with the message. The name must be one of a kind in the block.
-- `useFolded(plugin, source)` gives `[folded, setFolded]`, kept in the same way. Give `folded` to `Made` too. With `"folding": "Forge blocks"` in `ui` of plugin.json, the command palette can fold and unfold all of them in the open chat, or only their pictures.
+- `useFolded(plugin, source)` gives `[folded, setFolded]`, kept in the same way. Give `folded` to `Made` too. With `"folding": "Forge blocks"` in `ui` of plugin.json, the command palette has "Forge blocks: Change visibility", which folds and unfolds all of them in the open chat, and their pictures.
   That is not saved, and a press on a single block counts from then on (`web/src/foldAll.ts`).
 - `h(Made, { plugin, source })` shows what this component started: how far it is, the pictures and the facts. Without it that is shown below the reply. With `folded` set while the component is folded, the pictures fold with it. They can be opened alone meanwhile, and once it is unfolded they are as they were before. For that, `Made` has to stay the same element: give it a `key` if other things around it come and go.
 - `block.settings` has the values of the settings, and `block.fields` the settings as in plugin.json.

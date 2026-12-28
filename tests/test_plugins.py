@@ -423,7 +423,7 @@ def test_older_presets_keep_their_detectors():
         "ad_confidence": 0.4,
         "ad_size": 640,
     }
-    from plugins.forge.plugin import settings_in, upgrade
+    from plugins.forge.plugin import positive_in, settings_in, upgrade
 
     new = upgrade({"presets": [old], "width": 5})
     assert new == {
@@ -444,6 +444,8 @@ def test_older_presets_keep_their_detectors():
     read = settings_in(
         "x\nSteps: 20, Size: 64x64, ADetailer model: a.pt, ADetailer confidence: 0.3, ADetailer model 2nd: b.pt, ADetailer steps 2nd: 30, ADetailer model 3rd: c.pt, ADetailer Version: 26.1"
     )
+    assert positive_in("a cat,\n\nin snow\nNegative prompt: lowres,\nblurry\nSteps: 20") == "a cat,\n\nin snow"
+    assert positive_in("a cat,\nin snow\nSteps: 20") == "a cat,\nin snow" and not positive_in("Steps: 20")
     assert read["adetailer"] and read["detectors"] == [
         {"id": "1", "model": "a.pt", "confidence": 0.3},
         {"id": "2", "model": "b.pt", "steps": 30},

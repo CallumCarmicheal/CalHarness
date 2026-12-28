@@ -13,6 +13,7 @@ import {
     ChatTools,
     ownSections,
     MonitorSettings,
+    ServerNames,
     hasOwn,
     SettingsGroups,
     type Changes,
@@ -612,6 +613,7 @@ export function SettingsDialog({
                         <PluginGroups key="plugins-general" list={plugins} onList={onPlugins} />
                     )
                 )}
+                {(side === "general" || both) && admin && <ServerNames settings={settings} onSave={level.onSave} />}
                 {(side === "general" || both) && admin && <MonitorSettings settings={settings} onSave={level.onSave} />}
                 {(side === "general" || both) && <AccountGroup onAdmin={onAdmin} />}
                 {(side === "general" || both) && <LinksGroup />}

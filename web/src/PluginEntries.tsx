@@ -140,6 +140,7 @@ function Fields({
     colours,
     fields,
     entry,
+    offers,
     usual: known,
     general,
     choices,
@@ -151,6 +152,8 @@ function Fields({
     fields: PluginSetting[];
     usual: PluginSetting["usual"];
     entry: Entry;
+    /** What the file it was read from has for some fields, to be taken over by hand. */
+    offers?: Record<string, string>;
     general: Record<string, unknown>;
     choices: Choices;
     /** Stands before all others. */
@@ -275,6 +278,17 @@ function Fields({
                         )}
                     </Field>
                 )}
+                {offers?.[f.key] && offers[f.key] !== entry[f.key] && (
+                    <button
+                        type="button"
+                        className="load-offer"
+                        title={offers[f.key]}
+                        onClick={() => save(offers[f.key])}
+                    >
+                        <Icon name="import" size={14} />
+                        {f.load ?? "Load what the file has"}
+                    </button>
+                )}
             </div>
         );
     };
@@ -358,6 +372,8 @@ export function EntryList({
     const [open, setOpen] = useState<string | null>(null);
     const [gone, setGone] = useState<{ entry: Entry; at: number } | null>(null);
     const [problem, setProblem] = useState("");
+    // Only as long as the settings are open. By the id of the entry.
+    const [offers, setOffers] = useState<Record<string, Record<string, string>>>({});
     const file = useRef<HTMLInputElement>(null);
     const now = useRef(value);
 
@@ -391,6 +407,8 @@ export function EntryList({
         save([...now.current, { ...entry, id, ...(s.by ? {} : { name: free(String(entry.name)) }) }]);
         setOpen(id);
         setGone(null);
+
+        return id;
     };
 
     const change = (id: string, key: string, to: unknown) =>
@@ -416,10 +434,17 @@ export function EntryList({
                 r.readAsDataURL(picked);
             });
 
-            add({
-                name: picked.name.replace(/\.\w+$/, "").slice(0, 60),
-                ...(await api<object>("POST", `/plugins/${plugin}/read`, { data }))
-            });
+            const { offers: found, ...fields } = await api<{ offers?: Record<string, string> }>(
+                "POST",
+                `/plugins/${plugin}/read`,
+                { data }
+            );
+
+            const id = add({ name: picked.name.replace(/\.\w+$/, "").slice(0, 60), ...fields });
+
+            if (found) {
+                setOffers((old) => ({ ...old, [id]: found }));
+            }
 
             setProblem("");
         } catch (error) {
@@ -556,6 +581,7 @@ export function EntryList({
                                     fields={s.fields ?? []}
                                     usual={s.usual}
                                     entry={e}
+                                    offers={offers[e.id]}
                                     general={general}
                                     choices={choices}
                                     onChange={(key, to) => change(e.id, key, to)}

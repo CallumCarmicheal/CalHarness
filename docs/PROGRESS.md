@@ -33,7 +33,7 @@
 - [x] PDF, Word, Excel and PowerPoint as attachments, and texts of up to 5 million characters (26 Dec 2026).
 - [x] Workspaces, folders for chats, folders of this computer, and tools that read, change and run things in them (26 Dec 2026).
 - [ ] More refining of the interface with the user, until they like it.
-- [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
+- [x] Stage 6: users and workspaces (26 and 27 Dec 2026). What is left is in TODO.md, section 7.
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.
 - [x] Sixth round (26 Dec 2026): monitor page, how far the model is with the prompt and the time left, "New" line where the reader stopped,
   spinner for running chats, new first page, a section of settings for each plugin, settings that can move to the sidebar, looks for
@@ -149,7 +149,7 @@
 - [x] A default preset for new images and one for edits, a description at each preset, and a tool with which the model looks up what they are for. What the model is told about writing prompts depends on the models of the presets (27 Dec 2026).
 - [x] Compaction notes are in every export (27 Dec 2026): Markdown, HTML, PDF and shared links show where the chat was compacted, with a switch to leave them out. The JSON file had them already.
 - [x] The first workspace of a new account is called "Home" (27 Dec 2026).
-- [x] A shared link can be opened to the internet for a while, with a temporary address from Cloudflare. Only that link can be reached (27 Dec 2026).
+- [x] A shared link can be opened to the internet for a while, with a temporary address from Cloudflare. Only that link can be reached (27 Dec 2026). The user uses it for real and says that it works (28 Dec 2026).
 - [x] All of CalHarness through a tunnel of your own, with signing in, when `.env` names its address (27 Dec 2026).
 - [x] "What the model sees" has kinds of their own, with their own colours, for compaction notes and for what CalHarness adds (27 Dec 2026).
 - [x] The monitor finds Forge also when it answers at another port than in the settings, and says so (27 Dec 2026).
@@ -275,3 +275,8 @@
 - [x] Live HTML and SVG in the terminal (28 Dec 2026): `html-live` blocks run in the reply with ultralight-py, by keyboard alone or by mouse, also as large as the terminal, with Japanese and emoji. Each has a process of its own, which rests while it cannot be seen, ends 30 seconds later and then takes no memory. On by default, off in `/look`. Our Sixel pictures are made faster, and only lines that changed are sent. Tried on Windows and Ubuntu with the fake model server, and drawn in Windows Terminal itself. See TUI-LIVE.md.
 - [x] GIFs and other pictures that move play in the terminal (28 Dec 2026): in visual replies and as large as the terminal, only while they can be seen, to stop and play by keyboard or by mouse, or all still in `/look`. Lines go from frame to frame without being wiped, so nothing flickers, in live HTML neither. Tried on Windows and Ubuntu with GIFs that the tests draw, and in Windows Terminal itself. See TUI.md.
 - [x] The lists beside the chat in the terminal (28 Dec 2026): workspaces, search, "Folders" and "Recent", mounts, folders in folders, days and times, sub-agents on a dotted line, the user and the settings, and a second list at the right with the Library, images, sub-agents and tasks. Each part by keyboard alone and by mouse. Several users can stay signed in at one terminal. An error went with it: a session that was kept left an old cookie beside a new one.
+- [x] Web search and opening pages (28 Dec 2026): off until it is turned on, a globe for each chat, DuckDuckGo, Exa or the user's own SearXNG, and a guard that lets nothing reach the home network. See WEB-TOOLS.md. **Only tried with the fake model; one real search and three real pages.**
+- [x] The server has a title and a public title (28 Dec 2026), linked at first. Whoever is signed in sees the first in the tab of the browser, everybody else the second, there and above the sign-in.
+- [x] Submenus in the command palette (28 Dec 2026): the way back stands above the box, an arrow marks what leads further, and switches can be set together before "Apply". The five commands for folding Forge blocks are one now, "Forge blocks: Change visibility".
+- [x] A Forge preset from a picture can take over its prompt too (28 Dec 2026): a button below "Positive", as long as the settings are open.
+- [x] The same three in the terminal (28 Dec 2026): web search with its settings, `/web` for one chat and the pages as links, the titles of the server, and the prompt of an imported picture. Only tried with a made-up search engine.

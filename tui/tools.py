@@ -1159,6 +1159,20 @@ class PluginPage(Form):
             }
         return out
 
+    def offer_for(self, f: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any] | None:
+        """What the file of this entry has for a field, to be taken over by hand."""
+        key = f["key"]
+        text = self.app.offers.get(entry["id"], {}).get(key)  # type: ignore[attr-defined]
+        if not text or text == entry.get(key):
+            return None
+        return {
+            "kind": "button",
+            "id": f"load {key}",
+            "label": f.get("load") or "Load what the file has",
+            "hint": one_line(text, 200),
+            "run": lambda: self.at_once(lambda: self.put_in_entry(key, text)),
+        }
+
     def list_of(
         self, s: dict[str, Any], entries: list[dict[str, Any]], path: tuple[tuple[str, str], ...]
     ) -> list[dict[str, Any]]:
@@ -1179,6 +1193,8 @@ class PluginPage(Form):
 
         def add(start: dict[str, Any]) -> None:
             new = {**start, "id": secrets.token_hex(4)}
+            if offers := new.pop("offers", None):  # Not a part of the entry: it is only offered, below its field.
+                app.offers[new["id"]] = offers
             if not s.get("by"):
                 taken = {e.get("name") for e in entries}
                 new["name"] = next(
@@ -1328,6 +1344,8 @@ class PluginPage(Form):
                     out += self.list_of(f, (entry if entry is not None else p["values"]).get(f["key"]) or [], self.path)
                 else:
                     out.append(self.field_of(f, entry, s.get("usual")))
+                    if entry is not None and (button := self.offer_for(f, entry)):
+                        out.append(button)
         if not seen:
             out.append({"kind": "text", "text": "This plugin has no settings.", "tone": "muted"})
         return out
