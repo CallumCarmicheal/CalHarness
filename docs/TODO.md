@@ -314,7 +314,7 @@ Discord and others show a card for a link: title, a line of text and a picture. 
 - [ ] A link that is over, taken back or made up gives the same answer as any other that is not there, and says nothing about what it was.
 - [ ] **A switch for each link** in the share dialog, "Show a preview in other programs" (the user, 28 Dec 2026): not everyone wants other sites to read the details and keep a copy in an embed. When it is off, the page says only "A shared chat", as with a password. It is greyed out, with the reason, where the link has a password or needs signing in.
 - [ ] The dialog shows what the preview will look like, and says that other programs keep a copy: switching it off, or taking the link back, does not remove what they have already.
-- [ ] To decide with the user: whether the switch is on or off for a new link.
+- [ ] The switch is **off** for a new link and for those that are there already (the user, 28 Dec 2026), since a copy that another site keeps cannot be taken back.
 - [ ] Fetching a preview is no visit: it does not count in the numbers of the link and rings no bell, where the program says what it is.
 - [ ] Tests, each as a stranger without a cookie: a public link, one with a password, one for signed-in users, an encrypted one, one that is over, and one with the switch off. In all but the first, nothing of the chat is anywhere in the answer, also not in the address of a picture.
 
