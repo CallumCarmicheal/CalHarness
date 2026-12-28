@@ -43,6 +43,7 @@ CHOICES: dict[str, tuple[str, Any, Any, str]] = {
     "live": ("Messages", True, bool, "Live HTML, where the terminal can show real pictures"),
     "show_model": ("Messages", False, bool, "Model and speed below each reply"),
     "pictures": ("Messages", "auto", ["auto", "sixel", "kitty", "blocks", "names"], "Pictures. auto: real ones where the terminal can, or else coloured blocks"),
+    "moving": ("Messages", True, bool, "Pictures that move play while they are seen"),
     "picture_height": ("Messages", 14, (4, 60), "Most lines a picture in the chat gets"),
     "letter_width": ("Messages", 0, (0, 100), "Width of a letter in percent of its height, if pictures look squeezed. 0: as the terminal says"),
     "symbols": ("Messages", "unicode", ["unicode", "ascii"], "Symbols. ascii is for fonts that lack some"),

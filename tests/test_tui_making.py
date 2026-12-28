@@ -211,7 +211,8 @@ def test_another_server_when_signing_in(client, start_app, tmp_path, home, monke
         s.app.screen.query_one(Input).value = gone
         await s.press("enter")
         await s.until(lambda: isinstance(s.app.screen, Choose), "that nobody answers")
-        assert "Change the server address" in s.text() and s.app.client.address == f"http://{gone}"
+        await s.shows("Change the server address")
+        assert s.app.client.address == f"http://{gone}"
         assert not (home / "server.json").exists()  # Only one that works is kept.
         await s.press("enter")  # Wait for it, and then F2.
         await s.shows("F2 another server")

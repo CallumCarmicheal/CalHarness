@@ -28,7 +28,7 @@ from .client import Failed
 from .commands import Command
 from .making import Making, name_of, running, titled
 from .parts import Log, MessageView, diff_of
-from .pictures import Gallery, Shown, of_extra, of_message
+from .pictures import Gallery, Picture, Shown, of_extra, of_message
 from .themes import mix, tone
 from .viewer import Viewer
 from .windows import Bar, Choose, Line, Menu, Palette, Reader, UndoFiles, Write
@@ -869,6 +869,11 @@ class Acting(App[int]):
         if what == "o":
             return self.open_url(self.client.address + shown.url)
         self.save_picture(shown)
+
+    def play_picture(self: Any, shown: Shown) -> None:
+        here = [p for p in self.main.query(Picture) if p.shown.url == shown.url]
+        for n, one in enumerate(here):
+            one.turn() if n == 0 else one.refresh()
 
     def save_picture(self: Any, shown: Shown) -> None:
         name = re.sub(r"[^\w.-]+", "-", shown.tag.partition(":")[2] or shown.name).strip("-.")[:80] or "picture"

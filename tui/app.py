@@ -1224,7 +1224,7 @@ class Terminal(Around):
             self.options.set(key, value)
             self.side = None if key == "chats" else self.side
             self.dress()
-            if key in ("thoughts", "tools", "show_model", "visuals", "symbols", "pictures", "picture_height", "letter_width", "live"):
+            if key in ("thoughts", "tools", "show_model", "visuals", "symbols", "pictures", "picture_height", "letter_width", "live", "moving"):
                 self.fresh = True
                 self.redraw.set()
 

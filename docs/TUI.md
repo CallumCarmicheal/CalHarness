@@ -27,6 +27,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `cards.py`, `fences.py` | Cards of plugins: the line that stands in a reply for each, and the page where it is filled in |
 | `steps.py` | Pages of plugins, such as Forge's saved sets, with a page for each step below them |
 | `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
+| `moving.py` | The frames of pictures that move, each made once |
 | `live.py`, `engine.py` | Live HTML and SVG: when a block runs and what it shows, and the process it runs in |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
 | `ask.py` | One question without the screen |
@@ -46,6 +47,8 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 - **`/share`**: links with their password, end and what they show, who opened them, the internet through Cloudflare or a proxy, and people here. A password of a link is shown until the app ends, and kept nowhere. **`/export`**: ZIP, JSON, Markdown, HTML, PDF, without what is ticked off. A file of the Library is shared from its menu. **`/import`** a path: a file of CalHarness or LM Studio.
 
 **Visual replies** are drawn: text, tables, charts, tabs, forms with their buttons, pictures. `Ctrl+X Tab` goes into the last one, Tab into that of a chosen message, and a click does the same. Every part, and how it was built: TUI-OPENUI.md.
+
+**Pictures that move** (GIF, and WEBP, PNG and AVIF with frames) play in the chat, in visual replies and large. Only while they can be seen, and with only the lines of the screen sent that changed. P stops and plays one in the large view, and in its menu; `/look` has them all stand still. A frame is made once in about 10 ms and kept, at most 96 MB for all. Four at once took 20 % of a core at 10 to 20 frames a second in Windows Terminal, and up to a whole one in their first round. One that is too large to keep is made anew each time and may go slower. Its colours are fewer than those of a still one.
 
 **Live HTML and SVG** (`html-live`, `svg`) run in the reply where the terminal shows real pictures. A click uses a block at once; `Ctrl+X Tab` goes into one, then the keys are its own and Esc comes back out, where Tab leads to the next one. Its menu shows it as large as the terminal, starts it again, copies its code, opens it in the browser, and asks the model to fix it. `/look` turns all of it off. How it works, what it lacks and what keeps it in: TUI-LIVE.md.
 

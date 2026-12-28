@@ -9,6 +9,7 @@ import math
 import os
 import random
 import re
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from textual.widget import Widget
 from . import sixel
 from .chat import Message, one_line
 from .client import Failed
+from .moving import Films, Shot, moves
 
 OURS = re.compile(r"/api/media/[0-9a-f]{32}\.[a-z]+")  # Nothing else is ever loaded, whatever a message says.
 DOTS = 60_000_000  # Of a file that is opened. Small files can hold huge pictures.
@@ -90,6 +92,10 @@ class Piece(Strip):
 
     def apply_style(self, style: Style) -> Strip:
         return self.plain.apply_style(style)
+
+    def over(self) -> Piece:
+        """The same for a place where a picture stands already. Wiping that first would be seen as a flicker."""
+        return Piece([s for s in self._segments if s.control or s.text.strip()], self.cell_length, self.plain, self.cut)
 
 
 def shape(size: tuple[int, int], cell: tuple[int, int], cols: int, rows: int, grow: float = 1.0, wider: float = 1.0) -> tuple[int, int]:
@@ -201,6 +207,7 @@ class Pictures:
         self.next = random.randrange(1 << 16, 1 << 23)  # Others can have pictures in this terminal too.
         self.few, self.loading = asyncio.Semaphore(3), {}  # type: ignore[var-annotated]
         self.lives: dict[str, tuple[int, str]] = {}  # The preview of each run: what it was made of, and its address here.
+        self.films = Films(self)
         self.time = 0  # Goes up when all is forgotten, so that nothing late comes back.
 
     @property
@@ -293,6 +300,7 @@ class Pictures:
             data = await self.file(url)
             picture = self.large[1] if self.large and self.large[0] == url else await asyncio.to_thread(opened, data)
             if time == self.time and url not in self.sizes:
+                self.films.moving[url] = await asyncio.to_thread(moves, data)
                 self.sizes[url], self.large = picture.size, (url, picture)
                 if first:
                     return None  # Now that its shape is known, it gets another place.
@@ -341,6 +349,7 @@ class Pictures:
             self._drop(key)
         for kept in (self.sizes, self.failed, self.files, self.drawn, self.lives):
             kept.clear()
+        self.films.forget()
         self.large = None
 
 
@@ -425,8 +434,11 @@ class Picture(Widget):
         self.shown, self.whole = shown, whole  # `whole`: it takes all the room there is.
         self.view = Look(1, 1, 3.0)  # Only zoom and place of it count.
         self.wanted: tuple[Any, ...] | None = None
-        self.last: Drawn | None = None  # Shown until the new one is there.
-        self.waits = self.healing = self.chosen = False
+        self.last: Drawn | Shot | None = None  # Shown until the new one is there.
+        self.waits = self.healing = self.chosen = self.playing = False
+        self.at = self.frame = self.round = 0  # The next frame of one that moves, the one that is shown, and how often it was shown to its end.
+        self.over: set[int] = set()  # Lines that only go on to the next frame.
+        self.shot: tuple[tuple[Any, ...], Shot] | None = None  # That frame, and for which place it was made.
 
     @property
     def store(self) -> Pictures:
@@ -450,19 +462,25 @@ class Picture(Widget):
     def render_lines(self, crop: Region) -> list[Strip]:
         width, height = self.size
         look, store = self.look(), self.store
-        found = store.drawn.get(store.key(self.shown.url, look))
+        key = store.key(self.shown.url, look)
+        found = self.shot[1] if self.shot and self.shot[0] == key else store.drawn.get(key)
         if found:
             self.last = found
         elif self.shown.url and self.shown.url not in store.failed and not self.waits and self.size.area:
             self.waits = True
             self.fetch()
+        if found and not self.playing and (store.films.plays(self.shown.url) or self.shot and self.shot[0] != key):
+            self.playing = True
+            self.play()
         ground = Style(bgcolor=self.app.look["bg"])  # type: ignore[attr-defined]
         shown, whole = found or (self.last if self.last and len(self.last.plain) == look.rows and self.last.plain[0].cell_length == width else None), self.is_attached and self.app.screen is self.screen
         if shown:
             lines = list(shown.fine if whole and found else shown.plain)
-            if whole and found and shown.fine is not shown.plain:
-                for line in lines:
-                    line.cut = self.heal  # type: ignore[attr-defined]
+            for y, line in enumerate(lines):
+                if isinstance(line, Piece):
+                    line.cut = self.heal
+                    if y in self.over:
+                        lines[y] = line.over()
         else:
             why = self.shown.note or store.failed.get(self.shown.url)
             said = why or f"{self.app.signs['picture']} …"  # type: ignore[attr-defined]
@@ -521,6 +539,68 @@ class Picture(Widget):
             self.waits = False
             if self.is_attached:
                 self.refresh()
+
+    @work(exclusive=True, group="play")
+    async def play(self) -> None:
+        """Goes on only while it can be seen and nothing covers the chat."""
+        films, url, due = self.store.films, self.shown.url, time.monotonic()
+        try:
+            while self.is_attached and url == self.shown.url:
+                stands = not films.plays(url)  # Then only its frame is drawn anew, if it was made for another size.
+                if stands and (not self.shot or self.shot[0] == self.store.key(url, self.look())):
+                    return
+                if self.app.screen is not self.screen or not can_be_seen(self) or not self.store.on:
+                    await asyncio.sleep(0.25)
+                    due = time.monotonic()
+                    continue
+                look = self.look()
+                film, key = await films.of(url, look), self.store.key(url, look)
+                shot = await film.shot(self.frame if stands else self.at)
+                if not self.is_attached or url != self.shown.url:
+                    return
+                if stands:
+                    if not shot:
+                        self.shot = None
+                        return
+                    self._turn(key, shot)
+                    continue
+                if shot is None or film.count < 2 or film.rounds and self.round >= film.rounds:
+                    films.chosen[url] = False
+                    return
+                await asyncio.sleep(max(0.005, due - time.monotonic()))
+                if not self.is_attached or url != self.shown.url:
+                    return  # Another picture stands here now.
+                due = max(due, time.monotonic() - 0.05) + shot.lasts
+                self._turn(key, shot)
+                self.frame = self.at
+                self.at += 1
+                if self.at >= film.count:
+                    self.at, self.round = 0, self.round + 1
+        except Failed:
+            return
+        finally:
+            self.playing = False
+            if self.is_attached:
+                self.refresh()  # Another picture may stand here now, which goes on by itself.
+
+    def _turn(self, key: tuple[Any, ...], shot: Shot) -> None:
+        """Only the lines that are another picture now are drawn."""
+        was, self.shot = self.shot, (key, shot)
+        if shot.send:
+            self.store._write(shot.send)
+        if was and was[0] == key and len(was[1].fine) == len(shot.fine):
+            if rows := [y for y, (a, b) in enumerate(zip(was[1].fine, shot.fine)) if a is not b]:
+                self.over = set(rows)
+                self.refresh(*(Region(0, y, self.size.width, 1) for y in rows))
+                self.call_after_refresh(lambda: self.over.clear())
+        else:
+            self.refresh()
+
+    def turn(self) -> None:
+        """Plays or stands still."""
+        self.store.films.turn(self.shown.url)
+        self.round = 0
+        self.refresh()
 
     def watch_mouse_hover(self, value: bool) -> None:
         if not self.whole:

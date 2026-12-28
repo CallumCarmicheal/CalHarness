@@ -1265,6 +1265,7 @@ class Paging(Acting):
             *([Command("name", "", "Name it in your message", lambda: self.put_in(f"#{shown.tag}"), keys="N")] if shown.tag else []),
             *([Command("attach", "", "Attach", lambda: self.attach_made({"message": shown.message, "extra": shown.extra, "tag": shown.tag, "label": shown.name}), keys="A")] if shown.extra and shown.tag else []),
             *([Command("stop", "", "Stop it", lambda: self.action_stop_making(shown.message, shown.extra), keys="S")] if shown.live else [Command("save", "", "Save…", lambda: self.save_picture(shown), keys="S")]),
+            *([Command("play", "", "Let it stand still" if self.pictures.films.plays(shown.url) else "Play it", lambda: self.play_picture(shown), keys="P")] if self.pictures.films.moving.get(shown.url) else []),
             Command("browser", "", "Open in the browser", lambda: self.with_picture("o", shown), keys="O"),
             Command("message", "", "Menu of the message", self.open_menu, keys="M"),
         ], event.at, shown.caption), lambda c: self.start(c) if c else None)

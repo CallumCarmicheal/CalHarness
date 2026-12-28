@@ -37,7 +37,7 @@ from textual.widgets import Label, Static
 
 from .chat import Message, clean, one_line
 from .client import Failed
-from .pictures import blocks, can_be_seen, kitty_piece, opened, said_to_kitty, sixel_piece
+from .pictures import Piece, blocks, can_be_seen, kitty_piece, opened, said_to_kitty, sixel_piece
 from .windows import Window
 
 UNSEEN, TOUCHED = 30, 600  # Seconds until a block that nobody sees ends, and one that somebody used.
@@ -376,6 +376,7 @@ class Lives:
             seen = on and bool(run.view and run.view.is_attached and can_be_seen(run.view))
             if seen:
                 run.last_seen = now
+                run.view.sized()  # type: ignore[union-attr]  # It is not always told when it gets its place.
                 if not run.runs and not run.trouble:
                     asyncio.ensure_future(run.begin())
             elif run.runs and not run.asked_to_end and now - run.last_seen > (TOUCHED if now - run.used < TOUCHED and on else UNSEEN if on else 0):
@@ -417,6 +418,7 @@ class Pane(Widget):
         self.run, self.whole = run, whole
         self.lines: dict[int, tuple[Strip, Strip]] = {}
         self.healing = False
+        self.over: set[int] = set()  # Lines where a picture stands already.
         self.moving: tuple[float, float] | None = None
 
     def on_mount(self) -> None:
@@ -456,6 +458,8 @@ class Pane(Widget):
             self.lines = {}
             self.refresh()
             return
+        self.over = {y for y in rows if y in self.lines}
+        self.call_after_refresh(lambda: self.over.clear())
         for y in rows:
             self.lines.pop(y, None)
         self.refresh(*(Region(0, y, self.size.width, 1) for y in rows))
@@ -478,7 +482,9 @@ class Pane(Widget):
         whole, out = self.is_attached and self.app.screen is self.screen, []
         for y in range(crop.y, crop.bottom):
             both = self._line(y) if self.run.size[0] == width else None
-            line = (both[1] if whole else both[0]) if both else Strip.blank(width, ground)
+            line = both[int(whole)] if both else Strip.blank(width, ground)
+            if y in self.over and isinstance(line, Piece):
+                line = line.over()
             out.append(line if crop.x <= 0 and crop.right >= width else line.crop(crop.x, crop.right))
         if not self.run.dots and not self.run.trouble and out and crop.y <= 0:
             said = f"{self.app.signs['picture']} …"  # type: ignore[attr-defined]

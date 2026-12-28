@@ -38,8 +38,9 @@ class Viewer(Window):
         size = self.app.pictures.sizes.get(one.url)  # type: ignore[attr-defined]
         facts = [f"{self.at + 1} of {len(self.all)}" if len(self.all) > 1 else "", f"#{one.tag}" if one.tag else "", f"{size[0]} × {size[1]}" if size else "", f"{view.zoom:g}×" if view.zoom > 1 else "", one.about]
         self.query_one("#viewer-title", Label).update(Content.assemble((one.name, "bold"), (f"  {sep.join(f for f in facts if f)}", "$muted")))
+        films = self.app.pictures.films  # type: ignore[attr-defined]
         move = "Arrows move" if view.zoom > 1 else "← → others" if len(self.all) > 1 else ""
-        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", "" if one.live else "S save", "N name it in your message" if one.tag and not one.chat else "", "O browser") if t)))
+        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", ("P stop" if films.plays(one.url) else "P play") if films.moving.get(one.url) else "", "" if one.live else "S save", "N name it in your message" if one.tag and not one.chat else "", "O browser") if t)))
 
     def follow(self) -> None:
         """A preview goes on here, and in the end the picture itself takes its place."""
@@ -51,6 +52,7 @@ class Viewer(Window):
     def go(self, way: int) -> None:
         self.at = (self.at + way) % len(self.all)
         self.picture.shown, self.picture.last, self.picture.view = self.all[self.at], None, Look(1, 1, 3.0)
+        self.picture.shot, self.picture.at, self.picture.round = None, 0, 0
         self.again()
 
     def again(self) -> None:
@@ -91,6 +93,9 @@ class Viewer(Window):
             self.zoom(-1 if key == "minus" else 0)
         elif key in ("home", "end"):
             self.go(-self.at if key == "home" else len(self.all) - 1 - self.at)
+        elif key == "p" and self.app.pictures.films.moving.get(self.all[self.at].url):  # type: ignore[attr-defined]
+            self.picture.turn()
+            self.say()
         elif key == "q":
             self.dismiss(None)
         elif key in ("s", "o") or key == "n" and self.all[self.at].tag and not self.all[self.at].chat:
