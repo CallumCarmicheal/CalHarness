@@ -33,7 +33,7 @@
 - [x] PDF, Word, Excel and PowerPoint as attachments, and texts of up to 5 million characters (26 Dec 2026).
 - [x] Workspaces, folders for chats, folders of this computer, and tools that read, change and run things in them (26 Dec 2026).
 - [ ] More refining of the interface with the user, until they like it.
-- [ ] Stage 6: users and workspaces. **Only described (WORKSPACES.md). Wait for the user.**
+- [x] Stage 6: users and workspaces (26 and 27 Dec 2026). What is left is in TODO.md, 7D.
 - [ ] Stage 7. Already done early: `start.bat`, `start.sh`, Host/Origin/CSP checks.
 - [x] Sixth round (26 Dec 2026): monitor page, how far the model is with the prompt and the time left, "New" line where the reader stopped,
   spinner for running chats, new first page, a section of settings for each plugin, settings that can move to the sidebar, looks for
