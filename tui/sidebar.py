@@ -404,21 +404,47 @@ class Siding(Around):
             self.side = False if self.side and self.size.width < BESIDE else self.side
         else:
             self.side = shown
+            if self.size.width >= BESIDE:  # In a narrow window it covers the chat, and only for a moment.
+                self._keep_side("shown" if shown else "hidden")
             self.right = None if self.main.query_one(Right).has_class("over") else self.right
         self.fit()
         self.main.query_one(("#right-list" if right else "#list") if shown else Box).focus()
+
+    def _keep_side(self: Any, how: str) -> None:
+        """Hidden by hand it stays hidden, also after the next start."""
+        if self.options["chats"] == how:
+            return
+        try:
+            self.options.set("chats", how)
+        except OSError:
+            self.options.values["chats"] = how  # Then it is only for now.
 
     def action_toggle_list(self: Any, right: bool) -> None:
         self.toggle_side(right)
 
     def enter_side(self: Any, right: bool = False) -> None:
-        """The keys go into this list, which shows for it. From inside it they go back to the message."""
+        """The keys go into this list, and from inside it back to the message. A hidden list of chats stays hidden."""
         if isinstance(self.aside_list, Right if right else Side):
             self.leave_side()
         elif self.shown_list(right):
             self.main.query_one("#right-list" if right else "#list").focus()
+        elif right:
+            self.toggle_side(True)
         else:
-            self.toggle_side(right)
+            self.hidden_menu()
+
+    def hidden_menu(self: Any) -> None:
+        """The letters of the list of chats while it is hidden. H shows it."""
+        at = Offset(self.size.width if self.options["chats_side"] == "right" else 0, 1)
+        rows = [
+            Command("show", "", "Show the list", self.toggle_side, keys="H"),
+            Command("new", "a", "New chat", lambda: self.action_side_do("new"), keys="N"),
+            Command("find", "a", "Find a chat", lambda: self.press("find_chat"), keys="/"),
+            Command("place", "a", "Workspace", lambda: self.action_side_do("place", at), keys="W"),
+            Command("user", "a", "You", lambda: self.action_side_do("user", at), keys="U"),
+            Command("settings", "a", "Settings", lambda: self.action_side_do("settings"), keys="S"),
+        ]
+        self.push_screen(Menu(rows, at, "Chats"), lambda c: self.start(c) if c else None)
 
     def go_side(self: Any) -> None:
         """Into the list of chats, then the one at the right, then back to the message."""

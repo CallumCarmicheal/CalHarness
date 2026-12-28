@@ -449,6 +449,8 @@ class Terminal(Siding):
             if chats != self.chats:
                 self.chats = chats
                 self.draw_list()
+                if (place := self.workspace) and place["has_password"]:  # It may be locked, which takes them away.
+                    await self._look_at_places()
             self._alert()
 
     @work(exclusive=True, group="rest")
@@ -467,9 +469,16 @@ class Terminal(Siding):
                             "active": time.monotonic() - self.touched < 60,
                         },
                     )
-                self.workspaces = (await self.client.call("GET", "/workspaces"))["workspaces"]
+                await self._look_at_places()
                 self.say()
             await asyncio.sleep(15)
+
+    async def _look_at_places(self) -> None:
+        """A workspace also locks by itself, after some time or when it is left."""
+        with contextlib.suppress(Failed):
+            self.workspaces = (await self.client.call("GET", "/workspaces"))["workspaces"]
+            if (place := self.workspace) and place["locked"]:
+                self.unlock()
 
     touched = 0.0
 
@@ -2065,13 +2074,40 @@ class Terminal(Siding):
             self.unlock()
         self.open(None)
 
-    @work(exclusive=True, group="unlock")
+    unlocking = False  # The password is being asked for.
+
+    async def _put_away(self) -> None:
+        """Nothing of a chat stays on the screen or is kept here once its workspace is locked. Its draft is on the server."""
+        while len(self.screen_stack) > 1:  # A picture, a menu or an editor of it, closed as with Esc.
+            self.screen.dismiss(None)
+
+        self.back_to(0)
+        self.put_draft(("", [], {}))
+        self.open(None)
+        self.drafts.clear()
+        self.kept_drafts.clear()
+        self.pictures.forget()
+        await self.lives.forget()
+
+    @work(group="unlock")
     async def unlock(self) -> None:
+        """Hides what is locked and asks for its password. More than one thing can find out about it at the same time."""
+        if self.unlocking:
+            return
+        self.unlocking = True
+        try:
+            await self._ask_password()
+        finally:
+            self.unlocking = False
+
+    async def _ask_password(self) -> None:
         with contextlib.suppress(Failed):
             self.workspaces = (await self.client.call("GET", "/workspaces"))["workspaces"]
         place, note, chat = self.workspace, "", self.chat_id
         if not place or not place["locked"]:
             return None
+        self.chats = [c for c in self.chats if c["workspace_id"] != place["id"]]
+        await self._put_away()
         while password := await self.push_screen_wait(
             Line(f"{one_line(place['name'], 50)} is locked", placeholder="Its password", secret=True, note=note)
         ):
@@ -2098,11 +2134,7 @@ class Terminal(Siding):
                     await self.client.call("GET", "/chats"),
                 )
             self.workspace_id = next((w["id"] for w in self.workspaces if not w["locked"]), "")
-            self.open(None)
-            self.drafts.clear()
-            self.kept_drafts.clear()
-            self.pictures.forget()
-            await self.lives.forget()
+            await self._put_away()
 
     @work
     async def sign_out(self) -> None:

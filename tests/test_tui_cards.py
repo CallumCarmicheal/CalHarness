@@ -189,9 +189,14 @@ def test_a_card_by_mouse(kitchen):
     chat, message = reply_with(kitchen, DISH)
 
     async def where(s: Screen, text: str, after: str = "") -> tuple[int, int]:
-        await s.shows(text)
-        y, line = next((y, line) for y, line in enumerate(s.text().split("\n")) if text in line and after in line)
-        return line.index(text, line.index(after)) + 1, y
+        before = None
+        while True:  # A chat that was just opened still moves by a line.
+            await s.shows(text)
+            y, line = next((y, line) for y, line in enumerate(s.text().split("\n")) if text in line and after in line)
+            if (now := (line.index(text, line.index(after)) + 1, y)) == before:
+                return now
+            before = now
+            await s.pilot.pause(0.1)
 
     async def story(s: Screen):
         await s.shows("What is in it")

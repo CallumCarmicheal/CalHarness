@@ -7,11 +7,11 @@ import sqlite3
 import time
 
 from textual.geometry import Offset
-from textual.widgets import Input
+from textual.widgets import Input, Static
 
 from tui.box import Box
 from tui.sidebar import age, day_of, listed, marked
-from tui.windows import Choose, Menu, SignIn
+from tui.windows import Choose, Line, Menu, Palette, SignIn
 
 from .conftest import MAIL, PASSWORD
 from .test_tui import Screen, home, play
@@ -302,8 +302,21 @@ def test_the_keys_that_go_into_them_and_hide_them(client, home):
         assert s.app.main.focused is box and s.app.shown_list()  # The same key goes back and hides nothing.
         await s.press("ctrl+b", "h")
         assert not s.app.shown_list() and s.app.main.focused is box
-        await s.press("ctrl+b")  # It shows the list first.
+        assert s.app.options["chats"] == "hidden" and 'chats = "hidden"' in s.app.options.file.read_text("utf-8")
+        await s.press("ctrl+b")  # It stays hidden: only its letters show.
+        await s.shows("Show the list")
+        await s.press("escape")
+        assert not s.app.shown_list() and s.app.main.focused is box
+        await s.press("ctrl+b", "slash")
+        await s.until(lambda: isinstance(s.app.screen, Palette), "the search")
+        await s.press("escape", "ctrl+b")
+        await s.pilot.click("#menu-rows", offset=(4, 0))
+        await s.until(s.app.shown_list, "the list, by mouse")
+        await s.press("escape", "ctrl+b", "h")
+        assert not s.app.shown_list()
+        await s.press("ctrl+b", "h")
         await s.shows("h hide")
+        assert s.app.shown_list() and s.app.options["chats"] == "shown"
         assert at(s) == chat
         await s.press("alt+b")
         await s.shows("H  Hide »")
@@ -417,6 +430,33 @@ def test_a_locked_workspace_shows_nothing(client):
         await s.shows("Secret plans")
 
     play(client, story)
+
+
+def test_a_workspace_that_locks_itself_hides_the_open_chat(client):
+    chat = client.new_chat(title="Secret plans")
+    client.send(chat, "the hidden cellar")
+    w = client.call("GET", "/api/workspaces")["workspaces"][0]["id"]
+
+    async def story(s: Screen):
+        await s.shows("the hidden cellar")
+        await s.app.client.call("PUT", f"/workspaces/{w}/password", {"password": "open it now", "current": ""})
+        await s.app._look_at_places()
+        box = s.app.main.query_one(Box)
+        box.insert("half a thought")
+        await s.press("ctrl+x", "t")  # A window is open over it.
+        await s.until(lambda: len(s.app.screen_stack) == 2, "the window")
+        # As after some minutes away: the server locks it, and nobody here asked for that.
+        await s.app.client.call("POST", f"/workspaces/{w}/lock")
+        await s.until(lambda: isinstance(s.app.screen, Line), "the question for the password")
+        await s.pilot.pause(0.3)
+        assert len(s.app.screen_stack) == 2 and s.app.chat_id is None and box.text == ""
+        for secret in ("hidden cellar", "Secret plans", "half a thought"):
+            assert secret not in s.text() and secret not in "".join(str(x.render()) for x in s.app.main.query(Static))
+        await asked(s, "open it now")
+        await s.shows("the hidden cellar")
+        await s.until(lambda: s.app.chat_id == chat and box.text == "half a thought", "the chat and its draft")
+
+    play(client, story, chat=chat)
 
 
 def test_two_users_at_one_terminal(client, home):
