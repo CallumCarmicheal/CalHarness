@@ -236,7 +236,7 @@ class Api:
         try:
             models = await self.agent.list_models(settings)
             names = {id: n for id in {*self.llm.keys, *self.llm.rules} if (n := self.llm.rule(id).get("name"))}  # Also of models that a chat used once.
-            return JSONResponse({"connected": True, "models": models, "names": names, "error": None, "currency": currency(), "loading": self.models.loading, "server": self.llm.about()})
+            return JSONResponse({"connected": True, "models": models, "names": names, "error": None, "currency": currency(), "loading": self.models.loading, "server": self.llm.about(), "told": self.monitor.told()})
         except LLMError as error:
             return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
 

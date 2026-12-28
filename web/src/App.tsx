@@ -34,7 +34,7 @@ import type { Changes } from "./SettingsViews";
 import { SessionView } from "./SessionView";
 import { ContextMenus, type MenuItem } from "./ContextMenu";
 import { ModelsDialog } from "./ModelsDialog";
-import { setServer, useServer } from "./server";
+import { setAnswer, setServer, useServer } from "./server";
 import { TitleDialog } from "./TitleDialog";
 import { ChatView, MonitorSettings, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
@@ -238,7 +238,7 @@ export function App() {
     window.addEventListener("restarted", told);
     return () => window.removeEventListener("restarted", told);
   }, []);
-  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setServer(s.server); setNames(s.names); setStatus(s); }, () => {}); }, []);
+  const loadStatus = useCallback(() => { api<Status>("GET", "/status").then((s) => { setSystemCurrency(s.currency ?? ""); setServer(s.server); setAnswer(s); setNames(s.names); setStatus(s); }, () => {}); }, []);
 
   const { state, online, visible } = useChat(chatId, { onNotice: setNotice, onChange: loadChats, onGone: () => { open(null); loadChats(); }, onLocked: () => shut(chatId!) });
   // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.

@@ -118,6 +118,7 @@ def test_another_server_can_chat_and_nothing_else(client):
         use(client, server)
         status = client.call("GET", "/api/status")
         assert status["server"] == {"id": "standard", "name": "The model server", "features": [], "load_options": []} and [m["id"] for m in status["models"]] == ["fake-good"]
+        assert status["told"] == {"timing": False, "others": False}
         chat = client.new_chat("")
         assert client.message(chat, client.send(chat, "Hi"))["status"] == "done"
         assert "return_progress" not in app.state.requests[-1]  # Nothing it might not know.
@@ -223,6 +224,28 @@ def test_the_page_names_strata(page, client, strata):  # noqa: F811
     page.screenshot(path=SHOTS / "strata-models.png")
     form.get_by_role("button", name="Load", exact=True).click()
     expect(dialog.get_by_role("region", name="Loaded models")).to_contain_text("Hy4 Large", timeout=15000)
+
+
+def test_the_settings_say_what_the_server_adds(page, client, strata):  # noqa: F811
+    from .test_browser_look import settings as opened
+    dialog = opened(page, "Model server")
+    line = dialog.locator(".server-extras")
+    expect(line).to_contain_text("Enhanced features enabled: LM Studio discovered")
+    address = dialog.get_by_label("Address", exact=False).first
+
+    def at(url):
+        address.fill(url)
+        address.press("Enter")
+
+    at(f"http://127.0.0.1:{strata().port}/v1")
+    expect(line).to_contain_text("Enhanced features enabled: Strata discovered", timeout=15000)
+    expect(line).to_contain_text("Available: progress and time left while a prompt is read")
+    expect(line).to_contain_text("Not available with Strata: choosing the context length when loading, loading a model when a chat asks for it, requests of other apps")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "server-extras.png")
+    at(f"http://127.0.0.1:{free_port()}/v1")
+    expect(line).to_contain_text("No model server answers here.", timeout=15000)
+    expect(line).not_to_contain_text("Strata discovered")
 
 
 def test_the_monitor_only_has_speeds_of_the_model_in_use(page, client, strata):  # noqa: F811

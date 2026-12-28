@@ -228,6 +228,11 @@ class Monitor:
         host = urlsplit(self.settings.get("lmstudio_url", "")).hostname
         return bool(self.log.folder and self.settings.get("monitor_log", True) and host in ("localhost", "127.0.0.1", "::1"))
 
+    def told(self) -> dict[str, bool]:
+        """What is known of the requests: how far a prompt is with its time left, and those of other apps."""
+        log = self._reads_log()
+        return {"timing": log or (self.llm is not None and self.llm.can(TIMINGS)), "others": log}
+
     def _read_log(self, seconds: float) -> None:
         """Keeps reading for this long, and for as long as something waits."""
         self._watch_until = max(self._watch_until, time.monotonic() + seconds)

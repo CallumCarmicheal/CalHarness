@@ -231,7 +231,7 @@ A model server only recognises calls of tools it was told of. With tools on dema
   `Provider`: it streams a reply, and what a program cannot do has a harmless default. To add one, write a class and name it in `KINDS`.
 - Each says what it can do: `load` (load and unload models), `at_use` (a model that is not loaded is loaded by the first request), `log` (a log with the
   progress and other programs' requests) and `timings` (it tells speed and reuse in its answers), and which options loading takes.
-  The app asks `llm.can(…)`, never which program it is. `/api/status` hands this to the page (`web/src/server.ts`), which hides the rest.
+  A new feature gets a line in `extrasOf` (web/src/server.ts), which the settings show. The app asks `llm.can(…)`, never which program it is. `/api/status` hands this to the page (`web/src/server.ts`), which hides the rest.
 - `server/llm.py` (`LLM`) finds out who answers at the address: the one from before is asked first, then each in the order of `KINDS`. Nothing has to be chosen.
   The settings are still called `lmstudio_url` and `lmstudio_token`, so that old ones keep working.
 - Where nothing is loaded at first use, a chat that names a model the server does not have goes on with one that is loaded (`Agent.right_model`).

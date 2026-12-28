@@ -253,3 +253,4 @@
 - [x] In a "mix a prompt" card each option has a colour, at its name, at what is picked and at the words it fills. On a phone the names stand above their choices (28 Dec 2026).
 - [x] The mixer fills every place of its prompt, also when the model named it differently, such as {hero} for "Subject". Each option is a band in its colour, pointing at it marks its words, and a click on the words goes to its choices (28 Dec 2026).
 - [x] While scrolling, the head of a mixer, the titles of code and the names of OpenUI tabs stay at the top, below each other. Another tab begins at its beginning (28 Dec 2026).
+- [x] The settings say under Model server which program was found, what it adds and what is not available with it (28 Dec 2026).

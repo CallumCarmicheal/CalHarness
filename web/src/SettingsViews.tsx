@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useServer } from "./server";
+import { extrasOf, useAnswer, useServer } from "./server";
 import { chime, setNotice, wantsNotice } from "./attention";
 import { api } from "./api";
 import type { Appearance } from "./appearance";
@@ -231,7 +231,7 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
       {(value, save) => <Field label={label} hint={hint}><NumberBox min={min} max={max} whole value={value} onSave={(v) => save(v!)} /></Field>}
     </PerChat>
   );
-  const server = useServer(), called = useNames(), { admin } = useMe();
+  const called = useNames(), { admin } = useMe();
   const modelName = (empty: string) => (id: string) => models.find((m) => m.id === id)?.name ?? (called(id) || empty);
   /** Whether there is anything in a section. */
   const has = (title: string) => admin || here || hasOwn(settings, title, side);
@@ -239,7 +239,8 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
     <>
       {app && admin && (
         <Group title="Model server">
-          <Field label="Address" hint={`${server.known ? `${server.Name} answers here.` : "Nothing was found here yet."} LM Studio and Strata are recognised by themselves, and any other server with the OpenAI API can chat too. LM Studio usually is at http://localhost:1234/v1. Strata shows its address under Serving.`}><Address value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
+          <Field label="Address" hint={`LM Studio and Strata are recognised by themselves, and any other server with the OpenAI API can chat too. LM Studio usually is at http://localhost:1234/v1. Strata shows its address under Serving.`}><Address value={settings.lmstudio_url} onSave={set("lmstudio_url")} /></Field>
+          <ServerExtras log={settings.monitor_log} />
           <Field label="API key" hint="Only needed if the server asks for one. It is never shown again.">
             <Input type="password" autoComplete="off" value={settings.lmstudio_token} onSave={set("lmstudio_token")} />
           </Field>
@@ -424,6 +425,24 @@ export function SettingsGroups({ level, models, look, onLook, tools }: { /** Goe
 
 export const CURRENCIES = ["GBP", "EUR", "USD", "CAD", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "JPY", "CNY", "KRW", "INR", "BRL", "MXN", "ZAR"];
 const currencyName = (code: string) => new Intl.DisplayNames(undefined, { type: "currency" }).of(code);
+
+/** Which program answers at the address, and what it adds to chatting. */
+function ServerExtras({ log }: { log: boolean }) {
+  const status = useAnswer();
+  if (!status) return null;
+  if (!status.connected || !status.server) return <div className="server-extras" role="status"><Icon name="warning" size={16} /><p>No model server answers here.<small>{status.error}</small></p></div>;
+  const { there, missing } = extrasOf(status), { id, name } = status.server, known = id !== "standard";
+  return (
+    <div className={`server-extras ${known ? "on" : ""}`} role="status">
+      <Icon name={known ? "check" : "info"} size={16} />
+      <p>{known ? `Enhanced features enabled: ${name} discovered` : "Enhanced features not available with this server"}
+        {there.length > 0 && <small>Available: {there.join(", ")}.</small>}
+        {missing.length > 0 && <small>{known ? `Not available${id === "lmstudio" && !status.told?.timing ? " now" : ` with ${name}`}` : "Missing"}: {missing.join(", ")}.</small>}
+        {id === "lmstudio" && !status.told?.timing && <small>{log ? "Times come from LM Studio's log, which can only be read when it runs on this computer." : "Times come from LM Studio's log. Reading it is turned off under Monitor."}</small>}
+      </p>
+    </div>
+  );
+}
 
 export function MonitorSettings({ settings, onSave }: { settings: Settings; onSave: (changes: Partial<Settings>) => void }) {
   const server = useServer();

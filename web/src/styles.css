@@ -945,6 +945,11 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 }
 .openui-block :is(input[class*="openui-"], textarea, .openui-select-trigger) { border-color: var(--line); background-color: var(--raised); }
 .openui-block .number { font-variant-numeric: tabular-nums; }
+.server-extras { display: flex; gap: 8px; color: var(--muted); }
+.server-extras > svg { flex: none; margin-top: 3px; }
+.server-extras.on > svg { color: var(--accent); }
+.server-extras > p { margin: 0; color: var(--text); }
+.server-extras small { display: block; margin-top: 3px; color: var(--muted); }
 .openui-block { position: relative; margin: 4px 0 14px; }
 /* Above the block, so they do not lie on buttons in it. The row has no height, and stays in view while a long block scrolls by. */
 .openui-block > .block-tools { position: sticky; top: 34px; z-index: 3; display: flex; align-items: flex-end; justify-content: flex-end; height: 0; opacity: 0; }

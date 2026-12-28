@@ -187,7 +187,7 @@ export type Model = { id: string; name: string; loaded: boolean | null; context_
   /** The name to load it by, and what is loaded of it. Only where models can be loaded from here. */ key?: string; instances?: { id: string; config: Record<string, unknown> }[]; size?: number | null; quantization?: string | null;
   /** How it is loaded. */ details?: { engine: string | null; architecture: string | null; size: number | null; quantization: string | null; config: Record<string, unknown> } | null };
 export type ModelServer = { id: string; name: string; /** What it can do, see server/providers/base.py. */ features: ("load" | "at_use" | "log" | "timings")[]; load_options: string[] };
-export type Status = { /** What administrators called models, by id. */ names?: Record<string, string>; /** The program that runs the models. */ server?: ModelServer | null; /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
+export type Status = { /** What administrators called models, by id. */ names?: Record<string, string>; /** The program that runs the models. */ server?: ModelServer | null; /** What is known of the requests: how far a prompt is, and those of other apps. */ told?: { timing: boolean; others: boolean }; /** Of the region set in the system. */ currency?: string; connected: boolean; models: Model[]; error: string | null; loading?: { key: string; name: string; since: number } | null };
 /** What is left out is decided by the model server. */
 export type LoadOptions = { context_length?: number; eval_batch_size?: number; num_experts?: number; flash_attention?: boolean; offload_kv_cache_to_gpu?: boolean };
 
