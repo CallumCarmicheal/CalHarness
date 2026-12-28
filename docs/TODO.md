@@ -564,21 +564,16 @@ Four suggestions of what to do next, made from the user's recent chats while not
 - [ ] One can be put away, and "Others" asks for new ones now. A switch in the settings, and a line in Tasks like the other work in the background.
 - [ ] Until there are some, the part is not there: no empty box and no placeholder.
 
-### 8zm. CalHarness in the terminal (asked for on 27 Dec 2026, investigate first)
+### 8zm. CalHarness in the terminal (asked for on 27 Dec 2026)
 "An intuitive CLI version of this harness that does its best to retain all the features possible. As much 1:1 feature parity as possible."
 
-**To investigate, before anything is built:**
-- [ ] A list of every feature of the page, each marked: the same in a terminal, done in another way, or only on the page. The user sees it before building starts.
-- [ ] How it is connected. The first idea: a second face of the same server, over the same API as the page. Then chats, queue, tools, permissions, plugins and users are the same in both, a chat begun in one goes on in the other, and nothing is built twice. It starts the server if none runs. Look for what the page does by itself today and the server would have to do.
-- [ ] Which library, such as Textual or prompt_toolkit in Python, or Ink. It has to run well in Windows Terminal, and over SSH. See how Claude Code, OpenCode and Codex do it.
-- [ ] Signing in: the same users and sessions, no way around the password. Where the session is kept.
-- [ ] Pictures: drawn in terminals that can (Sixel, Kitty), otherwise the name and a key that opens it. The same for visual replies and the cards of plugins: tables and choices as text, the rest opens in the browser. Plugins may need a way to say how a block looks as text.
-
-**What it should have in any case:**
-- [ ] Replies as they are written with markdown and coloured code, thoughts and tool calls folded to one line as on the page, questions and approvals with keys, stop, queue, edit, regenerate and the versions of a reply.
-- [ ] The same `/commands`, `#` and `@` with completion, the command palette, chats and folders, workspaces, the settings, how full the context is, sub-agents and alerts.
-- [ ] The look from DESIGN.md: calm, one thing stands out, colours from the user's theme.
-- [ ] One question without the whole screen, for scripts: `calharness ask "…"`, also with text from a pipe, and the answer as text or JSON.
+Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Step 1, "Talk", is built.
+- [ ] Step 2, "Work": attaching files, `#` and `@` with completion, plan, changes of files as a diff with undo, what the model sees, asking on the side, the drafts of the page, raw data of a message.
+- [ ] Step 3, "Around it": making and changing folders, moving, settings, models to load, tools and servers, sub-agents, tasks, sharing, import and the other ways to export.
+- [ ] Step 4, "To see": visual replies and plugin cards as text, pictures in terminals that can draw them (Sixel, Kitty), Library, Forge, monitor, admin center.
+- [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.
+- [ ] Tries by hand: Windows Terminal, SSH, a real model.
+- [ ] Much later: the same terminal app in a tab of the browser, see the end of TUI.md.
 
 ### 8zt. A restart reloads the .env file (asked for on 28 Dec 2026)
 - [ ] Ctrl+R in the window and "Restart CalHarness" in the settings go by the `.env` file as it is then. The server is a new program each time and reads the file itself, so this should work already: make sure with a test that changes the file in between.

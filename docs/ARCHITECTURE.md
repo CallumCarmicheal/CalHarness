@@ -736,6 +736,9 @@ again only when the chat is compacted, moves to another place, or the user asks 
 - `server/variables.py` fills in `{{date}}` and the like in the system prompt. Every value comes from the chat itself (`created_at`, its model), so the prompt stays
   the same for as long as the chat lives. A copy of a chat keeps `created_at` for that reason. Unknown names stay as they were written.
 
+## In the terminal (`tui/`)
+A second client of the same API, in Python with Textual. It imports nothing of `server/`, so whoever changes a route, an event or a part of a message has to look there too: `tests/test_tui.py` runs it against the real server. New themes go into `tui/themes.py` as well, a test compares them. Everything else is in TUI.md.
+
 ## Settings before the start, and releases
 - `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `CALHARNESS_ENV` names another file, which then counts in place of this one, and paths in it start in its folder (`place`), also `data`. `.env.example` is the version for others, with each setting once, which a test checks. Names from before (`RENAMED` in `config.py`) still count, and the start says which line to change. The start prints which file, data folder and database it goes by and where each setting comes from (`about_start`), and names other databases beside a data folder that has none.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at

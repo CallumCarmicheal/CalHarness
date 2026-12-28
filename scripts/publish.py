@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from server.version import from_git, number
 
-SINGLE = [".env.example", "start.bat", "start.sh", "requirements.txt", "docs/PLUGINS.md"]
+SINGLE = [".env.example", "start.bat", "start.sh", "calharness.bat", "calharness.sh", "requirements.txt", "docs/PLUGINS.md"]
 README = """CalHarness {version}
 A chat for the models in LM Studio, on your own computer.
 
@@ -34,6 +34,8 @@ Start
 - Windows: double-click start.bat
 - Linux and macOS: sh start.sh
 The first start downloads the Python packages it needs and takes about a minute. The page opens by itself, at http://127.0.0.1:8765
+
+In the terminal, while CalHarness runs: calharness.bat, or sh calharness.sh. One question from a script: calharness ask "What is a haiku?"
 
 If your LM Studio uses another port than 1234, change its address in the settings.
 
@@ -62,7 +64,8 @@ def files() -> list[str]:
         raise SystemExit("The page is not built. Run publish.bat, or pnpm build in web.")
     server = [
         p.relative_to(ROOT).as_posix()
-        for p in (ROOT / "server").rglob("*")
+        for part in ("server", "tui")
+        for p in (ROOT / part).rglob("*")
         if p.is_file() and "__pycache__" not in p.parts and p.name != "release.json"
     ]
     page = [p.relative_to(ROOT).as_posix() for p in (ROOT / "web/dist").rglob("*") if p.is_file()]

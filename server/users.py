@@ -156,6 +156,7 @@ def browser_of(agent: str) -> str:
         (
             n
             for mark, n in (
+                ("CalHarness-Terminal", "Terminal"),
                 ("Edg", "Edge"),
                 ("OPR/", "Opera"),
                 ("Firefox/", "Firefox"),

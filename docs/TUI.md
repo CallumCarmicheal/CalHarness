@@ -1,0 +1,206 @@
+# CalHarness in the terminal
+
+The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Step 1 is built**, see the next section. The rest of this file is the plan, and the tables under "Every feature" say what it should have in the end, not what is there.
+Work on it happens in the worktree `.claude/worktrees/tui`, branch `tui`.
+
+## What is built (step 1)
+Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used last opens. In a script: `calharness ask "…"`, with `--json`, `--save`, `-m`, `--chat`, `-c`, and text from a pipe. `login` and `logout` work without the screen too. `--server https://…` and `--certificate` are for another computer.
+
+| File in `tui/` | What it does |
+|---|---|
+| `client.py` | The requests, the events, and the session in a file |
+| `chat.py` | The open chat out of the events, no screen in it. The steps of `useChat.ts` and `tree.ts` |
+| `commands.py` | Finding commands, the order of `commands.ts` and `slash.ts` |
+| `themes.py` | The colours of `themes.ts`. A test compares the two lists |
+| `options.py` | `tui.toml`: every option of the look, and the keys |
+| `parts.py` | Messages and their parts, and the list of them that scrolls |
+| `box.py`, `asking.py`, `windows.py` | The message box, the card of a call that waits, the small windows |
+| `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
+| `ask.py` | One question without the screen |
+
+**There**: signing in and the first account, the list of chats with folders and pinned ones, replies as they come, thoughts and tool calls on one line, approval in all its forms with changed arguments and a reason, questions of the model, stop, queue, regenerate, continue, versions, fork, editing the last message, goal, compaction, temporary chats, models, workspaces with their lock, search in all messages, commands of plugins, export as Markdown.
+**Not there yet**: attaching files, `#` and `@` in the message box, plan, diffs with undo, what the model sees, asking on the side, sub-agents, tasks, settings and tools, folders (made or changed), moving, sharing, import, Library, Forge. Pictures, plugin cards and visual replies are one line each, and `Ctrl+X O` opens the chat in the browser. Drafts live as long as the app, and are not those of the page.
+
+**Choices**
+- **The look** is that of the page as long as the user sets nothing else: theme, accent, dark or light, contrast and the key that sends. `/look` changes it at once and writes `tui.toml` (in `%APPDATA%\CalHarness` or `~/.config/calharness`; `CALHARNESS_TUI_HOME` names another folder). A file with a mistake in it is said and never written over.
+- **Keys** are handled in one place (`_take_key`), with pairs such as `Ctrl+X N`, because terminals keep many keys for themselves. Each has a second way.
+- **Any size of the window**: from 100 columns the list of chats is shown by itself, below 72 it covers the chat while it is open, below 16 lines the frames and the title go. The message box and the answers of a question always stay on the screen. Who reads further up stays at the same message when the width changes.
+- **A question never takes a key that was meant for a message**: the card gets the keys only when the box is empty, and not in its first 0.4 seconds.
+- **`ask` refuses** every tool that would need a yes, and says so on the error output. Nobody is there to allow it.
+- **Text of models and tools** loses its control characters (`clean`), as a terminal would obey them. A link opens only after its address was shown.
+- **Drawing** happens at most 25 times a second, and only the newest 24 messages at first. More come when one scrolls up.
+- Textual is fixed to one version in `requirements.txt`. With a new one, look at the pictures again.
+
+**Worth knowing about Textual**: `App.query` looks only at the screen on top, so everything of the chat goes through `self.main`. `on_resize` of the app comes before the new size counts. A single edge such as `margin-top` in the stylesheet does not win over a `margin` that is there, so write all four. There is no `+` between selectors.
+
+**Tried** (28 Dec 2026): `tests/test_tui.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model.
+**Not tried**: a real model, Windows Terminal itself, SSH, macOS, `calharness.sh` setting itself up, starting the server from the app on Windows.
+
+### Testing in Linux from Windows
+WSL has Python but no pip. A copy of `pip` from `.venv-dev`, run with `python3 -m pip install --target /var/tmp/…`, brings the packages without changing the system (add `websockets`, as Ubuntu's own is too old). tmux then is the terminal: `send-keys`, `resize-window`, `capture-pane -p`. Textual makes pictures of itself with `export_screenshot()`.
+
+## Proposal
+1. **A second face of the same server**, over the API the page uses. Chats, queue, tools, permissions and users are the same, and a chat begun in one goes on in the other, also while a reply is written.
+2. **Python with Textual** (MIT). It needs no Node, and was tried here, see "The trial".
+3. **The whole screen**, as OpenCode does it, with a list of chats that can be hidden. Not lines that scroll away in the terminal: old messages have to stay alive, to be folded, edited and switched between versions.
+4. **`calharness ask "…"`** for scripts, without the screen.
+5. In a folder of its own, `tui/`, started by `calharness.bat` and `calharness.sh`. It imports nothing from `server/`, so the two can be worked on at once.
+
+## What the others do
+Read on 27 Dec 2026. Codex (Apache 2.0), OpenCode (MIT) and Mistral Vibe (Apache 2.0) from their code. Claude Code's code is not public and all rights are reserved: only its changelog was read, for how it behaves. Nothing was copied.
+
+| | Codex | OpenCode | Claude Code | Mistral Vibe |
+|---|---|---|---|---|
+| Built with | Rust, Ratatui | TypeScript, OpenTUI | not public | Rust, Ratatui, in front of a Python server |
+| Screen | Finished messages go to the terminal's own history; also a full screen | Full screen, side list, tabs | Both, `/tui` switches | Full screen |
+| Connection | An app server | Client and server | – | Thin client of an app server |
+
+What we take from them:
+
+| Practice | From | Here |
+|---|---|---|
+| `/` commands, the most used first and not by alphabet | Codex | The same names as on the page |
+| Ctrl+P opens the command palette | OpenCode | The same key and prefixes as the page |
+| A leader key (Ctrl+X, then a letter) for what is used less, as terminals leave few keys free | OpenCode | Yes. The palette shows the keys |
+| Esc stops the reply | Codex, OpenCode, the page | Yes |
+| A message sent during a reply waits in the queue | Codex (Tab) | Enter queues, as on the page |
+| Ctrl+G writes the message in the user's own editor | Codex, Claude Code | Yes |
+| Approval as a short list: yes, yes and do not ask again, no, no and say what to do instead | Codex | `1` to `4`, and only while the box is empty, so that a message cannot approve by accident |
+| Leaving a question never counts as yes | Codex | Yes |
+| Long tool results folded, with a key for all of it | Claude Code (Ctrl+O) | Yes |
+| Only what can be seen is drawn, older messages load on scrolling up | Vibe | Yes. This matters most for speed |
+| Terminal put back in order however the program ends | Vibe, Claude Code | Yes, with a test |
+| Text from outside loses its control characters before it is shown | Codex | Yes: results of tools are untrusted |
+| Links as real links, and as `label (address)` where the terminal has none | Claude Code | Yes |
+
+Trouble they had, to test from the start: flicker, the view jumping when a reply ends while one reads further up, lines lost on paste, Shift+Enter (Windows Terminal passes it on since 1.25; the user has 1.25), Ctrl+C with a half-written message, AltGr and other keyboards, selecting text while a reply is written, tmux and SSH.
+
+## The trial
+A throwaway client of about 60 lines, outside the project, against a temporary server with the fake model. Real keys through a Windows pseudo-terminal (ConPTY), 120 × 34, Python 3.14, Textual 8.2.8.
+
+| Measured | Result |
+|---|---|
+| Start until usable, empty or short chat | 0.6 to 1.0 s |
+| Start until usable, chat of 240 messages, newest 30 drawn | 1.3 s |
+| Key until it shows, that chat | 3 ms usual, 20 ms at worst |
+| The same while a reply is written | 5 ms usual, 35 ms at worst |
+| Tool call until the question shows | 56 ms |
+| Key until the answer shows | 31 ms |
+
+One run each on one computer, so they show the size and not more. **Not tried**: a real model, how it looks in Windows Terminal itself, SSH, tmux, scrolling back through a long chat, pictures.
+
+Why not something else:
+- **prompt_toolkit**: good for a line of input, but lists, panels, folding and streamed markdown would all be ours to write.
+- **Ink or OpenTUI**: need Node or Bun, which the user does not have on the PATH.
+- **Ratatui**: the fastest, and Vibe chose it for a quick start and a single file. It would bring Rust, a build for each system and a third language. The API stays the same, so changing to it later stays possible.
+
+**Size**: Textual and what it needs are about 9 MB. BRIEF.md asks for "under about 100 MB"; the environment the user runs has 154 MB already.
+
+## Every feature
+**Same**: works alike. **Differently**: the same result in another way. **Browser**: a key opens the page at that place.
+
+### Chat
+| Feature | In the terminal |
+|---|---|
+| Replies as they are written, markdown, coloured code | Same |
+| Thoughts, tool calls, "Worked" lines and summaries, folded | Same |
+| Stop, regenerate, also with another model, continue, undo continue | Same |
+| Edit a message, versions of it, delete, fork, pin a message | Same, on the chosen message |
+| Queue: see, change, remove, pause, send now | Same |
+| Suggestions for the next message | Same, by number |
+| Copy a message, a code block, raw data | Same, also over SSH (OSC 52) |
+| Quotes of a card or picture in a message | Same, as one line |
+| "New since you were here" | Same. The page keeps this in the browser, so each has its own place |
+| Marks at the side to jump between messages | Differently: a list to choose from |
+
+### Message box
+| Feature | In the terminal |
+|---|---|
+| `/commands` with completion, also those of plugins | Same |
+| `#` and `@` with completion | Same |
+| Drafts, the same ones as on the page | Same |
+| Attach files | Same: a path, or completion. Dropping a file on the window gives its path |
+| Paste a picture | Same on this computer. Over SSH only by path |
+| How full the context is | Same, in the bottom line |
+| Send a file in full, keep it through compaction | Same |
+
+### Tools and safety
+| Feature | In the terminal |
+|---|---|
+| Approve once, in this chat, always, the whole server, deny with a reason | Same |
+| Change the arguments first | Same, in the editor |
+| Questions of the model: choice, several, text, switch | Same |
+| Changes of files as a diff, undo | Same |
+| Auto-approve and its reasons | Same |
+| Servers, tools and permissions, per chat too | Same |
+| Add or change an MCP server | Differently: its JSON in the editor |
+| Access to mounts (read, write, execute) | Same |
+
+### Around the chat
+| Feature | In the terminal |
+|---|---|
+| Chats, folders, mounts, pinned, search in all messages | Same |
+| Rename, move, delete, temporary chats, smart titles | Same. Moving is a list, not dragging |
+| Workspaces: switch, lock, unlock, settings | Same |
+| Command palette with `>` `@` `#` `!` `:` | Same |
+| Plan and goal, with their commands | Same |
+| Compaction and its notes | Same |
+| What the model sees | Same, as a tree to unfold |
+| Ask on the side | Same |
+| Sub-agents, tasks, alerts | Same. Alerts by the terminal's own notification and bell |
+| Memories of a chat | Same |
+| Fork with edits | Same, with the change shown as a diff |
+| Import and export (Markdown, JSON, ZIP, HTML, PDF) | Same, to a path. Choosing parts of an import: differently, as a list to tick |
+| Share, links and passwords | Same |
+
+### Settings and running it
+| Feature | In the terminal |
+|---|---|
+| Settings, for everyone, a user and a chat | Same, one list with a search |
+| Models: choose, load, unload | Same |
+| Sampling, prompts | Same. Long texts in the editor |
+| Theme and accent | Same colours. Sizes, fonts, backgrounds and CSS mean nothing here |
+| Plugins on and off, their settings | Same. Lists such as Forge's presets: differently, in the editor |
+| Monitor | Differently: numbers, bars and small curves |
+| Admin center, users, invites | Same |
+| Own texts of plugins and servers, with the model beside them | Differently: the text in the editor, the talk as a chat |
+| Library: list, search, read, change, attach, Knowledge Bases | Same for text |
+
+### Pictures and visual replies
+| Feature | In the terminal |
+|---|---|
+| Pictures | Drawn where the terminal can. Otherwise name and size, and a key opens them |
+| Tables, lists, steps, tabs, callouts, code of visual replies | Differently: as text |
+| Bar and line charts | Differently: drawn with characters, or as a table |
+| Forms and buttons of visual replies | Same: fields and choices |
+| Pie, radar and scatter charts | A table of their numbers. The drawing: browser |
+| Live HTML and SVG | Browser |
+| Forge: write a prompt, generate, progress, stop, again, attach | Differently: a card as text, with keys |
+| Editing a picture with a mask | Browser |
+
+**Only in the browser**: live HTML and SVG, painting on a picture, the drawing of some charts, and how the page itself looks. For these a key opens the page at the right place.
+
+## What is needed beside the terminal
+- **Signing in**: the ordinary `POST /api/session` with email and password, asked for once. The session is kept in a file of the user's own profile, never the password, and shows under "browsers" like any other. No way around the password.
+- **Starting**: if no server answers, the terminal offers to start one.
+- **What the page does by itself today**: the path of a chat and its versions, which model answers, colours worked out from a theme, making pictures smaller, words for forms, choosing parts of an import. Small ones are written again in Python with the same cases as the tests of the page. Larger ones are better moved to the server.
+- **Visual replies**: a reader for openui-lang in Python. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
+- **Plugins**: a way to say how a block looks as text. Until then: its title, text and buttons.
+- **Being there**: the terminal reports to `/api/session/here`, or workspaces lock while it is in use.
+- Changes to `server/` stay few and go through the `accounts` branch, as another chat works there.
+
+## Steps
+Each can be used by itself.
+1. **Talk** (built on 28 Dec 2026): sign in, chats, replies as they come, tools and approval, stop, queue, `/commands`, palette, `ask`.
+2. **Work**: edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
+3. **Around it**: folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
+4. **To see**: visual replies as text, pictures, Library, Forge, monitor, admin center.
+
+## Tests
+- Textual's own way to press keys without a terminal, against the server and the fake model that are there.
+- A few in a real pseudo-terminal: start, end, Ctrl+C, paste, resizing.
+- A list of the page's commands compared with the terminal's, so that a new one on the page cannot be forgotten here.
+
+## Much later: the terminal in the browser
+Asked for on 27 Dec 2026, "for late in dev". The same terminal app in a tab of the browser. The first thing to look at is `textual-serve`, from the makers of Textual: it runs the app on the server and shows it in the page. It was not tried.
+It must stand behind the sign-in of CalHarness, each user with a session of their own, since whoever reaches it is at the keyboard of the app. Nothing is built for it now.

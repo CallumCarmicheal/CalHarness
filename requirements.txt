@@ -13,3 +13,4 @@ pypdf==7.4.2
 bcrypt==5.1.0
 cryptography==51.0.1
 pycloudflared==0.3.0
+textual==8.2.8

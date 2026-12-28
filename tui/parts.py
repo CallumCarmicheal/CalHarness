@@ -1,0 +1,421 @@
+"""What stands in the chat: messages and their parts. Each part changes in place while it is written."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pygments.token import Token
+from textual import events
+from textual.app import ComposeResult
+from textual.containers import Vertical, VerticalScroll
+from textual.content import Content
+from textual.highlight import HighlightTheme, highlight
+from textual.message import Message as Event
+from textual.widget import Widget
+from textual.widgets import Markdown, Static
+from textual.widgets.markdown import MarkdownFence
+
+from .chat import Message, brief, clean, duration, one_line, tokens
+
+UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "made": "✦", "block": "▦", "note": "↳", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
+ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "made": "*", "block": "#", "note": ">", "me": ">", "sep": "-", "busy": "|/-\\"}
+MOST = 200  # Lines of one result. More is seen in the browser.
+
+
+class CodeColours(HighlightTheme):
+    STYLES = {
+        Token.Comment: "$code-c italic", Token.Keyword: "$code-k", Token.Operator.Word: "$code-k", Token.Literal.String: "$code-s", Token.String: "$code-s", Token.Number: "$code-n", Token.Literal.Number: "$code-n",
+        Token.Keyword.Constant: "$code-n", Token.Name.Function: "$code-f", Token.Name.Function.Magic: "$code-f", Token.Name.Decorator: "$code-f", Token.Name.Class: "$code-t", Token.Name.Builtin: "$code-t", Token.Keyword.Type: "$code-t",
+        Token.Name.Tag: "$code-k", Token.Name.Attribute: "$code-t", Token.Generic.Deleted: "$danger", Token.Generic.Inserted: "$good", Token.Generic.Heading: "bold", Token.Generic.Subheading: "$muted", Token.Generic.Strong: "bold", Token.Generic.Emph: "italic",
+    }
+
+
+class Fence(MarkdownFence):
+    """Code in the colours of the theme. A visual reply is one line, until it can be shown here."""
+
+    @classmethod
+    def highlight(cls, code: str, language: str, ansi: bool = False, dark: bool = False) -> Content:
+        name = (language or "").split()[0] if (language or "").strip() else ""
+        if name.startswith("openui"):
+            return Content.assemble(("▦ Visual reply", "$accent"), (f"  {len(code.splitlines())} lines. It can be seen in the browser.", "$muted"))
+        return highlight(code, language=name or "text", theme=CodeColours)
+
+
+class Prose(Markdown):
+    BLOCKS = {**Markdown.BLOCKS, "fence": Fence, "code_block": Fence}
+    BULLETS = ["• ", "◦ ", "▪ ", "‣ ", "· "]
+
+    def __init__(self, text: str):
+        self.shown = clean(text)
+        super().__init__(self.shown, open_links=False)
+        self.stream: Any = None
+
+    async def show(self, text: str) -> None:
+        text = clean(text)
+        if text == self.shown:
+            return
+        before, self.shown = self.shown, text
+        if text.startswith(before) and before:
+            self.stream = self.stream or Markdown.get_stream(self)
+            await self.stream.write(text[len(before):])
+        else:
+            await self.settle()
+            await self.update(text)
+
+    async def settle(self) -> None:
+        if self.stream:
+            stream, self.stream = self.stream, None
+            await stream.stop()
+
+
+def diff_of(text: str) -> Content:
+    colours = {"+": "$good", "-": "$danger", "@": "$code-f"}
+    lines = clean(text).split("\n")
+    return cut([Content.styled(line, colours.get(line[:1], "$muted")) for line in lines])
+
+
+def cut(lines: list[Content]) -> Content:
+    more = len(lines) - MOST
+    return Content("\n").join([*lines[:MOST], *([Content.styled(f"… {more} more lines, in the browser", "$muted italic")] if more > 0 else [])])
+
+
+def pretty(text: str) -> str:
+    try:
+        value = json.loads(text)
+        return json.dumps(value, indent=2, ensure_ascii=False) if isinstance(value, (dict, list)) else text
+    except ValueError:
+        return text
+
+
+def arguments(input: dict[str, Any]) -> Content:
+    lines: list[Content] = []
+    for key, value in input.items():
+        text = clean(value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)).split("\n")
+        lines += [Content.assemble((clean(key), "$code-f"), ("  ", ""), text[0])] + [Content("  " + t) for t in text[1:]]
+    return cut(lines or [Content.styled("No arguments", "$muted")])
+
+
+class Step(Static):
+    """A thought or a tool call: one line, that unfolds with a click or with the key for all of them."""
+
+    def __init__(self, part: dict[str, Any], live: bool, open: bool):
+        super().__init__(classes="step")
+        self.part, self.live, self.open = part, live, open
+
+    def on_mount(self) -> None:
+        self.draw()
+
+    def on_click(self) -> None:
+        if self.screen.get_selected_text():
+            return
+        self.fold(not self.open)
+
+    def fold(self, open: bool) -> None:
+        self.open = open
+        self.draw()
+
+    def show(self, part: dict[str, Any], live: bool) -> None:
+        if part != self.part or live != self.live:
+            self.part, self.live = part, live
+            self.draw()
+
+    def draw(self) -> None:
+        signs = self.app.signs  # type: ignore[attr-defined]
+        self.set_class(self.open, "open")
+        self.update(self._thought(signs) if self.part["type"] == "reasoning" else self._call(signs))
+
+    def _thought(self, signs: dict[str, str]) -> Content:
+        part = self.part
+        took = duration(part.get("seconds"))
+        head = "Thinking" if self.live and not took else f"Thought for {took}" if took else "Thought"
+        text = clean(part.get("text", "")).strip()
+        about = one_line(part["summary"]) if part.get("summary") else one_line(text.split("\n")[-1]) if self.live else ""
+        line = Content.assemble((f"{signs['think']} ", "$accent" if self.live else "$muted"), (head, "$muted"), (f"  {about}" if about and not self.open else "", "$muted italic"))
+        return Content("\n").join([line, *(Content.styled("  " + t, "$muted") for t in text.split("\n"))]) if self.open and text else line
+
+    def _call(self, signs: dict[str, str]) -> Content:
+        part, status = self.part, self.part.get("status")
+        sign, colour, state = {
+            "waiting": ("wait", "$muted", "waiting"), "approval": ("ask", "$accent", "needs your answer"), "running": ("run", "$accent", "running"), "done": ("done", "$good", ""),
+            "error": ("bad", "$danger", "failed"), "denied": ("bad", "$danger", "not allowed"), "cancelled": ("bad", "$muted", "stopped"),
+        }.get(str(status), ("wait", "$muted", str(status)))
+        input = part.get("input") or part.get("args") or {}
+        took = duration(part.get("seconds")) if (part.get("seconds") or 0) >= 1 else ""
+        asked = part.get("server") == "user" and part.get("tool") == "ask_user"
+        name, about = ("Question", one_line((part.get("ask") or {}).get("text") or input.get("question") or "")) if asked else (clean(part.get("tool") or part.get("name")), brief(input))
+        if asked and (part.get("answers") or {}).get("answer") not in (None, "") and status != "denied":
+            given = part["answers"]["answer"]
+            about += f"  {signs['me']} {one_line(', '.join(given) if isinstance(given, list) else given)}"
+        tail = f" {signs['sep']} ".join(t for t in (state, took, "changed by you" if part.get("changed") else "") if t)
+        line = Content.assemble((f"{signs[sign]} ", colour), (name, "$ink"), (f"  {tail}" if tail else "", "$danger" if sign == "bad" and status != "cancelled" else "$accent" if sign == "ask" else "$muted"), (f"  {about}", "$muted"))
+        if not self.open:
+            return line
+        out = [line]
+        if diff := (part.get("data") or {}).get("diff"):
+            out.append(diff_of(diff))
+        elif not asked:
+            out.append(arguments(input) if isinstance(input, dict) else Content(clean(input)))
+        if part.get("result"):
+            out += [Content.styled("Result", "$muted bold"), cut([Content.styled(t, "$muted") for t in clean(pretty(part["result"])).split("\n")])]
+        if part.get("images"):
+            out.append(Content.styled(f"{signs['picture']} {len(part['images'])} pictures, in the browser", "$muted"))
+        return Content("\n").join([out[0], *(Content("\n").join([Content("  ") + row for row in block.split("\n")]) for block in out[1:])])
+
+
+class MessageView(Vertical):
+    def __init__(self, message: Message, versions: list[str], open: bool | None):
+        super().__init__(classes="message " + message["role"])
+        self.message, self.versions, self.open = message, versions, open
+        self.pieces: list[tuple[str, Widget]] = []
+        self.foot = Static(classes="foot")
+
+    def compose(self) -> ComposeResult:
+        yield self.foot
+
+    async def on_mount(self) -> None:
+        await self.show(self.message, self.versions)
+
+    def _wanted(self) -> list[tuple[str, dict[str, Any]]]:
+        """What there is to show, in order. Neighbours of a kind stay apart, so that each has its place."""
+        out: list[tuple[str, dict[str, Any]]] = []
+        for part in self.message["parts"]:
+            kind = part.get("type")
+            if kind in ("text", "reasoning") and not part.get("text", "").strip() or kind == "context" and (part.get("quiet") or not (part.get("title") or part.get("about") or part.get("goal"))):
+                out.append(("none", part))  # Keeps the numbers of the parts.
+            elif kind == "text":
+                out.append(("mine" if self.message["role"] == "user" else "prose", part))
+            elif kind == "reasoning" and self.app.options["thoughts"] == "hidden":  # type: ignore[attr-defined]
+                out.append(("none", part))
+            else:
+                out.append(("step" if kind in ("reasoning", "tool") else "line", part))
+        return out
+
+    def _make(self, kind: str, part: dict[str, Any], live: bool) -> Widget:
+        options = self.app.options  # type: ignore[attr-defined]
+        if kind == "prose":
+            return Prose(part["text"])
+        if kind == "step":
+            usual = options["thoughts" if part["type"] == "reasoning" else "tools"] == "open"
+            return Step(part, live, usual if self.open is None else self.open)
+        widget = Static(classes=kind)
+        widget.update(self._line(kind, part))
+        if kind == "none":
+            widget.display = False
+        return widget
+
+    def _line(self, kind: str, part: dict[str, Any]) -> Content:
+        signs = self.app.signs  # type: ignore[attr-defined]
+        if kind == "none":
+            return Content("")
+        if kind == "mine":
+            return Content(clean(part["text"]).strip())
+        of = part.get("type")
+        name = one_line(part.get("name") or part.get("tag") or "")
+        said = {
+            "image": f"{signs['picture']} {name or 'Picture'}", "made": f"{signs['made']} {name or 'A picture'}, still being made",
+            "file": f"{signs['file']} {name}  {tokens((part.get('size') or len(part.get('text', ''))) / 3.7)} tokens",
+            "context": f"{signs['note']} {one_line(part.get('title') or part.get('goal') or 'About something above', 120)}", "worked": f"{signs['done']} {one_line(part.get('text', ''))}",
+        }.get(str(of), f"{signs['block']} {of}")
+        return Content.styled(said, "$muted")
+
+    async def show(self, message: Message, versions: list[str]) -> None:
+        self.message, self.versions = message, versions
+        if not self.is_attached:
+            return
+        streaming, wanted = message["status"] == "streaming", self._wanted()
+        for at, (kind, part) in enumerate(wanted):
+            live = streaming and at == len(wanted) - 1
+            if at < len(self.pieces) and self.pieces[at][0] == kind:
+                widget = self.pieces[at][1]
+                if isinstance(widget, Prose):
+                    await widget.show(part["text"])
+                elif isinstance(widget, Step):
+                    widget.show(part, live)
+                elif kind != "none":
+                    widget.update(self._line(kind, part))  # type: ignore[attr-defined]
+                continue
+            new = self._make(kind, part, live)
+            if at < len(self.pieces):
+                old = self.pieces[at][1]
+                await self.mount(new, after=old)
+                await old.remove()
+                self.pieces[at] = (kind, new)
+            else:
+                await self.mount(new, before=self.foot)
+                self.pieces.append((kind, new))
+        for _, widget in self.pieces[len(wanted):]:
+            await widget.remove()
+        del self.pieces[len(wanted):]
+        seen = [(kind, widget) for kind, widget in self.pieces if kind != "none"]
+        for (before, _), (_, widget) in zip(seen, seen[1:]):  # A line of room between the steps and what is said.
+            widget.set_class(before != "prose", "after")
+        if not streaming:
+            for _, widget in self.pieces:
+                if isinstance(widget, Prose):
+                    await widget.settle()
+        self.draw_foot()
+
+    def draw_foot(self) -> None:
+        signs, m, out = self.app.signs, self.message, []  # type: ignore[attr-defined]
+        for extra in m.get("extras") or []:
+            state = {"running": "being made", "error": "did not work"}.get(extra["status"], f"{len(extra['images'])} pictures" if len(extra["images"]) != 1 else "1 picture")
+            note = one_line(extra.get("note") or "", 120)
+            out.append(Content.assemble((f"{signs['made']} ", "$accent"), one_line(extra["title"], 80), (f"  {state}" + (f"  #{extra['tag']}" if extra.get("tag") else "") + (f"  {note}" if note else ""), "$muted")))
+        if m.get("error"):
+            out.append(Content.styled(f"{signs['bad']} {clean(m['error'])}", "$danger"))
+        facts = []
+        if m["status"] in ("stopped", "interrupted"):
+            facts.append("Stopped" if m["status"] == "stopped" else "Cut off")
+        if len(self.versions) > 1:
+            facts.append(f"version {self.versions.index(m['id']) + 1} of {len(self.versions)}")
+        if m.get("pinned"):
+            facts.append("pinned")
+        if m["role"] == "assistant" and self.app.options["show_model"] and m["status"] != "streaming" and m.get("model"):  # type: ignore[attr-defined]
+            facts.append(self.app.name_of(m["model"]))  # type: ignore[attr-defined]
+            if speed := (m.get("usage") or {}).get("tokens_per_second"):
+                facts.append(f"{speed:.0f} tokens/s")
+        if facts:
+            out.append(Content.styled(f" {signs['sep']} ".join(facts), "$muted"))
+        if m.get("compact"):
+            out.append(Content.styled(f"{signs['note']} Compacted: the model gets notes in place of what is above", "$muted italic"))
+        self.foot.display = bool(out)
+        self.foot.update(Content("\n").join(out))
+
+    def fold(self, open: bool | None) -> None:
+        self.open = open
+        for _, widget in self.pieces:
+            if isinstance(widget, Step):
+                widget.fold(bool(open))
+
+
+class Log(VerticalScroll):
+    """The messages. Only the newest are drawn, and older ones come when one scrolls up to them. It follows what is written until the reader goes up."""
+
+    AT_ONCE = 24
+    can_focus = False
+
+    class Older(Event):
+        pass
+
+    def __init__(self) -> None:
+        super().__init__(id="log")
+        self.views: list[MessageView] = []
+        self.hidden = 0
+        self.more = Static(id="older")
+        self.more.display = False
+        self.open: bool | None = None
+        self._reading: tuple[Widget, int] | None = None
+        self._wide = self._moves = 0
+        self._loading = False
+
+    def compose(self) -> ComposeResult:
+        yield self.more
+
+    def on_mount(self) -> None:
+        self.anchor()
+
+    @property
+    def follows(self) -> bool:
+        return self.is_vertical_scroll_end or not self.max_scroll_y
+
+    async def show(self, path: list[Message], versions: dict[str, list[str]], fresh: bool) -> None:
+        if fresh:
+            for view in self.views:
+                await view.remove()
+            self.views, self.open = [], None
+            start = max(0, len(path) - self.AT_ONCE)
+        else:
+            first = self.views[0].message["id"] if self.views else None
+            start = next((i for i, m in enumerate(path) if m["id"] == first), max(0, len(path) - self.AT_ONCE))
+        shown = path[start:]
+        same = 0
+        while same < min(len(shown), len(self.views)) and shown[same]["id"] == self.views[same].message["id"]:
+            same += 1
+        for view in self.views[same:]:
+            await view.remove()
+        del self.views[same:]
+        for view, message in zip(self.views, shown):
+            if view.message != message or view.versions != versions[message["id"]] or view.message["status"] == "streaming" or any(isinstance(w, Prose) and w.stream for _, w in view.pieces):
+                await view.show(message, versions[message["id"]])
+        new = [MessageView(m, versions[m["id"]], self.open) for m in shown[same:]]
+        if new:
+            await self.mount_all(new)
+            self.views += new
+        self._say_hidden(start)
+        if fresh:
+            self._reading = None
+            self.anchor()
+
+    def _say_hidden(self, count: int) -> None:
+        self.hidden = count
+        self.more.display = count > 0
+        self.more.update(Content.styled(f"{count} older messages. Scroll up for more", "$muted"))
+
+    async def older(self, path: list[Message], versions: dict[str, list[str]]) -> None:
+        """Puts more in front, without what is being read moving."""
+        if self._loading or not self.hidden:
+            return
+        self._loading = True
+        try:
+            start = max(0, self.hidden - self.AT_ONCE)
+            new, first = [MessageView(m, versions[m["id"]], self.open) for m in path[start:self.hidden]], self.views[0] if self.views else None
+            away = (first.virtual_region.y - self.scroll_y) if first else 0
+            await self.mount_all(new, after=self.more)
+            self.views[:0] = new
+            self._say_hidden(start)
+
+            def back() -> None:
+                if first and first.is_attached:
+                    self.scroll_to(y=first.virtual_region.y - away, animate=False, immediate=True, force=True)
+                self._loading = False
+
+            self.call_after_refresh(lambda: self.call_after_refresh(back))
+        except BaseException:
+            self._loading = False
+            raise
+
+    def watch_scroll_y(self, old: float, new: float) -> None:
+        super().watch_scroll_y(old, new)
+        if self.size.width == self._wide and not self._loading and not self._moves:
+            self._remember()
+        if new <= 1 and new < old and self.hidden and not self._loading:
+            self.post_message(self.Older())
+
+    def _remember(self) -> None:
+        self._reading = None
+        if not self.follows:
+            top = self.scroll_y
+            for view in self.views:
+                if view.virtual_region.bottom > top:
+                    self._reading = (view, int(top - view.virtual_region.y))
+                    return
+
+    def on_resize(self, event: events.Resize) -> None:
+        """Lines wrap anew in another width. Who was reading further up stays at the same message."""
+        if event.size.width == self._wide:
+            return
+        self._wide = event.size.width
+        if not self._reading:
+            return
+        self._moves += 1
+        mine = self._moves
+
+        def back() -> None:
+            if mine != self._moves:
+                return  # The size changed once more.
+            if self._reading and self._reading[0].is_attached:
+                view, line = self._reading
+                self.scroll_to(y=view.virtual_region.y + min(line, max(0, view.virtual_region.height - 1)), animate=False, immediate=True, force=True)
+            self._moves = 0
+
+        self.call_after_refresh(lambda: self.call_after_refresh(back))
+
+    def page(self, way: int) -> None:
+        self.release_anchor()
+        self.scroll_relative(y=way * max(1, self.size.height - 2), animate=False)
+
+    def fold_all(self) -> None:
+        self.open = not self.open
+        for view in self.views:
+            view.fold(self.open)

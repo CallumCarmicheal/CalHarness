@@ -1,0 +1,1099 @@
+"""The app in the terminal: what is on the screen, the keys, and what is asked of the server."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+from textual import events, on, work
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical
+from textual.content import Content
+from textual.widgets import Markdown, OptionList, Static
+from textual.widgets.option_list import Option
+
+from .asking import AskCard
+from .box import Box, Offers
+from .chat import Chat, clean, duration, one_line, text_of, tokens, versions_of
+from .client import ROOT, Client, Failed
+from .commands import Command
+from .options import KEYS, Options, folder
+from .parts import ASCII, UNICODE, Log
+from .themes import colours, from_account, theme_for
+from .windows import Choose, Line, Look, Palette, SignIn
+
+ROOMY = 100  # From this width the list of chats is shown by itself.
+BESIDE = 72  # Below this it covers the chat.
+PHASES = {"waiting": "Waiting for the model", "thinking": "Thinking", "writing": "Writing", "calling": "Preparing a tool call", "approval": "Waiting for your answer", "checking": "Checking a tool call", "tool": "Using a tool", "compacting": "Making room"}
+STOPPED = {"user": "you paused it", "stopped": "a reply was stopped", "error": "a reply failed", "restart": "CalHarness was restarted", "made": "pictures are being made"}
+
+
+class Terminal(App[int]):
+    CSS_PATH = "style.tcss"
+    TITLE = "CalHarness"
+    ENABLE_COMMAND_PALETTE = False
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (BESIDE, "-wide")]
+    VERTICAL_BREAKPOINTS = [(0, "-low"), (16, "-high")]
+
+    def __init__(self, client: Client, chat: str | None = None, last: bool = False, options: Options | None = None):
+        super().__init__()
+        self.client, self.options = client, options or Options()
+        self.wanted, self.last = chat, last
+        self.me: dict[str, Any] = {}
+        self.settings: dict[str, Any] = {}
+        self.models: list[dict[str, Any]] = []
+        self.model_problem = ""
+        self.workspaces: list[dict[str, Any]] = []
+        self.plugins: list[dict[str, Any]] = []
+        self.chats: list[dict[str, Any]] = []
+        self.workspace_id = ""
+        self.chat_id: str | None = None
+        self.chat = Chat()
+        self.new: dict[str, Any] = {}  # What the next new chat gets: model, approval, temporary.
+        self.drafts: dict[str | None, str] = {}
+        self.recent: list[str] = []
+        self.side: bool | None = None  # Shown or hidden by hand.
+        self.chord = ""
+        self.leaving = 0.0
+        self.trouble = ""  # Why nothing comes from the server.
+        self.sending = False
+        self.asked: set[str] = set()  # Calls the user was told about.
+        self.window_id = uuid.uuid4().hex
+        self.dirty: set[str] = set()
+        self.redraw = asyncio.Event()
+        self.fresh = False
+        self.started = time.monotonic()
+        self.frame = 0
+        self.shown_rows: list[Any] = []
+        self.live = False
+        self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
+        self.theme = "calharness"
+
+    @property
+    def main(self) -> Any:
+        """The screen with the chat, also while a window is open above it."""
+        return self.screen_stack[0]
+
+    # --- the look ---
+
+    @property
+    def signs(self) -> dict[str, str]:
+        return ASCII if self.options["symbols"] == "ascii" else UNICODE
+
+    @property
+    def look(self) -> dict[str, Any]:
+        look, o = from_account(self.settings.get("appearance")), self.options
+        dark = {"dark": True, "light": False}.get(o["mode"] if o["mode"] != "auto" else look["mode"], True)
+        theme = (look["dark_theme"] if dark and look["dark_theme"] else look["theme"]) if o["theme"] == "account" else o["theme"]
+        accent = o["accent"] or (look["accent"] if o["theme"] == "account" else "")
+        return colours(theme, dark, look["contrast"] if o["contrast"] == "account" else o["contrast"], accent, look["own"])
+
+    @property
+    def send_key(self) -> str:
+        return from_account(self.settings.get("appearance"))["send"] if self.options["send"] == "account" else self.options["send"]
+
+    def dress(self) -> None:
+        """Puts every option on the screen. Also while it runs."""
+        o = self.options
+        self.register_theme(theme_for(self.look))
+        if self.theme == "calharness":
+            self._watch_theme("calharness")
+        else:
+            self.theme = "calharness"
+        self.animation_level = "full" if o["animation"] else "none"
+        body, main, side, box = self.main.query_one("#body"), self.main.query_one("#main"), self.main.query_one("#side"), self.main.query_one(Box)
+        side.set_class(o["chats_side"] == "right", "right")
+        main.set_class(o["align"] == "centre", "centre")
+        for name in ("bar", "card", "plain"):
+            main.set_class(o["messages"] == name, name)
+        for name in ("line", "heavy", "plain"):
+            box.set_class(o["box"] == name, name)
+        main.set_class(o["spacing"] == "compact", "compact")
+        body.refresh(layout=True)
+        self.widths()
+        self.fit()
+        self.say()
+
+    def widths(self) -> None:
+        most = self.options["text_width"]
+        for widget in (*self.main.query(Log).first().views, *self.main.query_one("#under").children):
+            widget.styles.max_width = most
+
+    def fit(self) -> None:
+        """What has room in this size of the window."""
+        side, width = self.main.query_one("#side"), self.size.width
+        usual = {"shown": width >= BESIDE, "hidden": False}.get(self.options["chats"], width >= ROOMY)
+        shown = usual if self.side is None else self.side
+        side.set_class(shown, "shown")
+        over = shown and width < BESIDE
+        side.set_class(over, "over")
+        side.styles.width = "100%" if over else min(self.options["chats_width"], max(20, width // 2))
+        self.main.query_one("#main").display = not over
+        for card in self.main.query(AskCard):
+            card.fit(self.size.height)
+        self.call_after_refresh(self.draw_list)
+
+    def on_resize(self) -> None:
+        self.call_later(self._resized)  # Textual takes over the new size after this.
+
+    def _resized(self) -> None:
+        if self.main.query("#side"):
+            self.fit()
+            self.say()
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="body"):
+            with Vertical(id="side"):
+                yield Static(id="side-title")
+                yield OptionList(id="list")
+            with Vertical(id="main"):
+                yield Static(id="title")
+                yield Static(id="welcome")
+                yield Log()
+                with Vertical(id="under"):
+                    yield Static(id="busy")
+                    yield Static(id="waiting")
+                    yield Offers()
+                    yield Box()
+                yield Static(id="status")
+
+    def on_mount(self) -> None:
+        self.main.query_one(Log).display = False
+        self.main.query_one(Box).focus()
+        self.dress()
+        for problem in self.options.problems:
+            self.tell(problem, bad=True)
+        self.drawing()
+        self.connect()
+        self.set_interval(0.1, self.tick)
+
+    def tell(self, text: Any, bad: bool = False) -> None:
+        self.notify(clean(text), severity="error" if bad else "information", timeout=8 if bad else 4, markup=False)
+
+    # --- the connection ---
+
+    @work(exclusive=True, group="connect")
+    async def connect(self) -> None:
+        offered = False
+        while True:
+            try:
+                me = await self.client.me()
+                if not me["user"]:
+                    self.trouble = ""
+                    self.say()
+                    if not await self.push_screen_wait(SignIn(self.client, bool(me["setup"]))):
+                        return self.exit(0)
+                    continue
+                self.me = me["user"]
+                self.settings, status, places = await asyncio.gather(self.client.call("GET", "/settings"), self.client.call("GET", "/status"), self.client.call("GET", "/workspaces"))
+                self._take_status(status)
+                self.workspaces = places["workspaces"]
+                self.chats = await self.client.call("GET", "/chats")
+                break
+            except Failed as error:
+                if error.code == 401:
+                    continue
+                self.trouble = str(error)
+                self.say()
+                if error.code == 0 and self.client.local and not offered:
+                    offered = True
+                    picked = await self.push_screen_wait(Choose("CalHarness is not running", str(error), [("wait", "Wait for it"), ("start", "Start it now"), ("leave", "Leave")]))
+                    if picked == "leave":
+                        return self.exit(0)
+                    if picked == "start":
+                        self._start_server()
+                await asyncio.sleep(1)
+        self.trouble, self.live = "", True
+        with contextlib.suppress(Failed):
+            self.plugins = (await self.client.call("GET", "/plugins"))["plugins"]
+        self.workspace_id = self.workspace_id if any(w["id"] == self.workspace_id for w in self.workspaces) else next((w["id"] for w in self.workspaces if not w["locked"]), "")
+        self.dress()
+        if self.last and (newest := max((c for c in self.chats if not c.get("parent_id")), key=lambda c: c["updated_at"], default=None)):
+            self.wanted = newest["id"]
+        wanted, self.wanted, self.last = self.wanted or self.chat_id, None, False
+        self.open(wanted)
+        self.watch_chats()
+        self.watch_rest()
+
+    def _start_server(self) -> None:
+        """In a window of its own on Windows, since the code for the first account stands there. Elsewhere its words go to a file."""
+        if sys.platform == "win32":
+            subprocess.Popen([sys.executable, "-m", "server"], cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
+            return
+        folder().mkdir(parents=True, exist_ok=True)
+        file = folder() / "server.log"
+        with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as out:
+            subprocess.Popen([sys.executable, "-m", "server"], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+        self.tell(f"CalHarness starts. What it says goes to {file}")
+
+    def _take_status(self, status: dict[str, Any]) -> None:
+        self.models, self.model_problem = status.get("models") or [], "" if status.get("connected") else clean(status.get("error") or "The model server does not answer.")
+
+    @work(exclusive=True, group="chats")
+    async def watch_chats(self) -> None:
+        while True:
+            await asyncio.sleep(2)
+            try:
+                chats = await self.client.call("GET", "/chats")
+            except Failed as error:
+                if self._lost(error):
+                    return
+                continue
+            if self.trouble:
+                self.trouble = ""
+                self.say()
+            if chats != self.chats:
+                self.chats = chats
+                self.draw_list()
+            self._alert()
+
+    @work(exclusive=True, group="rest")
+    async def watch_rest(self) -> None:
+        """The models, and that somebody is here, for workspaces that lock themselves."""
+        while True:
+            with contextlib.suppress(Failed):
+                self._take_status(await self.client.call("GET", "/status"))
+                if (place := self.workspace) and place["has_password"] and not place["locked"]:
+                    await self.client.call("POST", "/session/here", {"window": self.window_id, "workspace": place["id"], "active": time.monotonic() - self.touched < 60})
+                self.workspaces = (await self.client.call("GET", "/workspaces"))["workspaces"]
+                self.say()
+            await asyncio.sleep(15)
+
+    touched = 0.0
+
+    def _lost(self, error: Failed) -> bool:
+        """True when somebody has to sign in anew."""
+        if error.code == 401:
+            self.live = False
+            self.connect()
+            return True
+        if error.code == 0:
+            self.trouble = str(error)
+            self.say()
+        return False
+
+    def _alert(self) -> None:
+        waiting = {str(c["waits_for"]): c for c in self.chats if c.get("needs_answer") and c.get("waits_for")}
+        for call, c in waiting.items():
+            if call not in self.asked and (c["id"] != self.chat_id or not self.app_focus):
+                if self.options["alert"] == "bell":
+                    self.bell()
+                if c["id"] != self.chat_id:
+                    self.tell(f"{one_line(c['title'], 60)}: {one_line(c.get('waits_text') or 'waits for your answer', 120)}")
+        self.asked = set(waiting)
+
+    async def ask(self, method: str, path: str, body: Any = None, said: str = "") -> Any:
+        """One request. What goes wrong is said, and gives None."""
+        try:
+            answer = await self.client.call(method, path, body)
+        except Failed as error:
+            if error.code == 423:
+                self.unlock()
+            else:
+                self._lost(error)
+            self.tell(error, bad=True)
+            return None
+        if said:
+            self.tell(said)
+        return answer if answer is not None else {}
+
+    def do(self, method: str, path: str, body: Any = None, said: str = "") -> None:
+        self.run_worker(self.ask(method, path, body, said))
+
+    # --- the open chat ---
+
+    @property
+    def workspace(self) -> dict[str, Any] | None:
+        return next((w for w in self.workspaces if w["id"] == self.workspace_id), None)
+
+    def open(self, id: str | None) -> None:
+        box = self.main.query_one(Box)
+        if id != self.chat_id:
+            self.drafts[self.chat_id] = box.text
+            box.put(self.drafts.pop(id, ""))
+        self.chat_id, self.chat, self.fresh = id, Chat(), True
+        listed = next((c for c in self.chats if c["id"] == id), None)
+        if listed and listed["workspace_id"] != self.workspace_id:
+            self.workspace_id = listed["workspace_id"]
+        if self.side and self.size.width < BESIDE:
+            self.side = None
+            self.fit()
+        self.workers.cancel_group(self, "follow")
+        self.draw_list()
+        if id:
+            self.follow(id)
+        else:
+            self.redraw.set()
+        self.say()
+        if not isinstance(self.main.focused, OptionList) or self.main.focused.id != "list" or self.size.width < BESIDE:
+            box.focus()
+
+    @work(exclusive=True, group="follow")
+    async def follow(self, id: str) -> None:
+        wait = 0.5
+        while True:
+            try:
+                async for event in self.client.events(f"/chats/{id}/events"):
+                    wait = 0.5
+                    self._event(event)
+                    if event["type"] == "deleted":
+                        self.tell("This chat was deleted.")
+                        return self.open(None)
+            except Failed as error:
+                if error.code == 423:
+                    return self.unlock()
+                if error.code == 404:
+                    self.tell("There is no such chat.", bad=True)
+                    return self.open(None)
+                if self._lost(error):
+                    return
+            await asyncio.sleep(wait)  # After that it starts with the whole chat again, so nothing is missed.
+            wait = min(5, wait * 2)
+
+    def _event(self, event: dict[str, Any]) -> None:
+        was = self.chat.running
+        kind, message = self.chat.take(event)
+        if kind == "all":
+            self.trouble = ""
+            self.dirty.add("all")
+        elif kind == "message" and message:
+            self.dirty.add(message["id"])
+        elif kind == "notice" and event.get("text"):
+            self.tell(event["text"])
+        if self.chat.running != was:
+            self.started = time.monotonic()
+        self.redraw.set()
+
+    @work(exclusive=True, group="drawing")
+    async def drawing(self) -> None:
+        """Draws what changed, at most 25 times a second, however fast the model writes."""
+        while True:
+            await self.redraw.wait()
+            self.redraw.clear()
+            dirty, self.dirty = self.dirty, set()
+            fresh = self.fresh and (not self.chat_id or bool(self.chat.info))
+            if not (found := self.main.query(Log)):
+                return  # The app closes.
+            log = found.first()
+            if fresh:
+                self.fresh = False
+            path = self.chat.path
+            try:
+                if fresh or "all" in dirty:
+                    log.display = bool(path)
+                    self.main.query_one("#welcome").display = not path
+                    await log.show(path, versions_of(self.chat.messages), fresh)
+                    self.widths()
+                else:
+                    for view in log.views:
+                        if view.message["id"] in dirty:
+                            await view.show(view.message, view.versions)
+                await self._show_ask()
+            except Exception as error:  # noqa: BLE001 - One message that cannot be drawn must not stop the others.
+                if not self.is_running or not self.main.query(Log):
+                    return
+                self.log.error(repr(error))
+                if "PYTEST_CURRENT_TEST" in os.environ:
+                    raise
+                self.tell(f"Something could not be shown: {error}", bad=True)
+            self.say()
+            await asyncio.sleep(0.04)
+
+    async def _show_ask(self) -> None:
+        part, old, box = self.chat.waiting, next(iter(self.main.query(AskCard)), None), self.main.query_one(Box)
+        if old and part and old.part["call_id"] == part["call_id"]:
+            return old.show(part)
+        if old:
+            had = old.has_focus_within
+            await old.remove()
+            if had and not part:
+                box.focus()
+        if part:
+            card = AskCard(part, bool(self.me.get("admin")))
+            card.styles.max_width = self.options["text_width"]
+            card.fit(self.size.height)
+            await self.main.query_one("#under").mount(card, before=self.main.query_one(Offers))
+            if self.main.focused in (None, box) and not box.text.strip():  # Whoever is writing goes on writing.
+                card.focus_first()
+            if not self.app_focus and self.options["alert"] == "bell":
+                self.bell()
+
+    @on(Log.Older)
+    async def _older(self) -> None:
+        log = self.main.query_one(Log)
+        await log.older(self.chat.path, versions_of(self.chat.messages))
+        self.widths()
+
+    # --- words around the chat ---
+
+    def name_of(self, model: str | None) -> str:
+        return clean(next((m["name"] for m in self.models if m["id"] == model), model or ""))
+
+    @property
+    def model(self) -> tuple[str, bool]:
+        """The model that answers next, and whether the user has to choose first. The same rule as on the page."""
+        place = self.workspace or {}
+        chat = self.chat.info if self.chat_id else {}
+        usual = (chat.get("usual") or place.get("defaults") or {}) if self.chat_id else place.get("defaults") or {}
+        wanted = (chat.get("model") if self.chat_id else self.new.get("model")) or usual.get("model") or self.settings.get("default_model") or ""
+        if wanted:
+            return wanted, False
+        loaded = [m["id"] for m in self.models if m.get("loaded") is not False]
+        last = next((m["model"] for m in reversed(self.chat.path) if m.get("model")), None)
+        if last in loaded:
+            return str(last), False
+        return (loaded[0], False) if len(loaded) == 1 else ("", len(loaded) > 1)
+
+    def say(self) -> None:
+        """The lines above and below the chat."""
+        if not self.is_mounted or not self.main.query("#status"):
+            return
+        chat, sep, o = self.chat.info, f"  {self.signs['sep']}  ", self.options
+        self.main.query_one("#title", Static).update(Content(one_line(chat["title"]) if chat else ""))
+        box = self.main.query_one(Box)
+        box.placeholder = "Write to go on, it waits in the queue" if self.chat.running else "Write a message, or / for commands"
+        said: dict[str, str] = {}
+        model, choose = self.model
+        said["model"] = "Choose a model: /model" if choose else self.name_of(model) or self.model_problem or "No model"
+        size = next((m["size"] for m in reversed(self.chat.path) if m.get("size")), None)
+        if size and size.get("context_length"):
+            said["context"] = f"{tokens(size['tokens'])} of {tokens(size['context_length'])}"
+        usage = next((m["usage"] for m in reversed(self.chat.path) if m.get("usage")), None)
+        if usage and usage.get("tokens_per_second"):
+            said["speed"] = f"{usage['tokens_per_second']:.0f} tokens/s"
+        if len(self.workspaces) > 1 and self.workspace:
+            said["workspace"] = one_line(self.workspace["name"], 30)
+        if (chat or self.new).get("temporary"):
+            said["model"] += f"{sep}Temporary"
+        said["hints"] = sep.join(f"{self.options.key(k)} {what}" for k, what in (("palette", "find"), ("commands", "commands")) if self.options.key(k))
+        text: Any = Content.styled(f"{self.signs['bad']} {self.trouble} Trying again…", "$danger") if self.trouble else Content(sep.join(clean(said[k]) for k in o["status"] if said.get(k)))
+        if self.chord:
+            text = Content.styled(f"{self.chord} …  " + "  ".join(f"{k.split()[1].upper()} {KEYS[name][1].lower()}" for name, keys in o.keys.items() for k in keys if " " in k), "$accent")
+        self.main.query_one("#status", Static).update(text)
+        self._say_queue()
+        self._say_welcome()
+        self.tick()
+
+    def _say_queue(self) -> None:
+        queue, paused, line = self.chat.queue, self.chat.info.get("queue_paused"), self.main.query_one("#waiting", Static)
+        line.display = bool(queue)
+        if queue:
+            rows = [Content.styled(f"{self.signs['wait']} {one_line(q['text'] or 'Files', 160)}", "$muted") for q in queue[:3]]
+            more = f"{len(queue) - 3} more. " if len(queue) > 3 else ""
+            rows.append(Content.styled(more + (f"The queue waits: {STOPPED.get(paused, 'it is paused')}. " if paused else "") + f"{self.options.key('queue')} to change it", "$accent" if paused else "$muted"))
+            line.update(Content("\n").join(rows))
+
+    def _say_welcome(self) -> None:
+        if not (label := self.main.query_one("#welcome", Static)).display:
+            return
+        if not self.live:
+            return label.update(Content.styled("Connecting…", "$muted") if not self.trouble else "")
+        if self.chat_id:
+            return label.update(Content.styled("This chat is still empty" if self.chat.info else "Opening…", "$muted"))
+        o, low = self.options, self.size.height < 20
+        rows = [("palette", "find a chat or a command"), ("commands", "all commands"), ("chats", "the list of chats"), ("look", "colours and layout")]
+        head = Content.styled("CalHarness", "bold $accent")
+        if self.new.get("temporary"):
+            head = Content.assemble(head, ("\nThis chat will not be saved", "$muted"))
+        width = max(len(o.key(k)) for k, _ in rows)
+        lines = [Content.assemble((o.key(k).rjust(width), "$ink"), "  ", (what.ljust(26), "$muted")) for k, what in rows if o.key(k)]
+        label.update(head if low else Content("\n").join([head, Content(""), *lines]))
+
+    def tick(self) -> None:
+        busy = self.main.query("#busy")
+        if not busy:
+            return
+        line, running = busy.first(Static), self.chat.running or self.chat.compacting
+        line.display = bool(running)
+        if not running:
+            return
+        self.frame += 1
+        spin = self.signs["busy"]
+        sign = spin[self.frame % len(spin)] if self.options["animation"] else self.signs["run"]
+        m = next((m for m in reversed(self.chat.messages) if m["id"] == self.chat.running), {})
+        phase = PHASES.get(m.get("phase") or "waiting", "Working") if self.chat.running else "Making notes, so that there is room again"
+        read = m.get("reading") or {}
+        if read.get("total") and m.get("phase") == "waiting":
+            phase = f"Reading, {100 * (read.get('done') or 0) / read['total']:.0f} %"
+        stop = f"  {self.options.key('stop')} stops it" if self.options.key("stop") else ""
+        line.update(Content.assemble((f"{sign} ", "$accent"), (f"{phase}  {duration(time.monotonic() - self.started)}{stop}", "$muted")))
+
+    # --- the list of chats ---
+
+    def rows(self) -> list[tuple[str, list[dict[str, Any]]]]:
+        here = [c for c in self.chats if not c.get("parent_id") and c["workspace_id"] == self.workspace_id]
+        folders = {f["id"]: f["name"] for f in (self.workspace or {}).get("folders") or []}
+        groups = [("Pinned", [c for c in here if c["pinned"]])]
+        groups += [(name, [c for c in here if not c["pinned"] and c["folder_id"] == id]) for id, name in folders.items()]
+        groups.append(("Chats", [c for c in here if not c["pinned"] and c["folder_id"] not in folders]))
+        return [(name, sorted(chats, key=lambda c: -c["updated_at"])) for name, chats in groups if chats]
+
+    def draw_list(self) -> None:
+        found = self.main.query("#side.shown #list")
+        if not found:
+            return
+        rows, room = found.first(OptionList), max(10, self.main.query_one("#list").size.width - 2)
+        want: list[Any] = [(room, self.theme, self.options["symbols"], tuple(self.look.values()))]
+        options: list[Option] = []
+        for name, chats in self.rows():
+            want.append(name)
+            options.append(Option(Content.styled(one_line(name, room), "$muted bold"), disabled=True))
+            for c in chats:
+                sign, colour = (self.signs["ask"], "$accent bold") if c.get("needs_answer") else (self.signs["run"], "$accent") if c.get("running") else (" ", "")
+                title = Content(one_line(c["title"])).truncate(room - 2, ellipsis=True, pad=True).plain
+                want.append((c["id"], title, sign, c["id"] == self.chat_id))
+                options.append(Option(Content.assemble((f"{sign} ", colour), (title, "$accent" if c["id"] == self.chat_id else "$ink")), id=c["id"]))
+        self.main.query_one("#side-title", Static).update(Content(one_line((self.workspace or {}).get("name") or "Chats", room)))
+        if want == self.shown_rows:
+            return
+        self.shown_rows = want
+        old, top = rows.get_option_at_index(rows.highlighted).id if rows.highlighted is not None else None, rows.scroll_y
+        rows.clear_options()
+        rows.add_options(options)
+        stay = old if rows.has_focus else self.chat_id
+        rows.highlighted = next((i for i, x in enumerate(options) if x.id and x.id == stay), None)
+        if rows.has_focus:
+            rows.scroll_to(y=top, animate=False)
+
+    @on(OptionList.OptionSelected, "#list")
+    def _picked(self, event: OptionList.OptionSelected) -> None:
+        self.open(event.option_id)
+        self.main.query_one(Box).focus()
+
+    # --- keys ---
+
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.Key) and not event.is_forwarded:
+            self.touched = time.monotonic()
+            if self._take_key(event.key):
+                return
+        await super().on_event(event)
+
+    def _take_key(self, key: str) -> bool:
+        keys = {k: name for name, given in self.options.keys.items() for k in given}
+        if self.chord:
+            pressed, self.chord = f"{self.chord_key} {key}", ""
+            self.say()
+            if pressed in keys:
+                self.press(keys[pressed])
+            return True  # A key that means nothing here does not end up in the text.
+        if len(self.screen_stack) > 1:
+            if keys.get(key) == "quit":
+                self.exit(0)
+                return True
+            if key in ("tab", "shift+tab"):  # At once: what a password manager types right after it must not land in the box before.
+                (self.screen.focus_next if key == "tab" else self.screen.focus_previous)()
+                return True
+            return False
+        if key == "ctrl+c":
+            self._ctrl_c()
+            return True
+        box = self.main.query_one(Box)
+        if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and box.has_focus and box.selected_text):
+            self.chord_key = key
+            self.chord = " ".join(p.capitalize() for p in key.split("+")).replace(" ", "+")
+            self.say()
+            return True
+        if key not in keys:
+            return False
+        if key == "escape" and self._escape():
+            return True
+        return self.press(keys[key])
+
+    chord_key = ""
+
+    def _escape(self) -> bool:
+        """What is open closes first, and only then a reply is stopped."""
+        box = self.main.query_one(Box)
+        if box.has_focus and box.close_items():
+            return True
+        if self.screen.get_selected_text():
+            self.screen.clear_selection()
+            return True
+        if (card := next(iter(self.main.query(AskCard)), None)) and card.query_one("#ask-reason").has_focus:
+            card.query_one("#ask-reason").display = False
+            card.query_one("#ask-choices").focus()
+            return True
+        if self.side and self.size.width < BESIDE or self.main.focused is not None and self.main.focused.id == "list":
+            if self.size.width < BESIDE:
+                self.side = None
+                self.fit()
+            box.focus()
+            return True
+        return False
+
+    def _ctrl_c(self) -> None:
+        box = self.main.query_one(Box)
+        if text := self.screen.get_selected_text() or box.selected_text:
+            self.copy(text)
+            self.screen.clear_selection()
+        elif box.text.strip():
+            box.past.append(box.text)
+            box.put("")
+            self.tell("Put away. The up arrow brings it back.")
+        elif time.monotonic() - self.leaving < 2:
+            self.exit(0)
+        else:
+            self.leaving = time.monotonic()
+            self.tell("Ctrl+C once more to leave. A reply goes on without you.")
+
+    def copy(self, text: str, said: str = "Copied") -> None:
+        """Through the terminal, which also works over SSH, and with the program of the system where there is one."""
+        self.copy_to_clipboard(text)
+        for command in (["clip"],) if sys.platform == "win32" else (["pbcopy"],) if sys.platform == "darwin" else (["wl-copy"],) if os.environ.get("WAYLAND_DISPLAY") else (["xclip", "-selection", "clipboard"],) if os.environ.get("DISPLAY") else ():
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(command, input=text.encode("utf-16" if command == ["clip"] else "utf-8"), timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        self.tell(said)
+
+    def press(self, name: str) -> bool:
+        log = self.main.query_one(Log)
+        if not self.live and name not in ("quit", "look"):
+            return True
+        done: dict[str, Callable[[], Any]] = {
+            "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
+            "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look,
+            "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
+            "stop": self.stop,
+        }
+        done[name]()
+        return True
+
+    def stop(self) -> None:
+        if self.chat.running:
+            self.do("POST", f"/chats/{self.chat_id}/stop")
+        elif self.chat.compacting:
+            self.do("DELETE", f"/chats/{self.chat_id}/compact")
+
+    def toggle_side(self) -> None:
+        shown = self.main.query_one("#side").has_class("shown")
+        self.side = not shown
+        self.fit()
+        if self.side:
+            self.main.query_one("#list").focus()
+        else:
+            self.main.query_one(Box).focus()
+
+    def beside(self, way: int) -> None:
+        ids = [c["id"] for _, chats in self.rows() for c in chats]
+        if ids:
+            at = ids.index(self.chat_id) + way if self.chat_id in ids else 0 if way > 0 else -1
+            self.open(ids[at % len(ids)])
+
+    def open_new(self, temporary: bool = False) -> None:
+        self.new = {"temporary": True} if temporary else {}
+        self.open(None)
+
+    def copy_reply(self) -> None:
+        reply = next((m for m in reversed(self.chat.path) if m["role"] == "assistant" and text_of(m)), None)
+        if reply:
+            self.copy(clean(text_of(reply)), "The reply is copied")
+        else:
+            self.tell("There is no reply yet.")
+
+    def browse(self) -> None:
+        self.open_url(f"{self.client.address}/#/" + (f"chat/{self.chat_id}" if self.chat_id else ""))
+
+    @on(Markdown.LinkClicked)
+    def _link(self, event: Markdown.LinkClicked) -> None:
+        """Nothing from a reply opens before the user saw where it leads."""
+        event.stop()
+        href = clean(event.href)
+        if href.startswith("/"):
+            href = self.client.address + href
+        if not href.startswith(("http://", "https://", "mailto:")):
+            return self.tell(f"This link is not opened: {one_line(href)}")
+        self.push_screen(Choose("Open this in the browser?", href, [("open", "Open it"), ("copy", "Copy it"), ("no", "Leave it")]), lambda a: self.open_url(href) if a == "open" else self.copy(href) if a == "copy" else None)
+
+    def write_outside(self, text: str, ending: str) -> str | None:
+        """The editor of the user, from VISUAL or EDITOR."""
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("notepad" if sys.platform == "win32" else "nano")
+        handle, name = tempfile.mkstemp(ending, "calharness-")
+        file = Path(name)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                out.write(text)
+            parts = [p.strip('"') for p in shlex.split(editor, posix=sys.platform != "win32")]
+            with self.suspend():
+                code = subprocess.run([*parts, name], check=False).returncode
+            self.refresh(layout=True)
+            if code:
+                self.tell(f"The editor ended with {code}, so nothing was changed.", bad=True)
+                return None
+            return file.read_text("utf-8-sig")
+        except (OSError, ValueError) as error:
+            self.tell(f"{editor} could not be used: {error}. Set EDITOR to another one.", bad=True)
+            return None
+        finally:
+            file.unlink(missing_ok=True)
+
+    def edit_outside(self) -> None:
+        box = self.main.query_one(Box)
+        if (text := self.write_outside(box.text, ".md")) is not None:
+            box.put(text.rstrip("\n"))
+        box.focus()
+
+    @on(AskCard.Edit)
+    def _edit_call(self, event: AskCard.Edit) -> None:
+        if (text := self.write_outside(json.dumps(event.input, indent=2, ensure_ascii=False), ".json")) is not None:
+            event.card.change(text)
+
+    @on(AskCard.Answered)
+    async def _answered(self, event: AskCard.Answered) -> None:
+        if await self.ask("POST", f"/chats/{self.chat_id}/approve", {"call_id": event.call, **event.body}) is None or event.body["decision"] == "hold":
+            for card in self.main.query(AskCard):
+                card.failed()
+
+    # --- sending ---
+
+    async def begin(self) -> str | None:
+        """The new chat, once something is said in it."""
+        body = {**({"model": self.new["model"]} if self.new.get("model") else {}), **({"temporary": True} if self.new.get("temporary") else {}), **({"workspace_id": self.workspace_id} if self.workspace_id else {}),
+                **({"overrides": {"approval": self.new["approval"]}} if self.new.get("approval") else {})}
+        made = await self.ask("POST", "/chats", body)
+        return made["id"] if made else None
+
+    def _may_send(self) -> bool:
+        if not self.live:
+            self.tell(self.trouble or "Not connected yet.", bad=True)
+            return False
+        if self.model[1]:
+            self.tell("Several models are loaded. Choose the one that should answer.")
+            self.run_command("model")
+            return False
+        return True
+
+    @on(Box.Sent)
+    def _sent(self, event: Box.Sent) -> None:
+        if not self.sending and self._may_send():
+            self.sending = True
+            self.send(event.text)
+
+    @work
+    async def send(self, text: str, command: dict[str, str] | None = None) -> None:
+        """The text leaves the box only when the server has it."""
+        try:
+            id, box = self.chat_id or await self.begin(), self.main.query_one(Box)
+            if not id:
+                return
+            answer = await self.ask("POST", f"/chats/{id}/send", {"text": text, "attachments": [], "queue": True, **({"command": command} if command else {})})
+            if self.chat_id is None:
+                self.new = {}
+                if answer is not None:
+                    box.put("" if box.text.strip("\n") == text else box.text)
+                self.open(id)
+                box.put(self.drafts.pop(None, ""))
+            if answer is None:
+                if command and not box.text:
+                    box.put(text)
+                return
+            box.past.append(text)
+            if box.text.strip("\n") == text:
+                box.put("")
+            log = self.main.query_one(Log)
+            log.scroll_end(animate=False)
+            log.anchor()
+        finally:
+            self.sending = False
+
+    @on(Box.Picked)
+    def _command(self, event: Box.Picked) -> None:
+        self.start(event.command, event.text)
+
+    @on(Box.Unknown)
+    def _unknown(self, event: Box.Unknown) -> None:
+        self.tell(f"There is no command /{event.name}. To send this as it is, put a space in front.", bad=True)
+
+    # --- commands ---
+
+    def start(self, c: Command, text: str | None = None) -> None:
+        if c.off:
+            return self.tell(c.off)
+        self.recent = [c.id, *(r for r in self.recent if r != c.id)][:20]
+        if c.list:
+            self.push_screen(Palette(c.list(), title=c.title.rstrip("…")), lambda found: self.start(found) if found else None)
+        elif c.ask and (text or "").strip() == "" and (text is None or not c.empty):
+            self.push_screen(Line(c.title, placeholder=c.placeholder), lambda said: self.run_worker(c.ask(said)) if said and c.ask else None)
+        elif c.ask:
+            self.run_worker(c.ask((text or "").strip()))
+        elif c.run:
+            c.run()
+
+    def run_command(self, id: str) -> None:
+        if c := next((c for c in self.commands() if c.id == id), None):
+            self.start(c)
+        else:
+            self.tell("That is not possible now.")
+
+    def palette(self, start: str = "") -> None:
+        self.push_screen(Palette(self.commands() + self.chat_commands(), start, recent=self.recent, search=self.search), lambda c: self.start(c) if c else None)
+
+    def chat_commands(self) -> list[Command]:
+        names = {w["id"]: w["name"] for w in self.workspaces}
+        return [Command(c["id"], "Chats", one_line(c["title"]), lambda id=c["id"]: self.open(id), hint="Waits for you" if c.get("needs_answer") else "" if c["workspace_id"] == self.workspace_id else one_line(names.get(c["workspace_id"], ""), 30), quiet=i >= 5, on=c["id"] == self.chat_id or None)
+                for i, c in enumerate(sorted((c for c in self.chats if not c.get("parent_id")), key=lambda c: -c["updated_at"]))]
+
+    async def search(self, words: str) -> list[Command]:
+        try:
+            found = await self.client.call("GET", "/search?" + urlencode({"q": words}))
+        except Failed as error:
+            self.tell(error, bad=True)
+            return []
+        return [Command(f"hit {i}", "", one_line(h["messages"][0]["snippet"]) if h["messages"] else one_line(h["title"]), lambda id=h["chat_id"]: self.open(id), hint=one_line(h["title"], 40)) for i, h in enumerate(found)]
+
+    def commands(self) -> list[Command]:
+        """Named and ordered as on the page. What is not here yet is still in the browser."""
+        chat, path, running, o, group, this = self.chat.info, self.chat.path, bool(self.chat.running), self.options, "Actions", "This chat"
+        id, last, wait = self.chat_id, path[-1] if path else None, "Wait for the reply" if running else ""
+        auto = (chat.get("overrides", {}).get("approval") if chat else self.new.get("approval")) or self.settings.get("approval")
+
+        async def rename(title: str) -> None:
+            await self.ask("PATCH", f"/chats/{id}", {"title": title}, "Renamed")
+
+        async def goal(text: str) -> None:
+            if not text:
+                return await self.goal_menu()
+            if self._may_send() and (to := id or await self.begin()) and await self.ask("PUT", f"/chats/{to}/goal", {"text": text}) is not None and not id:
+                self.new = {}
+                self.open(to)
+
+        def approval() -> None:
+            new = "ask" if auto == "auto" else "auto"
+            said = "Tool calls in this chat are now approved automatically" if new == "auto" else "Tool calls in this chat ask you first again"
+            if chat:
+                self.do("PATCH", f"/chats/{id}", {"overrides": {"approval": new}}, said)
+            else:
+                self.new["approval"] = new
+                self.tell(said)
+
+        def pick(model: str) -> None:
+            if chat:
+                self.do("PATCH", f"/chats/{id}", {"model": model})
+            else:
+                self.new["model"] = model
+                self.say()
+
+        out = [Command("new", group, "New chat", self.open_new, keys=o.key("new"), slash=["new", "clear"]),
+               Command("new-temporary", group, "New temporary chat", lambda: self.open_new(True), hint="Not saved", words="private incognito secret unsaved", slash=["temporary", "temp"])]
+        if running:
+            out.append(Command("stop", group, "Stop this reply", self.stop, keys=o.key("stop"), slash=["stop"]))
+        elif last:
+            out.append(Command("regenerate", group, "Regenerate the last reply", lambda: self.do("POST", f"/messages/{last['id']}/regenerate"), keys=o.key("retry"), words="again retry", slash=["retry", "regenerate"]))
+            if last["role"] == "assistant":
+                out.append(Command("continue", group, "Continue the last reply", lambda: self.do("POST", f"/messages/{last['id']}/continue"), quiet=True, slash=["continue"]))
+            if len(self.chat.messages) > len(path):
+                out.append(Command("versions", group, "Other versions of a message…", list=self.version_list, words="branch sibling", quiet=True, slash=["versions"]))
+            out.append(Command("edit", group, "Edit your last message", self.edit_last, quiet=True, slash=["edit"]))
+        if not (chat or {}).get("parent_id"):
+            out.append(Command("goal", group, "Change the goal" if (chat or {}).get("goal") else "Set a goal", ask=goal, hint="Works on it until it is reached", words="until done autonomous loop target", placeholder="What is to be true at the end", empty=bool((chat or {}).get("goal")), slash=["goal"]))
+        if self.chat.queue:
+            out.append(Command("queue", group, "Queued messages", self.change_queue, keys=o.key("queue"), slash=["queue"]))
+        current = self.model[0]
+        out += [
+            Command("model", group, "Change the model…", hint=self.name_of(current), keys=o.key("model"), words="switch llm", slash=["model"],
+                    list=lambda: [Command(m["id"], "Models", clean(m["name"]), lambda x=m["id"]: pick(x), hint="Loaded" if m.get("loaded") else "", words=m["id"], on=m["id"] == current or None) for m in self.models]),
+            Command("approval", group, "Auto-approve tool calls in this chat", approval, words="permission ask judge", on=auto == "auto", switch=True, quiet=True, slash=["auto"]),
+            Command("workspace", group, "Switch workspace…", hint=one_line((self.workspace or {}).get("name") or "", 40), words="project folder", slash=["workspace"],
+                    list=lambda: [Command(w["id"], "Workspaces", clean(w["name"]), lambda x=w: self.enter(x), hint="Locked" if w["locked"] else "", on=w["id"] == self.workspace_id or None) for w in self.workspaces]),
+            Command("details", group, "Unfold or fold thoughts and tool calls", self.main.query_one(Log).fold_all, keys=o.key("details"), slash=["details"]),
+            Command("look", group, "Look and layout", self.change_look, keys=o.key("look"), words="theme colours colors appearance settings dark light", slash=["look", "theme"]),
+            Command("keys", group, "Keys", self.show_keys, words="shortcuts keyboard bindings", slash=["keys"]),
+            Command("chat-list", group, "Show or hide the list of chats", self.toggle_side, keys=o.key("chats"), words="sidebar", quiet=True, slash=["chats"]),
+            Command("editor", group, "Write in your own editor", self.edit_outside, keys=o.key("editor"), words="vim nano code", quiet=True, slash=["editor"]),
+            Command("browser", group, "Open in the browser", self.browse, keys=o.key("browser"), words="web page pictures", slash=["browser", "web"]),
+            Command("help", group, "All commands", lambda: self.palette(">"), keys=o.key("commands"), quiet=True, slash=["help", "commands"]),
+            Command("sign-out", group, "Sign out", self.sign_out, hint=one_line(self.me.get("name") or "", 40), words="log out", quiet=True, slash=["logout"]),
+            Command("quit", group, "Leave", lambda: self.exit(0), keys=o.key("quit"), words="exit close", quiet=True, slash=["quit", "exit"]),
+        ]
+        if (w := self.workspace) and w["has_password"] and not w["locked"]:
+            out.append(Command("lock", group, "Lock this workspace", self.lock, hint=one_line(w["name"], 40), words="password close", quiet=True))
+        if chat:
+            answered = last is not None and last["role"] == "assistant"
+            out += [
+                Command("copy", this, "Copy the last reply", self.copy_reply, keys=o.key("copy_reply"), words="clipboard", slash=["copy"]),
+                *([Command("keep", this, "Keep this chat", lambda: self.do("POST", f"/chats/{id}/keep", said="The chat is kept"), hint="Saves it", off=wait, slash=["keep"])] if chat.get("temporary") else []),
+                Command("compact", this, "Compact this chat", lambda: self.do("POST", f"/chats/{id}/compact"), hint="Notes in place of older messages", words="room context shorten summarise", quiet=True, off=wait or ("" if answered else "Nothing to shorten yet"), slash=["compact"]),
+                Command("fork", this, "Fork this chat", self.fork, hint="A copy to go on with", words="branch copy duplicate", quiet=True, off=wait or ("" if last else "It is still empty"), slash=["fork", "branch"]),
+                Command("rename", this, "Rename this chat", ask=rename, words="title name", placeholder="New title", quiet=True, slash=["rename", "title"]),
+                Command("export", this, "Save this chat as Markdown", self.export, words="download file", quiet=True, slash=["export"]),
+                *([] if running else [Command("post-process", this, "Post process this chat", lambda: self.do("POST", f"/chats/{id}/post-process"), hint="Recap and summaries of all replies", quiet=True, slash=["summarise", "summarize"])]),
+                *([] if chat.get("temporary") else [Command("pin", this, "Unpin this chat" if chat["pinned"] else "Pin this chat", lambda: self.do("PATCH", f"/chats/{id}", {"pinned": not chat["pinned"]}, "Unpinned" if chat["pinned"] else "Pinned to the top of the list"), quiet=True, slash=["pin"])]),
+                Command("delete", this, "Delete this chat…", self.delete, words="remove", quiet=True, slash=["delete"]),
+            ]
+        for p in self.plugins:
+            for c in p.get("commands") or [] if p.get("enabled") and p.get("ready") else []:
+                out.append(self._plugin_command(p, c, wait))
+        return out
+
+    def _plugin_command(self, p: dict[str, Any], c: dict[str, Any], wait: str) -> Command:
+        name = f"{p['id']}:{c['id']}"
+
+        async def go(text: str) -> None:
+            if c.get("shows"):
+                self.send(f"/{name} {text}".strip(), {"plugin": p["id"], "command": c["id"]})
+            else:
+                await self.ask("POST", f"/chats/{self.chat_id}/command", {"plugin": p["id"], "command": c["id"], "text": text})
+
+        off = wait if c.get("shows") else "Open a chat first" if not self.chat_id else wait or ("" if self.chat.path and self.chat.path[-1]["role"] == "assistant" else "Needs a reply to go below")
+        return Command(f"plugin {p['id']} {c['id']}", "Plugins", clean(c["label"]), hint=one_line(c.get("hint") or p["name"], 60), words=f"{p['name']} {name}", ask=go, placeholder=clean(c.get("placeholder") or "Text"), empty=True, off=off, slash=[name])
+
+    async def goal_menu(self) -> None:
+        goal, id = self.chat.info.get("goal") or {}, self.chat_id
+        on = goal.get("state") == "on"
+        state = {"on": "It works on it.", "paused": "It is paused.", "done": "It is reached.", "blocked": "It cannot go on.", "limit": "It came to its limit."}.get(goal.get("state", ""), "")
+        rows = [("back", "Leave it"), *([("pause", "Pause it")] if on else [("go", "Go on with it")] if goal.get("state") != "done" else []), ("clear", "Take the goal away")]
+
+        def answer(picked: str | None) -> None:
+            if picked in ("pause", "go"):
+                self.do("PATCH", f"/chats/{id}/goal", {"paused": picked == "pause"})
+            elif picked == "clear":
+                self.do("DELETE", f"/chats/{id}/goal")
+
+        self.push_screen(Choose("The goal of this chat", "\n".join(t for t in (goal.get("text", ""), state, goal.get("said") or "") if t), rows), answer)
+
+    def version_list(self) -> list[Command]:
+        versions, out = versions_of(self.chat.messages), []
+        known = {m["id"]: m for m in self.chat.messages}
+        for m in self.chat.path:
+            for n, other in enumerate(versions[m["id"]], 1):
+                if len(versions[m["id"]]) > 1:
+                    whose = "Yours" if m["role"] == "user" else "Reply"
+                    out.append(Command(other, "", f"{whose} {n}: {one_line(text_of(known[other]) or 'No text', 120)}", lambda x=other: self.do("POST", f"/messages/{x}/activate"), on=other == m["id"] or None))
+        return out[::-1]
+
+    def edit_last(self) -> None:
+        mine = next((m for m in reversed(self.chat.path) if m["role"] == "user"), None)
+        if not mine:
+            return self.tell("There is no message of yours yet.")
+        texts = [p["text"] for p in mine["parts"] if p.get("type") == "text"]
+        if len(texts) != 1:
+            return self.tell("This message has several texts. The browser can edit it.")
+        new = self.write_outside(texts[0], ".md")
+        if new is not None and new.strip() and new.rstrip("\n") != texts[0].rstrip("\n"):
+            self.do("PATCH", f"/messages/{mine['id']}", {"texts": [new.rstrip("\n")], "regenerate": True})
+
+    @work
+    async def fork(self) -> None:
+        if made := await self.ask("POST", f"/messages/{self.chat.path[-1]['id']}/branch"):
+            self.open(made["id"])
+
+    def export(self) -> None:
+        async def save(name: str) -> None:
+            file = Path(name).expanduser()
+            try:
+                response = await self.client.http.get(f"/api/chats/{self.chat_id}/export.md")
+                if response.status_code != 200:
+                    raise Failed(f"The chat could not be exported ({response.status_code}).")
+                with file.open("xb") as out:  # Never over something that is there.
+                    out.write(response.content)
+            except FileExistsError:
+                return self.tell(f"{file} exists already. Take another name.", bad=True)
+            except Exception as error:  # noqa: BLE001 - A folder that is missing, or a lost connection.
+                return self.tell(error, bad=True)
+            self.tell(f"Saved as {file.resolve()}")
+
+        name = "".join(c if c.isalnum() or c in " -_" else "" for c in self.chat.info["title"]).strip()[:60] or "chat"
+        self.push_screen(Line("Save this chat as Markdown", f"{name}.md"), lambda said: self.run_worker(save(said)) if said else None)
+
+    def delete(self) -> None:
+        id, title = self.chat_id, one_line(self.chat.info["title"], 80)
+
+        async def go() -> None:
+            if await self.ask("DELETE", f"/chats/{id}") is not None and self.chat_id == id:
+                self.open(None)
+
+        self.push_screen(Choose("Delete this chat?", f"{title}\nIt cannot be brought back.", [("no", "Keep it"), ("yes", "Delete it")]), lambda a: self.run_worker(go()) if a == "yes" else None)
+
+    def change_queue(self) -> None:
+        chat, queue = self.chat_id, self.chat.queue
+        if not queue:
+            return self.tell("Nothing waits in the queue.")
+
+        def one(q: dict[str, Any]) -> None:
+            def answer(a: str | None) -> None:
+                if a == "now":
+                    self.do("POST", f"/queue/{q['id']}/send")
+                elif a == "remove":
+                    self.do("DELETE", f"/queue/{q['id']}")
+                elif a == "edit" and (text := self.write_outside(q["text"], ".md")) and text.strip():
+                    self.do("PATCH", f"/queue/{q['id']}", {"text": text.rstrip("\n")})
+
+            self.push_screen(Choose("Queued message", one_line(q["text"], 400), [("back", "Leave it"), ("now", "Send it now, which stops the reply"), ("edit", "Change it, in the editor"), ("remove", "Take it out")]), answer)
+
+        paused = bool(self.chat.info.get("queue_paused"))
+        rows = [Command("pause", "", "Go on with the queue" if paused else "Pause the queue", lambda: self.do("PATCH", f"/chats/{chat}/queue", {"paused": not paused}))]
+        rows += [Command(q["id"], "", one_line(q["text"] or "Files", 200), lambda x=q: one(x)) for q in queue]
+        self.push_screen(Palette(rows, title="Queued messages"), lambda c: self.start(c) if c else None)
+
+    def change_look(self) -> None:
+        def change(key: str, value: Any) -> None:
+            self.options.set(key, value)
+            self.side = None if key == "chats" else self.side
+            self.dress()
+            if key in ("thoughts", "tools", "show_model", "symbols"):
+                self.fresh = True
+                self.redraw.set()
+
+        self.push_screen(Look(self.options, change))
+
+    def show_keys(self) -> None:
+        rows = [Command(name, "", what, lambda n=name: self.press(n), keys=self.options.key(name) or "none") for name, (_, what) in KEYS.items()]
+        rows += [Command(f"fixed {i}", "", what, keys=keys) for i, (what, keys) in enumerate((("Send", "Ctrl+Enter" if self.send_key == "ctrl" else "Enter"), ("New line", "Enter" if self.send_key == "ctrl" else "Shift+Enter, Ctrl+J"), ("What you wrote before", "Up, in an empty box"), ("Copy what is selected", "Ctrl+C")))]
+        self.push_screen(Palette(rows, title=f"Keys. Change them in {self.options.file}"), lambda c: self.start(c) if c else None)
+
+    # --- workspaces and the user ---
+
+    def enter(self, place: dict[str, Any]) -> None:
+        self.workspace_id = place["id"]
+        if place["locked"]:
+            self.unlock()
+        self.open(None)
+
+    @work(exclusive=True, group="unlock")
+    async def unlock(self) -> None:
+        with contextlib.suppress(Failed):
+            self.workspaces = (await self.client.call("GET", "/workspaces"))["workspaces"]
+        place, note, chat = self.workspace, "", self.chat_id
+        if not place or not place["locked"]:
+            return
+        while password := await self.push_screen_wait(Line(f"{one_line(place['name'], 50)} is locked", placeholder="Its password", secret=True, note=note)):
+            try:
+                await self.client.call("POST", f"/workspaces/{place['id']}/unlock", {"password": password})
+                self.workspaces, self.chats = (await self.client.call("GET", "/workspaces"))["workspaces"], await self.client.call("GET", "/chats")
+                return self.open(chat)
+            except Failed as error:
+                note = str(error)
+        self.workspace_id = next((w["id"] for w in self.workspaces if not w["locked"]), "")
+        self.open(None)
+
+    @work
+    async def lock(self) -> None:
+        if (place := self.workspace) and await self.ask("POST", f"/workspaces/{place['id']}/lock") is not None:
+            with contextlib.suppress(Failed):
+                self.workspaces, self.chats = (await self.client.call("GET", "/workspaces"))["workspaces"], await self.client.call("GET", "/chats")
+            self.workspace_id = next((w["id"] for w in self.workspaces if not w["locked"]), "")
+            self.drafts.clear()
+            self.open(None)
+
+    @work
+    async def sign_out(self) -> None:
+        try:
+            await self.client.sign_out()
+        except Failed as error:
+            return self.tell(error, bad=True)
+        self.exit(0)
+
+    async def on_unmount(self) -> None:
+        await self.client.close()
