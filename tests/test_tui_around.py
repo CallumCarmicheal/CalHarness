@@ -31,6 +31,7 @@ async def on(s: Screen, label: str) -> None:
 
 async def command(s: Screen, text: str) -> None:
     await s.until(lambda: len(s.app.screen_stack) == 1, "no window")
+    await s.until(lambda: not s.app.chat_id or s.app.chat.info, "the open chat")
     s.app.main.query_one("Box").focus()
     await s.write(text)
     await s.press("enter")
