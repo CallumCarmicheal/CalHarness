@@ -65,7 +65,11 @@ class Step(OfPlugin):
     # --- rows ---
 
     def body(self) -> list[dict[str, Any]]:
-        out = [{"kind": "text", "text": self.panel["about"], "tone": "muted"}] if self.panel and self.panel.get("about") else []
+        out = (
+            [{"kind": "text", "text": self.panel["about"], "tone": "muted"}]
+            if self.panel and self.panel.get("about")
+            else []
+        )
         for one in super().body():
             if one["kind"] != "rows":
                 out.append(one)
@@ -81,27 +85,69 @@ class Step(OfPlugin):
         menu, taken = [], set(self.letters())
         if picture and picture.get("url"):
             taken.add("l")
-            menu.append(Command("large", one_line(r["title"], 60), "Picture, large", lambda: self.large(picture), keys="L"))
+            menu.append(
+                Command("large", one_line(r["title"], 60), "Picture, large", lambda: self.large(picture), keys="L")
+            )
         for a in r["actions"]:
-            letter = "x" if a.get("danger") and "x" not in taken else next((c for c in a["label"].lower() if c in "bcdefghijklpqrtuvwy" and c not in taken), "")
+            letter = (
+                "x"
+                if a.get("danger") and "x" not in taken
+                else next((c for c in a["label"].lower() if c in "bcdefghijklpqrtuvwy" and c not in taken), "")
+            )
             taken |= {letter} - {""}
-            menu.append(Command(f"row {a['id']}", one_line(r["title"], 60), one_line(a["label"], 80), lambda a=a: self.press({**a, "row": r["id"], "of": r["title"]}), hint=one_line(a.get("hint", ""), 80), keys=letter.upper(), off=a.get("off", "")))
+            menu.append(
+                Command(
+                    f"row {a['id']}",
+                    one_line(r["title"], 60),
+                    one_line(a["label"], 80),
+                    lambda a=a: self.press({**a, "row": r["id"], "of": r["title"]}),
+                    hint=one_line(a.get("hint", ""), 80),
+                    keys=letter.upper(),
+                    off=a.get("off", ""),
+                )
+            )
         if r.get("open"):
-            run, does = lambda: app.go(Step(self.place, self.chat, self.plugin, self.id_, r["title"], (*self.path, r["id"]))), "open"
+            run, does = (
+                lambda: app.go(Step(self.place, self.chat, self.plugin, self.id_, r["title"], (*self.path, r["id"]))),
+                "open",
+            )
         elif picture and picture.get("url"):
             run, does = menu[0].run, "large"
         else:
             run, does = (lambda: self.menu(None)) if menu else None, "choose"
         sep = f"  {app.signs['sep'].strip()}  "
-        return {"kind": "link", "name": f"row {r['id']}", "label": r["title"], "value": sep.join(f"{k} {v}" for k, v in (r.get("facts") or {}).items()), "under": [about] if about else [], "hint": about if len(about) > (self.size.width or 80) - 10 else "", "menu": menu, "run": run, "does": does,
-                "sign": (app.signs["picture"], "$muted") if picture else None}
+        return {
+            "kind": "link",
+            "name": f"row {r['id']}",
+            "label": r["title"],
+            "value": sep.join(f"{k} {v}" for k, v in (r.get("facts") or {}).items()),
+            "under": [about] if about else [],
+            "hint": about if len(about) > (self.size.width or 80) - 10 else "",
+            "menu": menu,
+            "run": run,
+            "does": does,
+            "sign": (app.signs["picture"], "$muted") if picture else None,
+        }
 
     def large(self, p: dict[str, Any]) -> None:
         """This one, with those of the other rows beside it."""
         app: Any = self.app
-        all_ = [r["picture"] for e in super().body() if e["kind"] == "rows" for r in e["rows"] if (r.get("picture") or {}).get("url")]
+        all_ = [
+            r["picture"]
+            for e in super().body()
+            if e["kind"] == "rows"
+            for r in e["rows"]
+            if (r.get("picture") or {}).get("url")
+        ]
         at = all_.index(p) if p in all_ else 0
-        app.push_screen(app.viewer_of([Shown(x["url"], one_line(x["label"] or x["tag"], 80), one_line(x["tag"], 90)) for x in all_[at:] + all_[:at]]))
+        app.push_screen(
+            app.viewer_of(
+                [
+                    Shown(x["url"], one_line(x["label"] or x["tag"], 80), one_line(x["tag"], 90))
+                    for x in all_[at:] + all_[:at]
+                ]
+            )
+        )
 
     # --- the buttons ---
 
@@ -115,7 +161,7 @@ class Step(OfPlugin):
         if same < len(self.path):
             app.back_to(app.pages.index(self) - len(self.path) + same + 1)
         for n in range(same, len(to)):
-            app.go(Step(self.place, self.chat, self.plugin, self.id_, got["page"]["path"][n], to[:n + 1]))
+            app.go(Step(self.place, self.chat, self.plugin, self.id_, got["page"]["path"][n], to[: n + 1]))
 
     def commands(self) -> list[Command]:
         row = self.chosen_row()
@@ -131,8 +177,21 @@ class Stepping(Carding):
         chat = self.chat_id if of == "chat" and self.chat.info else None
         if of == "chat" and not chat or of == "workspace" and (not self.workspace or self.workspace["locked"]):
             return []
-        return [Command(f"page {p['id']} {g['id']}", group, one_line(g["label"], 80), lambda p=p, g=g: self.go_only(Step(self.workspace_id, chat, p["id"], g["id"], g["label"])), hint=one_line(p["name"], 60), words=f"page {p['id']}", slash=[f"{p['id']}:{g['id']}"])
-                for p in self.plugins if p.get("enabled") and p.get("ready") and plugin in ("", p["id"]) for g in p.get("pages") or [] if g["of"] == of]
+        return [
+            Command(
+                f"page {p['id']} {g['id']}",
+                group,
+                one_line(g["label"], 80),
+                lambda p=p, g=g: self.go_only(Step(self.workspace_id, chat, p["id"], g["id"], g["label"])),
+                hint=one_line(p["name"], 60),
+                words=f"page {p['id']}",
+                slash=[f"{p['id']}:{g['id']}"],
+            )
+            for p in self.plugins
+            if p.get("enabled") and p.get("ready") and plugin in ("", p["id"])
+            for g in p.get("pages") or []
+            if g["of"] == of
+        ]
 
     def open_steps(self: Any) -> None:
         """The only page of a plugin, or a list when there are several."""

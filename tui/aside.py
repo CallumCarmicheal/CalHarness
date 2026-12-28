@@ -35,14 +35,19 @@ class Aside(Window):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="window tall wide"):
-            yield Label(Content.assemble("On the side", ("  Nothing here becomes part of the chat", "$muted")), classes="window-title")
+            yield Label(
+                Content.assemble("On the side", ("  Nothing here becomes part of the chat", "$muted")),
+                classes="window-title",
+            )
             yield Log()
             yield Static(id="aside-busy")
             yield Input(placeholder="Ask more", id="aside-box")
             with Horizontal(classes="buttons"):
                 yield Button("Keep as a chat", id="aside-keep", compact=True)
                 yield Button("Throw away", id="aside-drop", compact=True)
-            yield Label("Enter ask   Ctrl+S keep as a chat   Esc stop, then put away. /aside brings it back", classes="hint")
+            yield Label(
+                "Enter ask   Ctrl+S keep as a chat   Esc stop, then put away. /aside brings it back", classes="hint"
+            )
 
     def on_mount(self) -> None:
         self.query_one("#aside-box").focus()
@@ -52,7 +57,11 @@ class Aside(Window):
 
     def tick(self) -> None:
         for line in self.query("#aside-busy").results(Static):  # None while it closes.
-            line.update(Content.styled(f"Working on it  {duration(time.monotonic() - self.since)}" if self.chat.running else "", "$muted"))
+            line.update(
+                Content.styled(
+                    f"Working on it  {duration(time.monotonic() - self.since)}" if self.chat.running else "", "$muted"
+                )
+            )
 
     @work(exclusive=True, group="aside")
     async def follow(self) -> None:
@@ -116,7 +125,10 @@ class Aside(Window):
     @on(AskCard.Answered)
     async def _answered(self, event: AskCard.Answered) -> None:
         event.stop()
-        if await self._send("approve", {"call_id": event.call, **event.body}) is None or event.body["decision"] == "hold":
+        if (
+            await self._send("approve", {"call_id": event.call, **event.body}) is None
+            or event.body["decision"] == "hold"
+        ):
             for card in self.query(AskCard):
                 card.failed()
 

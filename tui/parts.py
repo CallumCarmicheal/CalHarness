@@ -24,16 +24,83 @@ from .fences import with_cards
 from .making import Making, running, titled
 from .pictures import Gallery, Shown, of_extras, of_part
 
-UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "folder": "▸", "open": "▾", "shut": "▸", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "robot": "◆", "dots": "┊", "left": "«", "right": "»", "list": "≡", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
-ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "folder": "+", "open": "-", "shut": "+", "made": "*", "block": "#", "note": ">", "next": ">", "me": ">", "sep": "-", "robot": "@", "dots": ":", "left": "<", "right": ">", "list": "=", "busy": "|/-\\"}
+UNICODE = {
+    "run": "●",
+    "done": "✓",
+    "bad": "✗",
+    "ask": "?",
+    "wait": "○",
+    "think": "✻",
+    "file": "▤",
+    "picture": "▣",
+    "folder": "▸",
+    "open": "▾",
+    "shut": "▸",
+    "made": "✦",
+    "block": "▦",
+    "note": "↳",
+    "next": "↪",
+    "me": "›",
+    "sep": "·",
+    "robot": "◆",
+    "dots": "┊",
+    "left": "«",
+    "right": "»",
+    "list": "≡",
+    "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏",
+}
+ASCII = {
+    "run": "*",
+    "done": "+",
+    "bad": "x",
+    "ask": "?",
+    "wait": "o",
+    "think": "~",
+    "file": "=",
+    "picture": "#",
+    "folder": "+",
+    "open": "-",
+    "shut": "+",
+    "made": "*",
+    "block": "#",
+    "note": ">",
+    "next": ">",
+    "me": ">",
+    "sep": "-",
+    "robot": "@",
+    "dots": ":",
+    "left": "<",
+    "right": ">",
+    "list": "=",
+    "busy": "|/-\\",
+}
 MOST = 200  # Lines of one result. More is seen in the browser.
 
 
 class CodeColours(HighlightTheme):
     STYLES = {
-        Token.Comment: "$code-c italic", Token.Keyword: "$code-k", Token.Operator.Word: "$code-k", Token.Literal.String: "$code-s", Token.String: "$code-s", Token.Number: "$code-n", Token.Literal.Number: "$code-n",
-        Token.Keyword.Constant: "$code-n", Token.Name.Function: "$code-f", Token.Name.Function.Magic: "$code-f", Token.Name.Decorator: "$code-f", Token.Name.Class: "$code-t", Token.Name.Builtin: "$code-t", Token.Keyword.Type: "$code-t",
-        Token.Name.Tag: "$code-k", Token.Name.Attribute: "$code-t", Token.Generic.Deleted: "$danger", Token.Generic.Inserted: "$good", Token.Generic.Heading: "bold", Token.Generic.Subheading: "$muted", Token.Generic.Strong: "bold", Token.Generic.Emph: "italic",
+        Token.Comment: "$code-c italic",
+        Token.Keyword: "$code-k",
+        Token.Operator.Word: "$code-k",
+        Token.Literal.String: "$code-s",
+        Token.String: "$code-s",
+        Token.Number: "$code-n",
+        Token.Literal.Number: "$code-n",
+        Token.Keyword.Constant: "$code-n",
+        Token.Name.Function: "$code-f",
+        Token.Name.Function.Magic: "$code-f",
+        Token.Name.Decorator: "$code-f",
+        Token.Name.Class: "$code-t",
+        Token.Name.Builtin: "$code-t",
+        Token.Keyword.Type: "$code-t",
+        Token.Name.Tag: "$code-k",
+        Token.Name.Attribute: "$code-t",
+        Token.Generic.Deleted: "$danger",
+        Token.Generic.Inserted: "$good",
+        Token.Generic.Heading: "bold",
+        Token.Generic.Subheading: "$muted",
+        Token.Generic.Strong: "bold",
+        Token.Generic.Emph: "italic",
     }
 
 
@@ -44,7 +111,10 @@ class Fence(MarkdownFence):
     def highlight(cls, code: str, language: str, ansi: bool = False, dark: bool = False) -> Content:
         name = (language or "").split()[0] if (language or "").strip() else ""
         if name.startswith("openui"):
-            return Content.assemble(("▦ Visual reply", "$accent"), (f"  {len(code.splitlines())} lines. It can be seen in the browser.", "$muted"))
+            return Content.assemble(
+                ("▦ Visual reply", "$accent"),
+                (f"  {len(code.splitlines())} lines. It can be seen in the browser.", "$muted"),
+            )
         return highlight(code, language=name or "text", theme=CodeColours)
 
 
@@ -64,7 +134,7 @@ class Prose(Markdown):
         before, self.shown = self.shown, text
         if text.startswith(before) and before:
             self.stream = self.stream or Markdown.get_stream(self)
-            await self.stream.write(text[len(before):])
+            await self.stream.write(text[len(before) :])
         else:
             await self.settle()
             await self.update(text)
@@ -83,7 +153,12 @@ def diff_of(text: str, most: int = MOST) -> Content:
 
 def cut(lines: list[Content], most: int = MOST) -> Content:
     more = len(lines) - most
-    return Content("\n").join([*lines[:most], *([Content.styled(f"… {more} more lines, in the browser", "$muted italic")] if more > 0 else [])])
+    return Content("\n").join(
+        [
+            *lines[:most],
+            *([Content.styled(f"… {more} more lines, in the browser", "$muted italic")] if more > 0 else []),
+        ]
+    )
 
 
 def pretty(text: str) -> str:
@@ -98,7 +173,9 @@ def arguments(input: dict[str, Any]) -> Content:
     lines: list[Content] = []
     for key, value in input.items():
         text = clean(value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)).split("\n")
-        lines += [Content.assemble((clean(key), "$code-f"), ("  ", ""), text[0])] + [Content("  " + t) for t in text[1:]]
+        lines += [Content.assemble((clean(key), "$code-f"), ("  ", ""), text[0])] + [
+            Content("  " + t) for t in text[1:]
+        ]
     return cut(lines or [Content.styled("No arguments", "$muted")])
 
 
@@ -148,9 +225,9 @@ class Said(Vertical):
             else:
                 await self.mount(new)
                 self.pieces.append(new)
-        for old in self.pieces[len(wanted):]:
+        for old in self.pieces[len(wanted) :]:
             await old.remove()
-        del self.pieces[len(wanted):]
+        del self.pieces[len(wanted) :]
 
     async def settle(self) -> None:
         for piece in self.pieces:
@@ -192,25 +269,52 @@ class Step(Static):
         took = duration(part.get("seconds"))
         head = "Thinking" if self.live and not took else f"Thought for {took}" if took else "Thought"
         text = clean(part.get("text", "")).strip()
-        about = one_line(part["summary"]) if part.get("summary") else one_line(text.split("\n")[-1]) if self.live else ""
-        line = Content.assemble((f"{signs['think']} ", "$accent" if self.live else "$muted"), (head, "$muted"), (f"  {about}" if about and not self.open else "", "$muted italic"))
-        return Content("\n").join([line, *(Content.styled("  " + t, "$muted") for t in text.split("\n"))]) if self.open and text else line
+        about = (
+            one_line(part["summary"]) if part.get("summary") else one_line(text.split("\n")[-1]) if self.live else ""
+        )
+        line = Content.assemble(
+            (f"{signs['think']} ", "$accent" if self.live else "$muted"),
+            (head, "$muted"),
+            (f"  {about}" if about and not self.open else "", "$muted italic"),
+        )
+        return (
+            Content("\n").join([line, *(Content.styled("  " + t, "$muted") for t in text.split("\n"))])
+            if self.open and text
+            else line
+        )
 
     def _call(self, signs: dict[str, str]) -> Content:
         part, status = self.part, self.part.get("status")
         sign, colour, state = {
-            "waiting": ("wait", "$muted", "waiting"), "approval": ("ask", "$accent", "needs your answer"), "running": ("run", "$accent", "running"), "done": ("done", "$good", ""),
-            "error": ("bad", "$danger", "failed"), "denied": ("bad", "$danger", "not allowed"), "cancelled": ("bad", "$muted", "stopped"),
+            "waiting": ("wait", "$muted", "waiting"),
+            "approval": ("ask", "$accent", "needs your answer"),
+            "running": ("run", "$accent", "running"),
+            "done": ("done", "$good", ""),
+            "error": ("bad", "$danger", "failed"),
+            "denied": ("bad", "$danger", "not allowed"),
+            "cancelled": ("bad", "$muted", "stopped"),
         }.get(str(status), ("wait", "$muted", str(status)))
         input = part.get("input") or part.get("args") or {}
         took = duration(part.get("seconds")) if (part.get("seconds") or 0) >= 1 else ""
         asked = part.get("server") == "user" and part.get("tool") == "ask_user"
-        name, about = ("Question", one_line((part.get("ask") or {}).get("text") or input.get("question") or "")) if asked else (clean(part.get("tool") or part.get("name")), brief(input))
+        name, about = (
+            ("Question", one_line((part.get("ask") or {}).get("text") or input.get("question") or ""))
+            if asked
+            else (clean(part.get("tool") or part.get("name")), brief(input))
+        )
         if asked and (part.get("answers") or {}).get("answer") not in (None, "") and status != "denied":
             given = part["answers"]["answer"]
             about += f"  {signs['me']} {one_line(', '.join(given) if isinstance(given, list) else given)}"
         tail = f" {signs['sep']} ".join(t for t in (state, took, "changed by you" if part.get("changed") else "") if t)
-        line = Content.assemble((f"{signs[sign]} ", colour), (name, "$ink"), (f"  {tail}" if tail else "", "$danger" if sign == "bad" and status != "cancelled" else "$accent" if sign == "ask" else "$muted"), (f"  {about}", "$muted"))
+        line = Content.assemble(
+            (f"{signs[sign]} ", colour),
+            (name, "$ink"),
+            (
+                f"  {tail}" if tail else "",
+                "$danger" if sign == "bad" and status != "cancelled" else "$accent" if sign == "ask" else "$muted",
+            ),
+            (f"  {about}", "$muted"),
+        )
         if not self.open:
             return line
         out = [line]
@@ -219,10 +323,15 @@ class Step(Static):
         elif not asked:
             out.append(arguments(input) if isinstance(input, dict) else Content(clean(input)))
         if part.get("result"):
-            out += [Content.styled("Result", "$muted bold"), cut([Content.styled(t, "$muted") for t in clean(pretty(part["result"])).split("\n")])]
+            out += [
+                Content.styled("Result", "$muted bold"),
+                cut([Content.styled(t, "$muted") for t in clean(pretty(part["result"])).split("\n")]),
+            ]
         if part.get("images") and not self.app.pictures.on:  # type: ignore[attr-defined]
             out.append(Content.styled(f"{signs['picture']} {len(part['images'])} pictures, in the browser", "$muted"))
-        return Content("\n").join([out[0], *(Content("\n").join([Content("  ") + row for row in block.split("\n")]) for block in out[1:])])
+        return Content("\n").join(
+            [out[0], *(Content("\n").join([Content("  ") + row for row in block.split("\n")]) for block in out[1:])]
+        )
 
 
 class MessageView(Vertical):
@@ -256,12 +365,22 @@ class MessageView(Vertical):
         out: list[tuple[str, dict[str, Any]]] = []
         for part in self.message["parts"]:
             kind = part.get("type")
-            if kind in ("text", "reasoning") and not part.get("text", "").strip() or kind == "context" and (part.get("quiet") or not (part.get("title") or part.get("about") or part.get("goal"))):
+            if (
+                kind in ("text", "reasoning")
+                and not part.get("text", "").strip()
+                or kind == "context"
+                and (part.get("quiet") or not (part.get("title") or part.get("about") or part.get("goal")))
+            ):
                 out.append(("none", part))  # Keeps the numbers of the parts.
             elif kind == "image" and self.app.pictures.on and of_part(part, ""):  # type: ignore[attr-defined]
                 out.append(("none", part))  # It is there itself.
             elif kind == "text":
-                out.append(("mine" if self.message["role"] == "user" else "said" if self._drawn(part["text"]) else "prose", part))
+                out.append(
+                    (
+                        "mine" if self.message["role"] == "user" else "said" if self._drawn(part["text"]) else "prose",
+                        part,
+                    )
+                )
             elif kind == "reasoning" and self.app.options["thoughts"] == "hidden":  # type: ignore[attr-defined]
                 out.append(("none", part))
             else:
@@ -271,21 +390,30 @@ class MessageView(Vertical):
     def _drawn(self, text: str) -> bool:
         """Whether there are visual blocks in it, and they are to be drawn here."""
         low, app = text.lower(), self.app
-        visual, live = app.options["visuals"] == "drawn" and ("root" in text or "openui" in low), ("live" in low or "<svg" in low) and app.lives.on  # type: ignore[attr-defined]
-        return (visual or live) and any(p.kind == "visual" and visual or p.kind == "live" and live for p in openui.split(text))
+        visual, live = (
+            app.options["visuals"] == "drawn" and ("root" in text or "openui" in low),
+            ("live" in low or "<svg" in low) and app.lives.on,
+        )  # type: ignore[attr-defined]
+        return (visual or live) and any(
+            p.kind == "visual" and visual or p.kind == "live" and live for p in openui.split(text)
+        )
 
     def prose(self, part: dict[str, Any]) -> str:
         text = self.app.named(part["text"])  # type: ignore[attr-defined]
         if not (cards := self.app.cards_of(self.message)):  # type: ignore[attr-defined]
             return text
-        return with_cards(text, next(n for n, p in enumerate(self.message["parts"]) if p is part), cards, self.app.signs["block"])  # type: ignore[attr-defined]
+        return with_cards(
+            text, next(n for n, p in enumerate(self.message["parts"]) if p is part), cards, self.app.signs["block"]
+        )  # type: ignore[attr-defined]
 
     def _make(self, kind: str, part: dict[str, Any], live: bool) -> Widget:
         options = self.app.options  # type: ignore[attr-defined]
         if kind == "prose":
             return Prose(self.prose(part))
         if kind == "said":
-            return Said(self.message, next(n for n, p in enumerate(self.message["parts"]) if p is part), self.prose(part), live)
+            return Said(
+                self.message, next(n for n, p in enumerate(self.message["parts"]) if p is part), self.prose(part), live
+            )
         if kind == "step":
             usual = options["thoughts" if part["type"] == "reasoning" else "tools"] == "open"
             return Step(part, live, usual if self.open is None else self.open)
@@ -304,9 +432,11 @@ class MessageView(Vertical):
         of = part.get("type")
         name = one_line(part.get("name") or part.get("tag") or "")
         said = {
-            "image": f"{signs['picture']} {name or 'Picture'}", "made": f"{signs['made']} {name or 'A picture'}, still being made",
+            "image": f"{signs['picture']} {name or 'Picture'}",
+            "made": f"{signs['made']} {name or 'A picture'}, still being made",
             "file": f"{signs['file']} {name}  {tokens((part.get('size') or len(part.get('text', ''))) / 3.7)} tokens",
-            "context": f"{signs['note']} {one_line(part.get('title') or part.get('goal') or 'About something above', 120)}", "worked": f"{signs['done']} {one_line(part.get('text', ''))}",
+            "context": f"{signs['note']} {one_line(part.get('title') or part.get('goal') or 'About something above', 120)}",
+            "worked": f"{signs['done']} {one_line(part.get('text', ''))}",
         }.get(str(of), f"{signs['block']} {of}")
         return Content.styled(said, "$muted")
 
@@ -337,9 +467,9 @@ class MessageView(Vertical):
             else:
                 await self.mount(new, before=self.foot)
                 self.pieces.append((kind, new))
-        for _, widget in self.pieces[len(wanted):]:
+        for _, widget in self.pieces[len(wanted) :]:
             await widget.remove()
-        del self.pieces[len(wanted):]
+        del self.pieces[len(wanted) :]
         seen = [(kind, widget) for kind, widget in self.pieces if kind != "none"]
         for (before, _), (_, widget) in zip(seen, seen[1:]):  # A line of room between the steps and what is said.
             widget.set_class(before not in ("prose", "said"), "after")
@@ -383,35 +513,82 @@ class MessageView(Vertical):
                 await self.seen[at].show(shown)
             else:
                 self.seen[at] = Gallery(shown)
-                await self.mount(self.seen[at], **({"before": next(iter(self.query(Making)), self.foot)} if at < 0 else {"after": self.pieces[at][1]}))  # type: ignore[arg-type]
+                await self.mount(
+                    self.seen[at],
+                    **(
+                        {"before": next(iter(self.query(Making)), self.foot)}
+                        if at < 0
+                        else {"after": self.pieces[at][1]}
+                    ),
+                )  # type: ignore[arg-type]
 
     def draw_foot(self) -> None:
         signs, m, out = self.app.signs, self.message, []  # type: ignore[attr-defined]
         for n, card in enumerate(self.app.cards_of(m)):  # type: ignore[attr-defined]
             if m["parts"][card["part"]].get("type") == "tool":  # Those of a text stand in it.
                 panel = card["panel"] or {"title": "This card", "about": card.get("error", "")}
-                out.append(Content.assemble((f"{signs['block']} {one_line(panel['title'], 80)}", "$accent underline"), (f"  {one_line(panel.get('problem') or panel.get('about') or '', 160)}", "$muted")).stylize(Style.from_meta({"@click": f"app.open_card('{m['id']}', {n})"})))
+                out.append(
+                    Content.assemble(
+                        (f"{signs['block']} {one_line(panel['title'], 80)}", "$accent underline"),
+                        (f"  {one_line(panel.get('problem') or panel.get('about') or '', 160)}", "$muted"),
+                    ).stylize(Style.from_meta({"@click": f"app.open_card('{m['id']}', {n})"}))
+                )
         for extra in m.get("extras") or []:
             if extra["status"] == "running":
                 continue  # See making.py.
             if self.app.pictures.on and extra["images"] and extra["status"] != "running" and not extra.get("note"):  # type: ignore[attr-defined]
                 continue  # They are there themselves, with their names.
-            state = "did not work" if extra["status"] == "error" else (f"{len(extra['images'])} pictures" if len(extra["images"]) != 1 else "1 picture")
+            state = (
+                "did not work"
+                if extra["status"] == "error"
+                else (f"{len(extra['images'])} pictures" if len(extra["images"]) != 1 else "1 picture")
+            )
             note = one_line(extra.get("note") or "", 120)
-            out.append(Content.assemble((f"{signs['made']} ", "$accent"), one_line(extra["title"], 80), (f"  {state}" + (f"  #{extra['tag']}" if extra.get("tag") else "") + (f"  {note}" if note else ""), "$muted")))
+            out.append(
+                Content.assemble(
+                    (f"{signs['made']} ", "$accent"),
+                    one_line(extra["title"], 80),
+                    (
+                        f"  {state}"
+                        + (f"  #{extra['tag']}" if extra.get("tag") else "")
+                        + (f"  {note}" if note else ""),
+                        "$muted",
+                    ),
+                )
+            )
         if m.get("error"):
             out.append(Content.styled(f"{signs['bad']} {clean(m['error'])}", "$danger"))
         usage = m.get("usage") or {}
         if m["role"] == "assistant" and m["status"] == "done":
-            nothing = not any(p.get("type") == "tool" or p.get("type") == "text" and p["text"].strip() for p in m["parts"])
-            said = "This reply reached the token limit, or the context of the model is full." if usage.get("finish_reason") == "length" else "Stopped at the limit for tool steps in one reply. /continue gives it more." if usage.get("finish_reason") == "max_steps" else "The model returned an empty reply." if nothing else ""
+            nothing = not any(
+                p.get("type") == "tool" or p.get("type") == "text" and p["text"].strip() for p in m["parts"]
+            )
+            said = (
+                "This reply reached the token limit, or the context of the model is full."
+                if usage.get("finish_reason") == "length"
+                else "Stopped at the limit for tool steps in one reply. /continue gives it more."
+                if usage.get("finish_reason") == "max_steps"
+                else "The model returned an empty reply."
+                if nothing
+                else ""
+            )
             if said:
                 out.append(Content.styled(said, "$muted"))
         if usage.get("left_out"):
-            out.append(Content.styled(f"The {usage['left_out']} oldest messages no longer fit and were left out of this request.", "$muted"))
+            out.append(
+                Content.styled(
+                    f"The {usage['left_out']} oldest messages no longer fit and were left out of this request.",
+                    "$muted",
+                )
+            )
         for undone, words in ((False, "Changed"), (True, "Put back")):
             if paths := sorted({c["path"] for c in m.get("changes") or [] if c["undone"] is undone}):
-                out.append(Content.assemble((f"{signs['note']} {words} {len(paths)} file{'' if len(paths) == 1 else 's'}", "$ink"), (f"  {one_line(', '.join(paths), 160)}", "$muted")))
+                out.append(
+                    Content.assemble(
+                        (f"{signs['note']} {words} {len(paths)} file{'' if len(paths) == 1 else 's'}", "$ink"),
+                        (f"  {one_line(', '.join(paths), 160)}", "$muted"),
+                    )
+                )
         facts = []
         if m["status"] in ("stopped", "interrupted"):
             facts.append("Stopped" if m["status"] == "stopped" else "Cut off")
@@ -419,7 +596,12 @@ class MessageView(Vertical):
             facts.append(f"version {self.versions.index(m['id']) + 1} of {len(self.versions)}")
         if m.get("pinned"):
             facts.append("pinned")
-        if m["role"] == "assistant" and self.app.options["show_model"] and m["status"] != "streaming" and m.get("model"):  # type: ignore[attr-defined]
+        if (
+            m["role"] == "assistant"
+            and self.app.options["show_model"]
+            and m["status"] != "streaming"
+            and m.get("model")
+        ):  # type: ignore[attr-defined]
             facts.append(self.app.name_of(m["model"]))  # type: ignore[attr-defined]
             if speed := (m.get("usage") or {}).get("tokens_per_second"):
                 facts.append(f"{speed:.0f} tokens/s")
@@ -428,7 +610,14 @@ class MessageView(Vertical):
         if m.get("compact"):
             n = m["compact"]
             size = f"  {tokens(n['before'])} → {tokens(n['after'])} tokens" if n.get("before") else ""
-            out.append(Content.styled(f"{signs['note']} " + ("Older notes" if m.get("old_notes") else "The model has notes on everything above") + size, "$muted italic"))
+            out.append(
+                Content.styled(
+                    f"{signs['note']} "
+                    + ("Older notes" if m.get("old_notes") else "The model has notes on everything above")
+                    + size,
+                    "$muted italic",
+                )
+            )
         self.foot.display = bool(out)
         self.foot.update(Content("\n").join(out))
 
@@ -491,7 +680,12 @@ class Log(VerticalScroll):
             await view.remove()
         del self.views[same:]
         for view, message in zip(self.views, shown):
-            if view.message != message or view.versions != versions[message["id"]] or view.message["status"] == "streaming" or any(isinstance(w, Prose) and w.stream for _, w in view.pieces):
+            if (
+                view.message != message
+                or view.versions != versions[message["id"]]
+                or view.message["status"] == "streaming"
+                or any(isinstance(w, Prose) and w.stream for _, w in view.pieces)
+            ):
                 await view.show(message, versions[message["id"]])
         new = [MessageView(m, versions[m["id"]], self.open) for m in shown[same:]]
         if new:
@@ -514,7 +708,10 @@ class Log(VerticalScroll):
         self._loading = True
         try:
             start = max(0, self.hidden - self.AT_ONCE)
-            new, first = [MessageView(m, versions[m["id"]], self.open) for m in path[start:self.hidden]], self.views[0] if self.views else None
+            new, first = (
+                [MessageView(m, versions[m["id"]], self.open) for m in path[start : self.hidden]],
+                self.views[0] if self.views else None,
+            )
             away = (first.virtual_region.y - self.scroll_y) if first else 0
             await self.mount_all(new, after=self.more)
             self.views[:0] = new
@@ -561,7 +758,12 @@ class Log(VerticalScroll):
                 return  # The size changed once more.
             if self._reading and self._reading[0].is_attached:
                 view, line = self._reading
-                self.scroll_to(y=view.virtual_region.y + min(line, max(0, view.virtual_region.height - 1)), animate=False, immediate=True, force=True)
+                self.scroll_to(
+                    y=view.virtual_region.y + min(line, max(0, view.virtual_region.height - 1)),
+                    animate=False,
+                    immediate=True,
+                    force=True,
+                )
             self._moves = 0
 
         self.call_after_refresh(lambda: self.call_after_refresh(back))

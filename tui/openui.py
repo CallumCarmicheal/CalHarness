@@ -168,7 +168,11 @@ def _kinds(text: str) -> dict[str, tuple[Param, ...]]:
             return Kind("object", keys=params("}"))
         word = words[at]
         at += 1
-        return Kind(word) if word in ("any", "component", "string", "number", "boolean") else Kind("enum", tuple(word.split("|")))
+        return (
+            Kind(word)
+            if word in ("any", "component", "string", "number", "boolean")
+            else Kind("enum", tuple(word.split("|")))
+        )
 
     parts = {}
     while at < len(words):
@@ -235,7 +239,12 @@ def _plain_strings(code: str) -> str:
     """Code between three quotes becomes a string on one line."""
     if "'''" not in code and '"""' not in code:
         return code
-    return re.sub(r'"(?:[^"\\\n]|\\.)*"(?!")|(\'\'\'|""")(.*?)(?:\1|\Z)', lambda m: json.dumps(re.sub(r"\A\n|\n\Z", "", m[2]), ensure_ascii=False) if m[1] else m[0], code, flags=re.S)
+    return re.sub(
+        r'"(?:[^"\\\n]|\\.)*"(?!")|(\'\'\'|""")(.*?)(?:\1|\Z)',
+        lambda m: json.dumps(re.sub(r"\A\n|\n\Z", "", m[2]), ensure_ascii=False) if m[1] else m[0],
+        code,
+        flags=re.S,
+    )
 
 
 def _icons(code: str) -> str:
@@ -247,7 +256,15 @@ def _icons(code: str) -> str:
         nonlocal fresh
         whole, first, fresh = m[0], fresh, False
         if m[1]:
-            return f"Icon({m[1]})" if first and m[2] and open_ and open_[-1][0] == open_[-1][1] and re.fullmatch(r'"[a-zA-Z][a-zA-Z0-9-]*"', m[1]) else whole
+            return (
+                f"Icon({m[1]})"
+                if first
+                and m[2]
+                and open_
+                and open_[-1][0] == open_[-1][1]
+                and re.fullmatch(r'"[a-zA-Z][a-zA-Z0-9-]*"', m[1])
+                else whole
+            )
         if whole.endswith("("):
             open_.append([_ICON_AT.get(m[3] or "", -1), 0])
             fresh = True
@@ -309,11 +326,14 @@ def _closed(code: str) -> tuple[str, bool]:
 # --- words ------------------------------------------------------------------------
 
 Token = tuple[str, Any]
-_WORD = re.compile(r"""
+_WORD = re.compile(
+    r"""
     (?P<gap>[ \t\r]+|\#[^\n]*|//[^\n]*) | (?P<text>"(?:[^"\\]|\\.)*(?:"|\\?\Z)) | (?P<other>'(?:[^'\\]|\\.)*(?:'|\\?\Z))
   | (?P<number>-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]*)?) | (?P<state>\$[A-Za-z_][A-Za-z0-9_]*) | (?P<call>@[A-Za-z_][A-Za-z0-9_]*) | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
   | (?P<sign>==|!=|>=|<=|&&?|\|\|?|[\n()\[\]{},:=!<>.?+*/%-])
-""", re.X | re.S)
+""",
+    re.X | re.S,
+)
 _VALUE_BEFORE = {"number", "text", "name", "type", "state", "call", "value", ")", "]"}
 
 
@@ -344,14 +364,28 @@ def _words(code: str) -> list[Token]:
         if kind == "text":
             out.append(("text", _text(said)))
         elif kind == "other":
-            out.append(("text", re.sub(r"\\(.?)", lambda e: {"n": "\n", "t": "\t"}.get(e[1], e[1]), said[1:-1] if len(said) > 1 and said[-1] == "'" else said[1:], flags=re.S)))
+            out.append(
+                (
+                    "text",
+                    re.sub(
+                        r"\\(.?)",
+                        lambda e: {"n": "\n", "t": "\t"}.get(e[1], e[1]),
+                        said[1:-1] if len(said) > 1 and said[-1] == "'" else said[1:],
+                        flags=re.S,
+                    ),
+                )
+            )
         elif kind == "number":
             if said[0] == "-" and out and out[-1][0] in _VALUE_BEFORE:
                 out.append(("-", None))
                 said = said[1:]
             out.append(("number", _number(said)))
         elif kind == "name":
-            out.append(("value", {"true": True, "false": False, "null": None}[said]) if said in ("true", "false", "null") else ("type" if said[0].isupper() else "name", said))
+            out.append(
+                ("value", {"true": True, "false": False, "null": None}[said])
+                if said in ("true", "false", "null")
+                else ("type" if said[0].isupper() else "name", said)
+            )
         elif kind in ("state", "call"):
             out.append((kind, said if kind == "state" else said[1:]))
         elif kind == "sign":
@@ -488,7 +522,27 @@ class _Expression:
 
 
 # Steps of a button, and what else the page has functions for.
-STEPS = {"ToAssistant", "OpenUrl", "Run", "Set", "Reset", "Count", "First", "Last", "Sum", "Avg", "Min", "Max", "Sort", "Filter", "Round", "Abs", "Floor", "Ceil", "Each"}
+STEPS = {
+    "ToAssistant",
+    "OpenUrl",
+    "Run",
+    "Set",
+    "Reset",
+    "Count",
+    "First",
+    "Last",
+    "Sum",
+    "Avg",
+    "Min",
+    "Max",
+    "Sort",
+    "Filter",
+    "Round",
+    "Abs",
+    "Floor",
+    "Ceil",
+    "Each",
+}
 
 
 # --- the tree ---------------------------------------------------------------------
@@ -558,7 +612,12 @@ class _Builder:
         if name in STEPS:
             return self.later(f"@{name}")
         if at:
-            self.bad("unknown-function", name, "", f'Unknown function "@{name}": not a built-in or action step. The call evaluates to null')
+            self.bad(
+                "unknown-function",
+                name,
+                "",
+                f'Unknown function "@{name}": not a built-in or action step. The call evaluates to null',
+            )
             return None
         if name not in PARTS:
             self.bad("unknown-component", name, "", f'Unknown component "{name}" — not found in catalog or builtins')
@@ -576,7 +635,12 @@ class _Builder:
                     continue
             props[param.name] = value
         if len(args) > len(params):
-            self.bad("excess-args", name, "", f"{name} takes {len(params)} arg(s), got {len(args)} ({len(args) - len(params)} excess dropped)")
+            self.bad(
+                "excess-args",
+                name,
+                "",
+                f"{name} takes {len(params)} arg(s), got {len(args)} ({len(args) - len(params)} excess dropped)",
+            )
         lacks = False
         for param in params:
             if param.needed and props.get(param.name) is None:
@@ -584,8 +648,17 @@ class _Builder:
                     props[param.name] = param.usual
                     continue
                 there = param.name in props
-                self.bad("null-required" if there else "missing-required", name, f"/{param.name}",
-                         (f'required field "/{param.name}" cannot be null' if there else f'missing required field "/{param.name}"') + f" — signature: {_SAID[name]}")
+                self.bad(
+                    "null-required" if there else "missing-required",
+                    name,
+                    f"/{param.name}",
+                    (
+                        f'required field "/{param.name}" cannot be null'
+                        if there
+                        else f'missing required field "/{param.name}"'
+                    )
+                    + f" — signature: {_SAID[name]}",
+                )
                 lacks = True
         return None if lacks or dropped else Node(name, props)
 
@@ -597,7 +670,17 @@ class _Builder:
             return {"steps": [s for one in steps if isinstance(one, dict) for s in one.get("steps", ())]}
         first = values[0] if values else None
         text = "" if first is None or first is LATER else str(first)
-        return {"steps": [{"do": "open", "url": text} if name == "OpenUrl" else {"do": "say", "text": text, "context": values[1] if len(values) > 1 and values[1] is not LATER else None}]}
+        return {
+            "steps": [
+                {"do": "open", "url": text}
+                if name == "OpenUrl"
+                else {
+                    "do": "say",
+                    "text": text,
+                    "context": values[1] if len(values) > 1 and values[1] is not LATER else None,
+                }
+            ]
+        }
 
     def check(self, value: Any, kind: Kind, part: str, path: str) -> Any:
         """The value as far as it is what is wanted there. _BAD when nothing of it is."""
@@ -605,12 +688,22 @@ class _Builder:
             return value
 
         def wrong(wanted: str) -> Any:
-            got = f'component "{value.name}"' if isinstance(value, Node) else json.dumps(value) if kind.name == "enum" else _type(value)
+            got = (
+                f'component "{value.name}"'
+                if isinstance(value, Node)
+                else json.dumps(value)
+                if kind.name == "enum"
+                else _type(value)
+            )
             self.bad("type-mismatch", part, path, f'field "{path}" expects {wanted} but got {got}')
             return _BAD
 
         if isinstance(value, Node):
-            return value if kind.name == "component" else wrong({"list": "array", "enum": "string"}.get(kind.name, kind.name))
+            return (
+                value
+                if kind.name == "component"
+                else wrong({"list": "array", "enum": "string"}.get(kind.name, kind.name))
+            )
         if kind.name == "component":
             return wrong("a component")
         if kind.name == "enum":
@@ -636,7 +729,14 @@ class _Builder:
                     value[key.name] = key.usual
                     continue
                 there = key.name in value
-                self.bad("null-required" if there else "missing-required", part, f"{path}/{key.name}", f'required field "{path}/{key.name}" cannot be null' if there else f'missing required field "{path}/{key.name}"')
+                self.bad(
+                    "null-required" if there else "missing-required",
+                    part,
+                    f"{path}/{key.name}",
+                    f'required field "{path}/{key.name}" cannot be null'
+                    if there
+                    else f'missing required field "{path}/{key.name}"',
+                )
                 lacks = True
         for key in kind.keys:
             if key.name not in value:
@@ -653,7 +753,17 @@ class _Builder:
 
 
 def _type(value: Any) -> str:
-    return "array" if isinstance(value, list) else "boolean" if isinstance(value, bool) else "number" if isinstance(value, (int, float)) else "string" if isinstance(value, str) else "object"
+    return (
+        "array"
+        if isinstance(value, list)
+        else "boolean"
+        if isinstance(value, bool)
+        else "number"
+        if isinstance(value, (int, float))
+        else "string"
+        if isinstance(value, str)
+        else "object"
+    )
 
 
 def _size(value: Any, known: dict[int, int]) -> int:
@@ -662,7 +772,11 @@ def _size(value: Any, known: dict[int, int]) -> int:
         if id(value) not in known:
             known[id(value)] = 1 + sum(_size(v, known) for v in value.props.values())
         return known[id(value)]
-    return sum(_size(v, known) for v in (value.values() if isinstance(value, dict) else value)) if isinstance(value, (dict, list)) else 0
+    return (
+        sum(_size(v, known) for v in (value.values() if isinstance(value, dict) else value))
+        if isinstance(value, (dict, list))
+        else 0
+    )
 
 
 def _is_part(name: str, lines: dict[str, tuple[Any, ...]]) -> bool:
@@ -682,13 +796,21 @@ def read(code: str, done: bool = True) -> Reply:
         text, whole = _closed(_without_comments(_icons(_plain_strings(clean(code)))))
         lines = {name: _Expression(words).read() for name, words in _lines(_words(text)).items()}
         b = _Builder(lines, not whole)
-        entry = "root" if "root" in lines else next((n for n, said in lines.items() if n[0] != "$" and said[:2] == ("call", "Card") and not said[3]), None)
+        entry = (
+            "root"
+            if "root" in lines
+            else next(
+                (n for n, said in lines.items() if n[0] != "$" and said[:2] == ("call", "Card") and not said[3]), None
+            )
+        )
         root = b.named(entry) if entry else None
         reply = Reply(root if isinstance(root, Node) else None, b.problems, whole)
         if entry and not reply.root and not _is_part(entry, lines):
             reply.problems.append(Problem("root does not evaluate to a component", "no-root", "Card"))
         elif not reply.root and entry != "root" and lines:
-            reply.problems.append(Problem("No root statement, and no statement calls the root component Card", "no-root", "Card"))
+            reply.problems.append(
+                Problem("No root statement, and no statement calls the root component Card", "no-root", "Card")
+            )
         reply.problems += [Problem(f'"{name}" is used but never defined.', "unresolved", name) for name in b.missing]
         if _size(reply.root, {}) > MOST:
             raise TooMuch("The block has too many parts to be shown here.")
@@ -729,7 +851,11 @@ def labels(root: Node | None) -> tuple[dict[str, str], dict[str, dict[str, str]]
         if node.name == "FormControl" and isinstance(inner, Node) and isinstance(inner.get("name"), str):
             fields[inner.props["name"]] = str(node.get("label"))
         if isinstance(name, str) and isinstance(items, list):
-            options[name] = {str(i.get("value") if i.get("value") is not None else i.get("name")): str(i.get("label")) for i in items if isinstance(i, Node) and i.get("label")}
+            options[name] = {
+                str(i.get("value") if i.get("value") is not None else i.get("name")): str(i.get("label"))
+                for i in items
+                if isinstance(i, Node) and i.get("label")
+            }
     return fields, options
 
 
@@ -800,7 +926,14 @@ def wrong(value: Any, rules: Any) -> str:
             return "Please enter a valid email"
         if rule == "url" and not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9+.-]*:\S+", text or ""):
             return "Please enter a valid URL"
-        number = next((float(m[0]) for v in (value if isinstance(value, list) else [value]) if (m := re.match(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)", str(v)))), None)
+        number = next(
+            (
+                float(m[0])
+                for v in (value if isinstance(value, list) else [value])
+                if (m := re.match(r"\s*[+-]?(?:\d+\.?\d*|\.\d+)", str(v)))
+            ),
+            None,
+        )
         if rule == "numeric" and number is None:
             return "Must be a number"
         if rule == "min" and number is not None and number < given:
@@ -835,7 +968,10 @@ def picture(src: Any) -> str:
 
 
 def as_csv(rows: list[list[str]]) -> str:
-    return "\r\n".join(",".join(f'"{c.replace(chr(34), chr(34) * 2)}"' if re.search(r'[",\r\n]', c) else c for c in row) for row in rows)
+    return "\r\n".join(
+        ",".join(f'"{c.replace(chr(34), chr(34) * 2)}"' if re.search(r'[",\r\n]', c) else c for c in row)
+        for row in rows
+    )
 
 
 # --- where the blocks of a text are -----------------------------------------------
@@ -876,7 +1012,7 @@ def split(text: str) -> list[Piece]:
     """Where the visual blocks of a reply are. Models forget or mislabel the fence, so one that begins with `root = …` counts whatever it is called."""
     if ROOT.match(text):
         end = re.search(r"^\s*(`{3,}|~{3,})\s*$", text, re.M)
-        return [Piece("visual", (text[:end.start()] if end else text).strip(), 0, bool(end))]
+        return [Piece("visual", (text[: end.start()] if end else text).strip(), 0, bool(end))]
     out: list[Piece] = []
     plain: list[str] = []
     lines, at, count = text.split("\n"), 0, 0
@@ -897,13 +1033,17 @@ def split(text: str) -> list[Piece]:
         label = opens[2]
         own = OWN_TEXT.fullmatch(label)
         end = _end_of(lines, at, opens[1], bool(own))
-        body = "\n".join(lines[at + 1:end])
+        body = "\n".join(lines[at + 1 : end])
         if own:
             strong = "`" * max(3, *(len(run) + 1 for run in re.findall("`{3,}", body)), 3)
-            plain += [strong + label, *lines[at + 1:end], *([strong] if end < len(lines) else [])]
+            plain += [strong + label, *lines[at + 1 : end], *([strong] if end < len(lines) else [])]
             at = end + 1
             continue
-        live = re.fullmatch(r"(?i)html[-_.]?live|live[-_.]?html", label) or re.fullmatch(r"(?i)svg|xml", label) and re.match(r"(?i)\s*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*<svg[\s>]", body, re.S)
+        live = (
+            re.fullmatch(r"(?i)html[-_.]?live|live[-_.]?html", label)
+            or re.fullmatch(r"(?i)svg|xml", label)
+            and re.match(r"(?i)\s*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*<svg[\s>]", body, re.S)
+        )
         if re.fullmatch(r"(?i)openui(?:-?lang)?", label) or ROOT.match(body):
             flush()
             out.append(Piece("visual", body.strip(), count, end < len(lines)))
@@ -911,10 +1051,10 @@ def split(text: str) -> list[Piece]:
             continue
         if live:
             flush()
-            out.append(Piece("live", body, count, end < len(lines), "\n".join(lines[at:end + 1])))
+            out.append(Piece("live", body, count, end < len(lines), "\n".join(lines[at : end + 1])))
             count, at = count + 1, end + 1
             continue
-        plain += lines[at:end + 1]
+        plain += lines[at : end + 1]
         at = end + 1
     flush()
     return out

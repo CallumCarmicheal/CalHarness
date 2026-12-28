@@ -38,8 +38,10 @@ def shown(p: Picture) -> str:
     if p.shot[0][2] != "sixel":
         return ""
     line = p.shot[1].fine[len(p.shot[1].fine) * 3 // 4]
-    r, g, b = read_sixel("\x1bP" + "".join(x.text for x in line).split("\x1bP", 1)[1].split("\x1b\\")[0] + "\x1b\\").getpixel((p.size.width * 5, 10))
-    return min(COLOURS, key=lambda c: sum(abs(int(c[i:i + 2], 16) - v) for i, v in ((1, r), (3, g), (5, b))))
+    r, g, b = read_sixel(
+        "\x1bP" + "".join(x.text for x in line).split("\x1bP", 1)[1].split("\x1b\\")[0] + "\x1b\\"
+    ).getpixel((p.size.width * 5, 10))
+    return min(COLOURS, key=lambda c: sum(abs(int(c[i : i + 2], 16) - v) for i, v in ((1, r), (3, g), (5, b))))
 
 
 def with_moving(client, folder: Path, *files: bytes, after: str = "") -> str:
@@ -48,13 +50,25 @@ def with_moving(client, folder: Path, *files: bytes, after: str = "") -> str:
     for n, f in enumerate(files):
         (folder / f"a file {n}.gif").write_bytes(f)
     all = ", ".join(json.dumps((folder / f"a file {n}.gif").as_uri()) for n in range(len(files)))
-    chat, _ = reply_with(client, "```openui\nroot = Card([g])\ng = ImageGallery([" + ", ".join(f'{{src: {src}, alt: "Number {n}"}}' for n, src in enumerate(all.split(", "))) + "])\n```\n\n" + after)
+    chat, _ = reply_with(
+        client,
+        "```openui\nroot = Card([g])\ng = ImageGallery(["
+        + ", ".join(f'{{src: {src}, alt: "Number {n}"}}' for n, src in enumerate(all.split(", ")))
+        + "])\n```\n\n"
+        + after,
+    )
     return chat
 
 
 async def ready(s: Screen, count: int = 1) -> list[Picture]:
     s.app.pictures.can = "sixel"
-    await s.until(lambda: len(found := list(s.app.main.query(Picture))) == count and all(p.last and not p.waits and (not p.shot or p.shot[0][2] == "sixel") for p in found), "the pictures")
+    await s.until(
+        lambda: (
+            len(found := list(s.app.main.query(Picture))) == count
+            and all(p.last and not p.waits and (not p.shot or p.shot[0][2] == "sixel") for p in found)
+        ),
+        "the pictures",
+    )
     return list(s.app.main.query(Picture))
 
 
@@ -71,7 +85,8 @@ def test_only_lines_that_change_are_others(way):
     if way == "sixel":
         said, over = a.fine[-1], a.fine[-1].over()
         assert over.cell_length == said.cell_length == 20 and over.plain is said.plain
-        assert "".join(x.text for x in said).replace(" " * 20, "", 1) == "".join(x.text for x in over)  # All but the wiping.
+        # All but the wiping.
+        assert "".join(x.text for x in said).replace(" " * 20, "", 1) == "".join(x.text for x in over)
     same = [x is y for x, y in zip(a.fine, b.fine, strict=True)]
     assert same[0] and not same[-1] and bool(a.send) == (way == "kitty")
     assert Film(moving(lasts=0), Look(20, 8), way, "#000000", (10, 20), 1.0)._make(0).lasts == 0.1

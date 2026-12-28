@@ -10,19 +10,40 @@ from .client import Client, Failed
 
 def parser() -> argparse.ArgumentParser:
     where = argparse.ArgumentParser(add_help=False)
-    where.add_argument("--server", default=argparse.SUPPRESS, metavar="ADDRESS", help="where CalHarness runs, such as https://192.168.1.20:8766 (or CALHARNESS_URL)")
-    where.add_argument("--certificate", default=argparse.SUPPRESS, metavar="FILE", help="its certificate, if this computer does not trust it by itself (or CALHARNESS_CERTIFICATE)")
-    out = argparse.ArgumentParser(prog="calharness", description="CalHarness in the terminal. Without a command it opens the app.", parents=[where])
+    where.add_argument(
+        "--server",
+        default=argparse.SUPPRESS,
+        metavar="ADDRESS",
+        help="where CalHarness runs, such as https://192.168.1.20:8766 (or CALHARNESS_URL)",
+    )
+    where.add_argument(
+        "--certificate",
+        default=argparse.SUPPRESS,
+        metavar="FILE",
+        help="its certificate, if this computer does not trust it by itself (or CALHARNESS_CERTIFICATE)",
+    )
+    out = argparse.ArgumentParser(
+        prog="calharness",
+        description="CalHarness in the terminal. Without a command it opens the app.",
+        parents=[where],
+    )
     out.add_argument("-c", "--continue", dest="last", action="store_true", help="open the chat that was used last")
     out.add_argument("--chat", metavar="ID", help="open this chat")
     todo = out.add_subparsers(dest="todo", metavar="")
-    one = todo.add_parser("ask", parents=[where], help="one question, and the answer as text", description="Asks one question and writes the answer. Text from a pipe goes along. Tools that would have to be allowed are refused.")
+    one = todo.add_parser(
+        "ask",
+        parents=[where],
+        help="one question, and the answer as text",
+        description="Asks one question and writes the answer. Text from a pipe goes along. Tools that would have to be allowed are refused.",
+    )
     one.add_argument("text", nargs="*", help="the question")
     one.add_argument("-m", "--model", help="the id of the model")
     one.add_argument("--json", action="store_true", help="the answer with what is known about it, as JSON")
     one.add_argument("--save", action="store_true", help="keep the chat. Otherwise it is a temporary one")
     one.add_argument("--chat", metavar="ID", help="go on with this chat")
-    one.add_argument("-c", "--continue", dest="last", action="store_true", help="go on with the chat that was used last")
+    one.add_argument(
+        "-c", "--continue", dest="last", action="store_true", help="go on with the chat that was used last"
+    )
     todo.add_parser("login", parents=[where], help="sign in")
     todo.add_parser("logout", parents=[where], help="sign out here")
     return out
@@ -66,7 +87,9 @@ def main() -> int:
             return 1
         from .app import Terminal
 
-        app = Terminal(Client(getattr(args, "server", ""), getattr(args, "certificate", "")), chat=args.chat, last=args.last)
+        app = Terminal(
+            Client(getattr(args, "server", ""), getattr(args, "certificate", "")), chat=args.chat, last=args.last
+        )
         if app.options["pictures"] in ("auto", "sixel"):
             from .terminal import ask
 

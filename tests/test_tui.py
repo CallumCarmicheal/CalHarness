@@ -60,7 +60,10 @@ class Screen:
             if met():
                 return
             await asyncio.sleep(0.03)
-        raise AssertionError(f"{what} did not come. On the screen:\n" + "\n".join(t.rstrip() for t in self.text().split("\n") if t.strip()))
+        raise AssertionError(
+            f"{what} did not come. On the screen:\n"
+            + "\n".join(t.rstrip() for t in self.text().split("\n") if t.strip())
+        )
 
     async def press(self, *keys: str) -> None:
         await self.pilot.press(*keys)
@@ -82,7 +85,15 @@ class Screen:
         await self.until(lambda: text in self.text(), repr(text), most)
 
     async def done(self) -> None:
-        await self.until(lambda: self.app.chat.path and self.app.chat.path[-1]["role"] == "assistant" and not self.app.chat.running and not self.app.redraw.is_set(), "the end of the reply")
+        await self.until(
+            lambda: (
+                self.app.chat.path
+                and self.app.chat.path[-1]["role"] == "assistant"
+                and not self.app.chat.running
+                and not self.app.redraw.is_set()
+            ),
+            "the end of the reply",
+        )
         await self.pilot.pause(0.1)
 
 
@@ -108,20 +119,39 @@ def play(client, story, size=(120, 36), signed_in=True, **given) -> None:
 
 # --- without a screen ---
 
+
 def test_the_colours_are_those_of_the_page():
     source = (ROOT / "web/src/themes.ts").read_text("utf-8")
-    page = {i: (n, a, b) for i, n, a, b in re.findall(r'^  (\w+): theme\("([^"]+)", "([0-9a-f ]+)", "([0-9a-f ]+)"\),', source, re.M)}
+    page = {
+        i: (n, a, b)
+        for i, n, a, b in re.findall(r'^  (\w+): theme\("([^"]+)", "([0-9a-f ]+)", "([0-9a-f ]+)"\),', source, re.M)
+    }
     assert page == THEMES and len(page) > 20
     for id in THEMES:
         for dark in (True, False):
             c = colours(id, dark)
-            assert contrast(c["text"], c["bg"]) >= 4.5 and contrast(c["muted"], c["side"]) >= 4.4 and contrast(c["accent"], c["side"]) >= 4.4, (id, dark)
+            assert (
+                contrast(c["text"], c["bg"]) >= 4.5
+                and contrast(c["muted"], c["side"]) >= 4.4
+                and contrast(c["accent"], c["side"]) >= 4.4
+            ), (id, dark)
 
 
 def test_a_slash_is_a_command_only_at_the_start():
-    assert read_slash("/model gemma") == ("model", "gemma") and read_slash("/") == ("", None) and read_slash("/forge:draw a cat") == ("forge:draw", "a cat")
+    assert (
+        read_slash("/model gemma") == ("model", "gemma")
+        and read_slash("/") == ("", None)
+        and read_slash("/forge:draw a cat") == ("forge:draw", "a cat")
+    )
     assert all(read_slash(t) is None for t in ("/usr/bin", "and/or", " /model", "/ model", "hello"))
-    known = [Command(n, "", t, slash=s) for n, t, s in (("a", "Regenerate the last reply", ["retry", "regenerate"]), ("b", "Rename this chat", ["rename", "title"]), ("c", "New chat", ["new", "clear"]))]
+    known = [
+        Command(n, "", t, slash=s)
+        for n, t, s in (
+            ("a", "Regenerate the last reply", ["retry", "regenerate"]),
+            ("b", "Rename this chat", ["rename", "title"]),
+            ("c", "New chat", ["new", "clear"]),
+        )
+    ]
     assert [c.id for c in matching(known, "re")] == ["b", "a"] or [c.id for c in matching(known, "re")] == ["a", "b"]
     assert [c.id for c in matching(known, "clear")] == ["c"] and [c.id for c in matching(known, "title")] == ["b"]
     assert [c.id for _, cs in find(known, "last reply") for c in cs] == ["a"]
@@ -133,20 +163,43 @@ def test_text_from_outside_gives_the_terminal_no_commands():
 
 def test_the_state_of_a_chat_follows_the_events():
     def message(id, parent, role, text):
-        return {"id": id, "parent_id": parent, "role": role, "status": "done", "parts": [{"type": "text", "text": text}]}
+        return {
+            "id": id,
+            "parent_id": parent,
+            "role": role,
+            "status": "done",
+            "parts": [{"type": "text", "text": text}],
+        }
 
     chat = Chat()
-    chat.take({"type": "state", "chat": {"active_leaf_id": "d"}, "messages": [message("a", None, "user", "x"), message("b", "a", "assistant", "one"), message("d", "a", "assistant", "")], "running": "d", "queue": []})
+    chat.take(
+        {
+            "type": "state",
+            "chat": {"active_leaf_id": "d"},
+            "messages": [
+                message("a", None, "user", "x"),
+                message("b", "a", "assistant", "one"),
+                message("d", "a", "assistant", ""),
+            ],
+            "running": "d",
+            "queue": [],
+        }
+    )
     assert [m["id"] for m in chat.path] == ["a", "d"]
     chat.take({"type": "delta", "message_id": "d", "index": 0, "kind": "text", "text": "Hel"})
     chat.take({"type": "delta", "message_id": "d", "index": 0, "kind": "text", "text": "lo"})
-    chat.take({"type": "part", "message_id": "d", "index": 2, "part": {"type": "tool", "status": "approval", "call_id": "1"}})
+    chat.take(
+        {"type": "part", "message_id": "d", "index": 2, "part": {"type": "tool", "status": "approval", "call_id": "1"}}
+    )
     assert chat.path[-1]["parts"][0]["text"] == "Hello" and chat.waiting["call_id"] == "1"
     assert path_of([{"id": "a", "parent_id": "b"}, {"id": "b", "parent_id": "a"}], "a")  # A circle ends.
 
 
 def test_addresses():
-    assert tidy_address("127.0.0.1:8765") == "http://127.0.0.1:8765" and tidy_address("https://Box.lan:8766/#/chat/1") == "https://box.lan:8766"
+    assert (
+        tidy_address("127.0.0.1:8765") == "http://127.0.0.1:8765"
+        and tidy_address("https://Box.lan:8766/#/chat/1") == "https://box.lan:8766"
+    )
     for bad in ("ftp://x", "http://me:secret@box", ""):
         with pytest.raises(Failed):
             tidy_address(bad)
@@ -158,9 +211,17 @@ def test_the_options_file(home):
     options.set("text_width", 90)
     text = options.file.read_text("utf-8")
     assert all(f"\n{key} = " in text for key in CHOICES) and all(f"\n{key} = " in text for key in KEYS)
-    options.file.write_text('theme = "nord"\ntext_width = 5\nnonsense = 1\n[keys]\nnew = "ctrl+t"\nstop = []\nfly = ["a"]\n', "utf-8")
+    options.file.write_text(
+        'theme = "nord"\ntext_width = 5\nnonsense = 1\n[keys]\nnew = "ctrl+t"\nstop = []\nfly = ["a"]\n', "utf-8"
+    )
     again = Options()
-    assert again["theme"] == "nord" and again["text_width"] == 110 and again.keys["new"] == ["ctrl+t"] and again.keys["stop"] == [] and len(again.problems) == 3
+    assert (
+        again["theme"] == "nord"
+        and again["text_width"] == 110
+        and again.keys["new"] == ["ctrl+t"]
+        and again.keys["stop"] == []
+        and len(again.problems) == 3
+    )
     options.file.write_text("theme = [", "utf-8")  # A file with a mistake is said, and never written over.
     broken = Options()
     with pytest.raises(OSError):
@@ -169,6 +230,7 @@ def test_the_options_file(home):
 
 
 # --- on the screen ---
+
 
 def test_signing_in_keeps_a_session_and_no_password(client, home):
     async def story(s: Screen):
@@ -200,11 +262,14 @@ def test_signing_in_keeps_a_session_and_no_password(client, home):
 
 def test_a_password_that_is_typed_at_once_never_shows(client):
     """As a password manager does it."""
+
     async def story(s: Screen):
         await s.until(lambda: isinstance(s.app.screen, SignIn), "the sign-in")
         for key in [*MAIL.replace("@", "\0").replace(".", "\1"), "tab", *PASSWORD]:
             name = {"\0": "at", "\1": "full_stop", " ": "space"}.get(key, key)
-            s.app.post_message(events.Key(name, {"at": "@", "full_stop": ".", "space": " "}.get(name, key if len(key) == 1 else None)))
+            s.app.post_message(
+                events.Key(name, {"at": "@", "full_stop": ".", "space": " "}.get(name, key if len(key) == 1 else None))
+            )
         await s.until(lambda: s.app.screen.query_one("#password", Input).value == PASSWORD, "the password")
         assert s.app.screen.query_one("#login", Input).value == MAIL and PASSWORD not in s.text()
 
@@ -212,7 +277,10 @@ def test_a_password_that_is_typed_at_once_never_shows(client):
 
 
 def test_the_list_of_sessions_says_terminal():
-    assert browser_of("CalHarness-Terminal (Windows)") == "Terminal on Windows" and browser_of("CalHarness-Terminal (Linux)") == "Terminal on Linux"
+    assert (
+        browser_of("CalHarness-Terminal (Windows)") == "Terminal on Windows"
+        and browser_of("CalHarness-Terminal (Linux)") == "Terminal on Linux"
+    )
 
 
 def test_a_message_and_its_reply(client):
@@ -274,7 +342,9 @@ def test_allowing_and_refusing(client, tmp_path, keys, status):
     state = client.state(client.call("GET", "/api/chats")[0]["id"])
     call = next(p for p in server_path(state)[-1]["parts"] if p["type"] == "tool")
     assert call["status"] == status
-    assert (state["chat"]["overrides"].get("tool_policy") or {}) == ({"images": {"list_images": "allow"}} if keys == "2" else {})
+    assert (state["chat"]["overrides"].get("tool_policy") or {}) == (
+        {"images": {"list_images": "allow"}} if keys == "2" else {}
+    )
 
 
 def test_who_is_writing_is_not_interrupted(client):
@@ -321,7 +391,11 @@ def test_a_question_of_the_model(client):
         await s.done()
 
     play(client, story)
-    call = next(p for p in server_path(client.state(client.call("GET", "/api/chats")[0]["id"]))[-1]["parts"] if p["type"] == "tool")
+    call = next(
+        p
+        for p in server_path(client.state(client.call("GET", "/api/chats")[0]["id"]))[-1]["parts"]
+        if p["type"] == "tool"
+    )
     assert call["status"] == "done" and any(o in json.dumps(call["answers"]) for o in ("Red", "Blue"))
 
 
@@ -338,7 +412,9 @@ def test_commands_with_a_slash(client):
         await s.press(*"Better", "enter")
         await s.shows("Better")
         await s.press("slash", *"zzz", "enter")
-        await s.until(lambda: any("no command /zzz" in str(n.message) for n in s.app._notifications), "the word about it")
+        await s.until(
+            lambda: any("no command /zzz" in str(n.message) for n in s.app._notifications), "the word about it"
+        )
         assert s.app.query_one(Box).text == "/zzz"
         await s.press("ctrl+c")
         await s.press("slash", *"re", "escape")  # Puts the list away and leaves the text.
@@ -449,17 +525,31 @@ def test_every_size_of_the_window(client):
             await s.pilot.resize_terminal(width, height)
             await s.pilot.pause(0.05)
             box = s.app.query_one(Box)
-            assert box.region.height >= 1 and s.app.screen.region.contains_region(box.region), (width, height, box.region)
+            assert box.region.height >= 1 and s.app.screen.region.contains_region(box.region), (
+                width,
+                height,
+                box.region,
+            )
             assert s.app.query_one("#status").region.bottom <= height
             assert all(len(row) <= width for row in s.text().split("\n"))
             assert s.app.query_one("#side").has_class("shown") == (width >= 100), width
             assert s.app.query_one("#right").has_class("shown") == (width >= 160), width
-            assert box.region.right >= width - 2 - (34 if width >= 160 else 0), (width, box.region)  # It takes all the room there is.
-            for opened in (Look(s.app.options, lambda *_: None), Palette(s.app.commands()), Line("A title", note="A note")):
+            # It takes all the room there is.
+            assert box.region.right >= width - 2 - (34 if width >= 160 else 0), (width, box.region)
+            for opened in (
+                Look(s.app.options, lambda *_: None),
+                Palette(s.app.commands()),
+                Line("A title", note="A note"),
+            ):
                 s.app.push_screen(opened)
                 await s.pilot.pause()
                 field = opened.query("Input, OptionList").first()
-                assert field.region.height >= 1 and opened.region.contains_region(field.region), (width, height, type(opened).__name__, field.region)
+                assert field.region.height >= 1 and opened.region.contains_region(field.region), (
+                    width,
+                    height,
+                    type(opened).__name__,
+                    field.region,
+                )
                 opened.dismiss(None)
                 await s.pilot.pause()
         await s.press("escape")
@@ -480,7 +570,10 @@ def test_the_card_fits_small_windows(client):
             await s.pilot.resize_terminal(*size)
             await s.pilot.pause(0.1)
             choices, box = s.app.query_one("#ask-choices"), s.app.query_one(Box)
-            assert s.app.screen.region.contains_region(choices.region) and choices.region.height >= 2, (size, choices.region)
+            assert s.app.screen.region.contains_region(choices.region) and choices.region.height >= 2, (
+                size,
+                choices.region,
+            )
             assert s.app.screen.region.contains_region(box.region) and box.region.height, (size, box.region)
         await s.press("escape")
         await s.until(lambda: not s.app.chat.running, "the stop")
@@ -541,7 +634,15 @@ def test_the_look_changes_at_once_and_is_kept(client):
         assert s.app.get_css_variables()["bg"] == colours("nord", False)["bg"] != before
         assert s.app.query_one("#log").styles.background.hex.lower() == colours("nord", False)["bg"]
         for key, (_, _, kind, _) in CHOICES.items():  # Each of them, with every value.
-            for value in kind if isinstance(kind, list) and key != "status" else [True, False] if kind is bool else list(kind) if isinstance(kind, tuple) else []:
+            for value in (
+                kind
+                if isinstance(kind, list) and key != "status"
+                else [True, False]
+                if kind is bool
+                else list(kind)
+                if isinstance(kind, tuple)
+                else []
+            ):
                 s.app.screen._set(key, value)
                 await s.pilot.pause()
 
@@ -619,6 +720,7 @@ def test_the_picture_of_a_reply_in_markdown_is_drawn_in_the_colours_of_the_theme
 
 # --- for scripts ---
 
+
 def run(client, *words: str, piped: str = "", monkeypatch=None, capsys=None) -> tuple[int, str, str]:
     monkeypatch.setattr(sys, "stdin", io.StringIO(piped))
     args = parser().parse_args(["ask", *words])
@@ -642,7 +744,11 @@ def test_ask(client, monkeypatch, capsys):
     assert code == 0 and out.strip() and client.call("GET", "/api/chats") == []
     code, out, _ = run(client, "--json", "--save", "markdown", monkeypatch=monkeypatch, capsys=capsys)
     found = json.loads(out)
-    assert code == 0 and found["status"] == "done" and text_of(server_path(client.state(found["chat"]))[-1]) == found["text"]
+    assert (
+        code == 0
+        and found["status"] == "done"
+        and text_of(server_path(client.state(found["chat"]))[-1]) == found["text"]
+    )
     client.call("PATCH", "/api/servers/images", {"enabled": True})
     client.wait_server("images")
     client.call("PUT", "/api/permissions", {"server": "images", "tool": "list_images", "policy": "ask"})
@@ -652,16 +758,31 @@ def test_ask(client, monkeypatch, capsys):
 
 def test_the_command_line(client, home):
     def start(*words: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-m", "tui", "--server", client.base, *words], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=40, check=False)
+        return subprocess.run(
+            [sys.executable, "-m", "tui", "--server", client.base, *words],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            stdin=subprocess.DEVNULL,
+            timeout=40,
+            check=False,
+        )
 
     assert (asked := start("ask", "hello")).returncode == 2 and "calharness login" in asked.stderr
     assert (bare := start()).returncode == 1 and "needs a terminal" in bare.stderr
-    gone = subprocess.run([sys.executable, "-m", "tui", "ask", "hello", "--server", "http://127.0.0.1:9"], cwd=ROOT, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=40, check=False)
+    gone = subprocess.run(
+        [sys.executable, "-m", "tui", "ask", "hello", "--server", "http://127.0.0.1:9"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=40,
+        check=False,
+    )
     assert gone.returncode == 1 and "does not answer" in gone.stderr and "Traceback" not in gone.stderr
 
 
 def test_it_takes_nothing_from_the_server_code():
     for file in (ROOT / "tui").glob("*.py"):
         assert not re.search(r"^\s*(from|import) server\b", file.read_text("utf-8"), re.M), file
-
-

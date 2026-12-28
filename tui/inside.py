@@ -46,7 +46,9 @@ class Inside(Placing):
     def visuals(self: Any, message: str | None = None) -> list[Visual | Live]:
         """The blocks of a message, or those of the last one that has any."""
         for view in reversed(self.main.query_one(Log).views):
-            if message in (None, view.message["id"]) and (found := [w for w in view.query("Visual, Live") if isinstance(w, (Visual, Live))]):
+            if message in (None, view.message["id"]) and (
+                found := [w for w in view.query("Visual, Live") if isinstance(w, (Visual, Live))]
+            ):
                 return found
         return []
 
@@ -62,7 +64,8 @@ class Inside(Placing):
         self.chosen = found[0].message["id"]
         self.mark(True)
         visual = next((v for v in found if v.controls or isinstance(v, Live)), found[0])
-        if at := next((n + 1 for n, v in enumerate(found) if (v.message["id"], v.block) == self.left), 0):  # Esc and Tab lead from one live block to the next.
+        # Esc and Tab lead from one live block to the next.
+        if at := next((n + 1 for n, v in enumerate(found) if (v.message["id"], v.block) == self.left), 0):
             visual = found[at % len(found)]
         self.left = None
         self.to_control(visual, visual.controls[0] if visual.controls else None)
@@ -77,7 +80,13 @@ class Inside(Placing):
             return self.say()
         log = self.main.query_one(Log)
         log.release_anchor()
-        self.call_after_refresh(lambda: log.scroll_to_widget(there, animate=False, force=True) if (there := control or visual).is_attached else None)
+        self.call_after_refresh(
+            lambda: (
+                log.scroll_to_widget(there, animate=False, force=True)
+                if (there := control or visual).is_attached
+                else None
+            )
+        )
         self.say()
 
     def leave_inside(self: Any) -> None:
@@ -95,7 +104,13 @@ class Inside(Placing):
             self.leave_inside()
             return key == "escape"
         if isinstance(visual, Live):
-            if key.startswith(("ctrl+", "alt+")) or key == "shift+f10" or len(key) < 4 and key[0] == "f" and key[1:].isdecimal():
+            if (
+                key.startswith(("ctrl+", "alt+"))
+                or key == "shift+f10"
+                or len(key) < 4
+                and key[0] == "f"
+                and key[1:].isdecimal()
+            ):
                 return False  # Those of the app stay its own.
             visual.run.key(key, self.typed)
             return True
@@ -143,7 +158,11 @@ class Inside(Placing):
                 out.append(f"Enter {control.does}")
             if control.turns:
                 out.append(f"← → {control.turns}")
-            out += [f"{c.keys} {c.title.split(',')[0].rstrip('…').lower()}" for c in (control.more() if control.more else []) if c.title.lower() != control.does][:2]
+            out += [
+                f"{c.keys} {c.title.split(',')[0].rstrip('…').lower()}"
+                for c in (control.more() if control.more else [])
+                if c.title.lower() != control.does
+            ][:2]
         return "   ".join([*out, "M more"])
 
     @on(Visual.Used)
@@ -162,14 +181,49 @@ class Inside(Placing):
         out = []
         if control:
             if control.does and control.does not in (c.title.lower() for c in (control.more() if control.more else [])):
-                out.append(Command("use", "Part", one_line(control.does, 60).capitalize(), lambda: self.use_control(visual, control), keys="Enter"))
-            out += [Command(c.id, "Part", c.title, c.run, keys=c.keys) for c in (control.more() if control.more else [])]
+                out.append(
+                    Command(
+                        "use",
+                        "Part",
+                        one_line(control.does, 60).capitalize(),
+                        lambda: self.use_control(visual, control),
+                        keys="Enter",
+                    )
+                )
+            out += [
+                Command(c.id, "Part", c.title, c.run, keys=c.keys) for c in (control.more() if control.more else [])
+            ]
         text = visual.text()
         return [
             *out,
-            *([Command("fix", "Block", "Ask the model to fix it", lambda: self.fix_visual(visual.message["id"], visual.block), keys="F")] if visual.problems and not visual.live else []),
-            Command("copy-text", "Block", "Copy its text", lambda: self.copy(text, "The text is copied"), keys="A", off="" if text else "It has no text"),
-            Command("copy-block", "Block", "Copy its code", lambda: self.copy(clean(visual.code), "The code is copied"), keys="B"),
+            *(
+                [
+                    Command(
+                        "fix",
+                        "Block",
+                        "Ask the model to fix it",
+                        lambda: self.fix_visual(visual.message["id"], visual.block),
+                        keys="F",
+                    )
+                ]
+                if visual.problems and not visual.live
+                else []
+            ),
+            Command(
+                "copy-text",
+                "Block",
+                "Copy its text",
+                lambda: self.copy(text, "The text is copied"),
+                keys="A",
+                off="" if text else "It has no text",
+            ),
+            Command(
+                "copy-block",
+                "Block",
+                "Copy its code",
+                lambda: self.copy(clean(visual.code), "The code is copied"),
+                keys="B",
+            ),
             Command("browser", "Block", "Open the chat in the browser", self.browse, keys="O"),
         ]
 
@@ -187,11 +241,49 @@ class Inside(Placing):
 
     def live_commands(self: Any, live: Live) -> list[Command]:
         return [
-            Command("large", "Block", "As large as the terminal", lambda: self.live_large(live), keys="L", off="" if live.run.runs else "It does not run"),
-            Command("again", "Block", "Start again", lambda: self.action_live_again(live.message["id"], live.block), keys="R", off="It is still being written" if live.live else ""),
-            *([Command("fix", "Block", "Ask the model to fix it", lambda: self.fix_visual(live.message["id"], live.block), keys="F")] if live.problems and not live.live else []),
-            Command("copy-block", "Block", "Copy its code", lambda: self.copy(clean(live.code), "The code is copied"), keys="B"),
-            Command("browser", "Block", "See it in the browser", lambda: self.action_live_browser(live.message["id"], live.block), keys="O"),
+            Command(
+                "large",
+                "Block",
+                "As large as the terminal",
+                lambda: self.live_large(live),
+                keys="L",
+                off="" if live.run.runs else "It does not run",
+            ),
+            Command(
+                "again",
+                "Block",
+                "Start again",
+                lambda: self.action_live_again(live.message["id"], live.block),
+                keys="R",
+                off="It is still being written" if live.live else "",
+            ),
+            *(
+                [
+                    Command(
+                        "fix",
+                        "Block",
+                        "Ask the model to fix it",
+                        lambda: self.fix_visual(live.message["id"], live.block),
+                        keys="F",
+                    )
+                ]
+                if live.problems and not live.live
+                else []
+            ),
+            Command(
+                "copy-block",
+                "Block",
+                "Copy its code",
+                lambda: self.copy(clean(live.code), "The code is copied"),
+                keys="B",
+            ),
+            Command(
+                "browser",
+                "Block",
+                "See it in the browser",
+                lambda: self.action_live_browser(live.message["id"], live.block),
+                keys="O",
+            ),
         ]
 
     def live_of(self: Any, message: str, block: str) -> Live | None:
@@ -274,10 +366,21 @@ class Inside(Placing):
         event.stop()
         visual, action = event.visual, event.action
         if isinstance(action, dict) and "steps" not in action:
-            params, kind = {**(action.get("params") or {}), **{k: action[k] for k in ("url", "context") if action.get(k)}}, action.get("type") or "continue_conversation"
-            steps = [{"do": "open", "url": string_of(params.get("url"))} if kind == "open_url" else {"do": "say", "text": event.label, "context": params.get("context")} if kind == "continue_conversation" else {"do": "", "text": string_of(kind)}]
+            params, kind = (
+                {**(action.get("params") or {}), **{k: action[k] for k in ("url", "context") if action.get(k)}},
+                action.get("type") or "continue_conversation",
+            )
+            steps = [
+                {"do": "open", "url": string_of(params.get("url"))}
+                if kind == "open_url"
+                else {"do": "say", "text": event.label, "context": params.get("context")}
+                if kind == "continue_conversation"
+                else {"do": "", "text": string_of(kind)}
+            ]
         else:
-            steps = action["steps"] if isinstance(action, dict) else [{"do": "say", "text": event.label, "context": None}]
+            steps = (
+                action["steps"] if isinstance(action, dict) else [{"do": "say", "text": event.label, "context": None}]
+            )
         for step in steps:
             if step["do"] == "open":
                 self.ask_link(step["url"])
@@ -299,7 +402,13 @@ class Inside(Placing):
         if not text:
             self.sending = False
             return self.tell("This button says nothing.")
-        extra = "" if context is None or context is openui.LATER else context if isinstance(context, str) else json.dumps(context, ensure_ascii=False, default=str)
+        extra = (
+            ""
+            if context is None or context is openui.LATER
+            else context
+            if isinstance(context, str)
+            else json.dumps(context, ensure_ascii=False, default=str)
+        )
         last = self.chat.path and self.chat.path[-1]["id"] == visual.message["id"]
         self.leave_inside()
         self.leave_message()
@@ -307,7 +416,12 @@ class Inside(Placing):
 
     def quoted(self: Any, visual: Visual) -> dict[str, str]:
         lines = [one_line(x, 400) for x in visual.text().split("\n") if x.strip()]
-        return {"message": visual.message["id"], "card": visual.block, "title": (lines or ["The block that could not be shown"])[0][:200], "text": (" · ".join(lines[1:]) if lines else visual.code)[:400]}
+        return {
+            "message": visual.message["id"],
+            "card": visual.block,
+            "title": (lines or ["The block that could not be shown"])[0][:200],
+            "text": (" · ".join(lines[1:]) if lines else visual.code)[:400],
+        }
 
     def fix_visual(self: Any, message: str, block: str) -> None:
         visual = next((v for v in self.visuals(message) if v.block == block), None)
@@ -318,22 +432,45 @@ class Inside(Placing):
         self.leave_message()
         said = "\n".join(f"- {p}" for p in visual.problems)
         if isinstance(visual, Live):
-            return self.send(f"Your live block failed with this error: {visual.problems[0]}\n\nWrite the whole block again with this corrected.", files=False, context=f"The block in question:\n{visual.code}")
-        self.send(f"Your OpenUI block {'could not be shown' if visual.failed else 'was only partly shown'}. The renderer reported:\n{said}\n\nWrite the whole block again with this corrected.",
-                  files=False, context=f"The block in question:\n{visual.code}", about=self.quoted(visual))
+            return self.send(
+                f"Your live block failed with this error: {visual.problems[0]}\n\nWrite the whole block again with this corrected.",
+                files=False,
+                context=f"The block in question:\n{visual.code}",
+            )
+        self.send(
+            f"Your OpenUI block {'could not be shown' if visual.failed else 'was only partly shown'}. The renderer reported:\n{said}\n\nWrite the whole block again with this corrected.",
+            files=False,
+            context=f"The block in question:\n{visual.code}",
+            about=self.quoted(visual),
+        )
 
     def action_fix_visual(self: Any, message: str, block: str) -> None:
         self.fix_visual(message, block)
 
     # --- fields ---
 
-    def edit_field(self: Any, title: str, kind: str, node: Node, now: Any, choices: list[tuple[str, str]], put: Callable[[Any], None]) -> None:
+    def edit_field(
+        self: Any,
+        title: str,
+        kind: str,
+        node: Node,
+        now: Any,
+        choices: list[tuple[str, str]],
+        put: Callable[[Any], None],
+    ) -> None:
         about = clean(node.get("placeholder") or "")
         if kind == "Select":
             rows = [Command(id, "", name, lambda id=id: put(id), on=id == now) for id, name in choices]
-            return self.push_screen(Palette(rows, title=title), lambda c: self.start(c) if c else None) if rows else self.tell("There is nothing to choose from.")
+            return (
+                self.push_screen(Palette(rows, title=title), lambda c: self.start(c) if c else None)
+                if rows
+                else self.tell("There is nothing to choose from.")
+            )
         if kind == "TextArea":
-            return self.push_screen(Write(title, clean(now or ""), [("ok", "Done")], hint=about, empty=True), lambda a: put(a[1]) if a else None)
+            return self.push_screen(
+                Write(title, clean(now or ""), [("ok", "Done")], hint=about, empty=True),
+                lambda a: put(a[1]) if a else None,
+            )
         if kind == "DatePicker":
             both = node.get("mode") == "range"
             usual = "2027-01-31 to 2027-02-07" if both else "2027-01-31"
@@ -341,30 +478,109 @@ class Inside(Placing):
             def keep(text: str | None) -> None:
                 if text is not None:
                     days = _dates(text, both) or []
-                    put(None if not days else {"from": openui.moment(days[0]), "to": openui.moment(days[1])} if both else openui.moment(days[0]))
-            return self.push_screen(Line(title, spoken(now, both), usual, check=lambda t: "" if not t.strip() or _dates(t.strip(), both) else f"Write it as {usual}", empty=True), keep)
-        of = node.get("type")
-        self.push_screen(Line(title, clean(str(now if now is not None else "")), about, secret=of == "password", empty=True, note="It goes to the model when you send the form, and is not kept anywhere else." if of == "password" else "",
-                              check=(lambda t: "" if not t.strip() or number(t) is not None else "Write a number") if of == "number" else None), lambda text: put(text) if text is not None else None)
+                    put(
+                        None
+                        if not days
+                        else {"from": openui.moment(days[0]), "to": openui.moment(days[1])}
+                        if both
+                        else openui.moment(days[0])
+                    )
 
-    def edit_slider(self: Any, title: str, values: list[float], ends: tuple[float, float], put: Callable[[list[float]], None]) -> None:
+            return self.push_screen(
+                Line(
+                    title,
+                    spoken(now, both),
+                    usual,
+                    check=lambda t: "" if not t.strip() or _dates(t.strip(), both) else f"Write it as {usual}",
+                    empty=True,
+                ),
+                keep,
+            )
+        of = node.get("type")
+        self.push_screen(
+            Line(
+                title,
+                clean(str(now if now is not None else "")),
+                about,
+                secret=of == "password",
+                empty=True,
+                note="It goes to the model when you send the form, and is not kept anywhere else."
+                if of == "password"
+                else "",
+                check=(lambda t: "" if not t.strip() or number(t) is not None else "Write a number")
+                if of == "number"
+                else None,
+            ),
+            lambda text: put(text) if text is not None else None,
+        )
+
+    def edit_slider(
+        self: Any, title: str, values: list[float], ends: tuple[float, float], put: Callable[[list[float]], None]
+    ) -> None:
         def read(text: str) -> list[float]:
-            return sorted(n for x in (text.split(" to ") if len(values) == 2 else [text]) if (n := number(x)) is not None and ends[0] <= n <= ends[1])
-        self.push_screen(Line(title, " to ".join(said(v) for v in values), check=lambda t: "" if len(read(t)) == len(values) else f"Write {'two numbers with to between them' if len(values) == 2 else 'a number'}, from {said(ends[0])} to {said(ends[1])}"), lambda text: put(read(text)) if text else None)
+            return sorted(
+                n
+                for x in (text.split(" to ") if len(values) == 2 else [text])
+                if (n := number(x)) is not None and ends[0] <= n <= ends[1]
+            )
+
+        self.push_screen(
+            Line(
+                title,
+                " to ".join(said(v) for v in values),
+                check=lambda t: (
+                    ""
+                    if len(read(t)) == len(values)
+                    else f"Write {'two numbers with to between them' if len(values) == 2 else 'a number'}, from {said(ends[0])} to {said(ends[1])}"
+                ),
+            ),
+            lambda text: put(read(text)) if text else None,
+        )
 
     def edit_cell(self: Any, title: str, column: dict[str, Any], now: Any, put: Callable[[Any], None]) -> None:
         kind = column.get("type")
         if kind == "select":
-            rows = [Command(str(o.get("value")), "", one_line(o.get("label"), 200), lambda o=o: put(o.get("value")), on=o.get("value") == now) for o in column.get("options") or []]
+            rows = [
+                Command(
+                    str(o.get("value")),
+                    "",
+                    one_line(o.get("label"), 200),
+                    lambda o=o: put(o.get("value")),
+                    on=o.get("value") == now,
+                )
+                for o in column.get("options") or []
+            ]
             return self.push_screen(Palette(rows, title=title), lambda c: self.start(c) if c else None)
         day, count = kind == "date-single", kind == "number"
 
         def keep(text: str | None) -> None:
             if text is not None:
                 n = number(text) if count else None
-                put(openui.moment(date.fromisoformat(text)) if day and text else (int(n) if n.is_integer() else n) if n is not None else text)
-        self.push_screen(Line(title, spoken(now, False) if day else clean(str(now if now is not None else "")), empty=True,
-                              check=lambda t: "" if not t.strip() else "Write it as 2027-01-31" if day and not _dates(t.strip(), False) else "Write a number" if count and number(t) is None else ""), keep)
+                put(
+                    openui.moment(date.fromisoformat(text))
+                    if day and text
+                    else (int(n) if n.is_integer() else n)
+                    if n is not None
+                    else text
+                )
+
+        self.push_screen(
+            Line(
+                title,
+                spoken(now, False) if day else clean(str(now if now is not None else "")),
+                empty=True,
+                check=lambda t: (
+                    ""
+                    if not t.strip()
+                    else "Write it as 2027-01-31"
+                    if day and not _dates(t.strip(), False)
+                    else "Write a number"
+                    if count and number(t) is None
+                    else ""
+                ),
+            ),
+            keep,
+        )
 
 
 def string_of(value: Any) -> str:

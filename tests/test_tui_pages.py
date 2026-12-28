@@ -41,12 +41,18 @@ def forge(monkeypatch):
 def generated(client, forge, count=3) -> tuple[str, str]:
     import time
 
-    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
+    )
     chat = client.new_chat(title="Lighthouses")
     message = client.send(chat, "draw one")
     client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": "```imagegen.positive\na lighthouse\n```"}})
     for _ in range(count):
-        client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "generate", "label": "imagegen.positive", "text": "a lighthouse"})
+        client.call(
+            "POST",
+            f"/api/messages/{message}/plugin",
+            {"plugin": "forge", "action": "generate", "label": "imagegen.positive", "text": "a lighthouse"},
+        )
     end = time.time() + 15
     while any(e["status"] == "running" for e in client.message(chat, message)["extras"]) and time.time() < end:
         time.sleep(0.05)
@@ -60,7 +66,14 @@ def test_generated_images_by_keyboard(client, forge):
         await s.until(lambda: s.app.chat.path, "the chat")
         await s.press("ctrl+x", "v")
         await s.shows("Lighthouses › Generated images")
-        await s.until(lambda: isinstance(s.app.page, Made) and len(s.app.page.query(Picture)) == 3 and all(p.last for p in s.app.page.query(Picture)), "three pictures")
+        await s.until(
+            lambda: (
+                isinstance(s.app.page, Made)
+                and len(s.app.page.query(Picture)) == 3
+                and all(p.last for p in s.app.page.query(Picture))
+            ),
+            "three pictures",
+        )
         page = s.app.page
         assert page.at == 0
         await s.press("right", "right", "right")
@@ -101,9 +114,15 @@ def test_generated_images_of_the_workspace(client, forge):
 
 def shelf(client) -> None:
     client.call("POST", "/api/library/folders", {"path": "Recipes/Old"})
-    client.call("POST", "/api/library", {"name": "bread.md", "folder": "Recipes", "text": "# Bread\n\nFlour, water, **salt**."})
+    client.call(
+        "POST", "/api/library", {"name": "bread.md", "folder": "Recipes", "text": "# Bread\n\nFlour, water, **salt**."}
+    )
     client.call("POST", "/api/library", {"name": "todo.txt", "folder": "", "text": "buy flour"})
-    client.call("POST", "/api/library", {"name": "sample.png", "folder": "", "data": base64.b64encode(drawing(120, 80)).decode()})
+    client.call(
+        "POST",
+        "/api/library",
+        {"name": "sample.png", "folder": "", "data": base64.b64encode(drawing(120, 80)).decode()},
+    )
 
 
 def items(client) -> list[str]:
@@ -158,7 +177,9 @@ def test_the_library_by_keyboard(client, tmp_path):
         await s.press("t")
         await s.shows("Name, such as notes.md")
         await s.press(*"plan", "enter")
-        await s.until(lambda: s.app.screen.query(TextArea) and s.app.screen.id != "_default", "the editor of the new text")
+        await s.until(
+            lambda: s.app.screen.query(TextArea) and s.app.screen.id != "_default", "the editor of the new text"
+        )
         await s.press("escape")
         await s.shows("Recipes › plan.md")
         await s.press("backspace", "a")
@@ -186,7 +207,9 @@ def test_the_library_by_keyboard(client, tmp_path):
         await s.pilot.pause(0.2)
         assert "todo.txt" in items(client)
         await s.press("x", "down", "enter")
-        await s.until(lambda: "todo.txt" not in [w["path"] for k, w in s.app.page.shown if k == "item"], "it to be gone")
+        await s.until(
+            lambda: "todo.txt" not in [w["path"] for k, w in s.app.page.shown if k == "item"], "it to be gone"
+        )
         await s.press("escape")
         assert not s.app.pages and s.app.main.focused.id == "box"
 
@@ -245,7 +268,9 @@ def test_several_files_at_once(client):
         await s.shows("old.txt")
         await go_to(s, "old.txt")
         s.app.page.query_one(Choices).highlighted = 0
-        s.app.page.query_one(Choices).highlighted = [w["path"] if k == "item" else w for k, w in s.app.page.shown].index("old.txt")
+        s.app.page.query_one(Choices).highlighted = [
+            w["path"] if k == "item" else w for k, w in s.app.page.shown
+        ].index("old.txt")
         s.app.page.fill()  # News from the server right after a key.
         assert s.app.page.chosen[1]["path"] == "old.txt"
         await s.press("space")
@@ -291,7 +316,7 @@ def test_cleaning_up(client):
         await s.shows("Nothing is left over.")
 
     play(client, story, chat=chat)
-    assert items(client) == [] and weight(1500) == "2 KB" and weight(3 * 1024 ** 2) == "3.0 MB"
+    assert items(client) == [] and weight(1500) == "2 KB" and weight(3 * 1024**2) == "3.0 MB"
 
 
 @pytest.mark.parametrize(("answer", "left"), [("files", 0), ("yes", 1)])

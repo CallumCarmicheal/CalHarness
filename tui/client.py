@@ -34,13 +34,20 @@ def _env() -> dict[str, str]:
         lines = file.read_text("utf-8-sig").splitlines()
     except OSError:
         return {}
-    pairs = (line.strip().removeprefix("export ").partition("=") for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    pairs = (
+        line.strip().removeprefix("export ").partition("=")
+        for line in lines
+        if "=" in line and not line.lstrip().startswith("#")
+    )
     return {k.strip(): v.strip().strip("\"'") for k, _, v in pairs}
 
 
 def given_address() -> str:
     """CALHARNESS_URL, or the CalHarness of this folder."""
-    return os.environ.get("CALHARNESS_URL") or f"http://127.0.0.1:{os.environ.get('CALHARNESS_PORT') or _env().get('CALHARNESS_PORT') or 8765}"
+    return (
+        os.environ.get("CALHARNESS_URL")
+        or f"http://127.0.0.1:{os.environ.get('CALHARNESS_PORT') or _env().get('CALHARNESS_PORT') or 8765}"
+    )
 
 
 def _chosen() -> Path:
@@ -122,14 +129,21 @@ class Client:
             raise Failed(f"The certificate {certificate} cannot be used: {error}") from None
         system = {"win32": "Windows", "darwin": "Mac OS"}.get(sys.platform, "Linux")
         self.http = httpx2.AsyncClient(
-            base_url=self.address, trust_env=False, verify=verify, cookies=self.sessions.of(self.address), follow_redirects=False,
-            headers={"Origin": self.address, "User-Agent": f"CalHarness-Terminal ({system})"}, timeout=httpx2.Timeout(30, connect=5))
+            base_url=self.address,
+            trust_env=False,
+            verify=verify,
+            cookies=self.sessions.of(self.address),
+            follow_redirects=False,
+            headers={"Origin": self.address, "User-Agent": f"CalHarness-Terminal ({system})"},
+            timeout=httpx2.Timeout(30, connect=5),
+        )
 
     async def close(self) -> None:
         await self.http.aclose()
 
     def _keep(self, response: httpx2.Response | None = None) -> None:
-        for said in response.headers.get_list("set-cookie") if response else []:  # One from the file has no host, and would stay beside the new one or after it was taken back.
+        # One from the file has no host, and would stay beside the new one or after it was taken back.
+        for said in response.headers.get_list("set-cookie") if response else []:
             name = said.partition("=")[0].strip()
             for c in [c for c in self.http.cookies.jar if c.name == name and not c.domain]:
                 self.http.cookies.jar.clear(c.domain, c.path, c.name)
@@ -145,16 +159,26 @@ class Client:
 
     def _unreachable(self, error: Exception) -> Failed:
         if "CERTIFICATE_VERIFY_FAILED" in str(error):
-            return Failed(f"The certificate of {self.address} is not trusted here. Save it from {self.address}/calharness.crt, make sure that it is yours, and name the file with --certificate.")
+            return Failed(
+                f"The certificate of {self.address} is not trusted here. Save it from {self.address}/calharness.crt, make sure that it is yours, and name the file with --certificate."
+            )
         return Failed(f"CalHarness does not answer at {self.address}.")
 
     async def call(self, method: str, path: str, body: Any = None, wait: float = 30) -> Any:
         try:
-            response = await self.http.request(method, f"/api{path}", **({} if method == "GET" else {"json": body if body is not None else {}}), timeout=httpx2.Timeout(wait, connect=5))
+            response = await self.http.request(
+                method,
+                f"/api{path}",
+                **({} if method == "GET" else {"json": body if body is not None else {}}),
+                timeout=httpx2.Timeout(wait, connect=5),
+            )
         except httpx2.HTTPError as error:
             raise self._unreachable(error) from None
         if response.has_redirect_location:
-            raise Failed(f"This address leads elsewhere: {tidy_address(response.headers['location'])}. Start with --server and that one.", response.status_code)
+            raise Failed(
+                f"This address leads elsewhere: {tidy_address(response.headers['location'])}. Start with --server and that one.",
+                response.status_code,
+            )
         if response.status_code >= 400:
             raise self._problem(response)
         if "set-cookie" in response.headers:
@@ -167,7 +191,12 @@ class Client:
     async def load(self, method: str, path: str, body: Any, file: Path) -> int:
         """Writes what comes into a file, never over one that is there, and gives its size. Nothing stays of one that broke off."""
         try:
-            async with self.http.stream(method, f"/api{path}", **({} if method == "GET" else {"json": body}), timeout=httpx2.Timeout(600, connect=5)) as response:
+            async with self.http.stream(
+                method,
+                f"/api{path}",
+                **({} if method == "GET" else {"json": body}),
+                timeout=httpx2.Timeout(600, connect=5),
+            ) as response:
                 if response.status_code != 200:
                     await response.aread()
                     raise self._problem(response)
@@ -212,7 +241,8 @@ class Client:
     async def events(self, path: str) -> AsyncIterator[dict[str, Any]]:
         """Server-sent events. Split by hand, since a chat can contain characters that other splitters take for the end of a line."""
         try:
-            async with self.http.stream("GET", f"/api{path}", timeout=httpx2.Timeout(45, connect=5)) as response:  # There is a sign of life every 15 seconds.
+            # There is a sign of life every 15 seconds.
+            async with self.http.stream("GET", f"/api{path}", timeout=httpx2.Timeout(45, connect=5)) as response:
                 if response.status_code != 200:
                     await response.aread()
                     raise self._problem(response)

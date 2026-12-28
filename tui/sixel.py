@@ -23,7 +23,9 @@ def _band(rows: list[bytes], used: set[int]) -> str:
         six = 0
         for k, row, _ in mine:
             six |= int.from_bytes(row[first:end].translate(_BITS[c][k]), "big")
-        said = _RUN.sub(lambda m: b"!%d%c" % (len(m[0]), m[1][0]), six.to_bytes(end - first, "big").translate(_PLUS)).decode("ascii")
+        said = _RUN.sub(
+            lambda m: b"!%d%c" % (len(m[0]), m[1][0]), six.to_bytes(end - first, "big").translate(_PLUS)
+        ).decode("ascii")
         out.append(f"#{c}{'?' * first if first < 4 else f'!{first}?'}{said}")
     return "$".join(out)
 
@@ -31,11 +33,20 @@ def _band(rows: list[bytes], used: set[int]) -> str:
 def line(picture: Image.Image, quick: bool = False, colours: int = 255) -> str:
     """One line of the screen, with colours of its own, so that even large pictures with many shades look smooth. `quick`: with few of them, for what moves."""
     wide, high = picture.size
-    few = picture.quantize(FEW, Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE) if quick else picture.quantize(colours, dither=Image.Dither.NONE)
+    few = (
+        picture.quantize(FEW, Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        if quick
+        else picture.quantize(colours, dither=Image.Dither.NONE)
+    )
     palette, dots = few.getpalette() or [], few.tobytes()
     used: set[int] = set()
-    bands = [_band([dots[n * wide:(n + 1) * wide] for n in range(y, min(y + 6, high))], used) for y in range(0, high, 6)]
-    names = "".join(f"#{c};2;{round(palette[c * 3] / 2.55)};{round(palette[c * 3 + 1] / 2.55)};{round(palette[c * 3 + 2] / 2.55)}" for c in sorted(used))
+    bands = [
+        _band([dots[n * wide : (n + 1) * wide] for n in range(y, min(y + 6, high))], used) for y in range(0, high, 6)
+    ]
+    names = "".join(
+        f"#{c};2;{round(palette[c * 3] / 2.55)};{round(palette[c * 3 + 1] / 2.55)};{round(palette[c * 3 + 2] / 2.55)}"
+        for c in sorted(used)
+    )
     return f'\x1bP0;1;0q"1;1;{wide};{high}{names}{"-".join(bands)}\x1b\\'
 
 

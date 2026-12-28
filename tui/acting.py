@@ -23,7 +23,20 @@ from . import files as local
 from . import named
 from .aside import Aside
 from .box import Box
-from .chat import Message, brief, clean, goal_state, goes_with, one_line, plan_of, plan_text, read_plan, text_of, tokens, versions_of
+from .chat import (
+    Message,
+    brief,
+    clean,
+    goal_state,
+    goes_with,
+    one_line,
+    plan_of,
+    plan_text,
+    read_plan,
+    text_of,
+    tokens,
+    versions_of,
+)
 from .client import Failed
 from .commands import Command
 from .making import Making, name_of, running, titled
@@ -77,7 +90,8 @@ class Acting(App[int]):
         self.library: list[dict[str, Any]] = []
         self.library_of: tuple[str, float] = ("", 0.0)
         self.finder = local.Finder()
-        self.picked: dict[str, Path] = {}  # What was chosen after an @, by how it is written. Other words with an @ are only words.
+        # What was chosen after an @, by how it is written. Other words with an @ are only words.
+        self.picked: dict[str, Path] = {}
         self.asides: dict[str, str] = {}
         self.folded = False
         self.escaped = 0.0
@@ -149,7 +163,14 @@ class Acting(App[int]):
             self.go_inside(m["id"])
         elif key in ("pageup", "pagedown"):
             self.main.query_one(Log).page(-1 if key == "pageup" else 1)
-        elif c := next((c for c in self.message_commands(m) if c.keys and c.keys.lower() == {"left": "←", "right": "→", "delete": "x"}.get(key, key)), None):
+        elif c := next(
+            (
+                c
+                for c in self.message_commands(m)
+                if c.keys and c.keys.lower() == {"left": "←", "right": "→", "delete": "x"}.get(key, key)
+            ),
+            None,
+        ):
             self.start(c)
         elif len(key) > 1 and key not in ("space", "left", "right", "delete", "backspace"):
             self.leave_message()  # A key for something else.
@@ -157,14 +178,18 @@ class Acting(App[int]):
         return True
 
     def message_menu(self: Any, m: Message) -> None:
-        title = f"{'Your message' if m['role'] == 'user' else 'Reply'}: {one_line(self.named(text_of(m)) or 'No text', 70)}"
+        title = (
+            f"{'Your message' if m['role'] == 'user' else 'Reply'}: {one_line(self.named(text_of(m)) or 'No text', 70)}"
+        )
         self.push_screen(Palette(self.message_commands(m), title=title), lambda c: self.start(c) if c else None)
 
     @on(MessageView.Menu)
     def _menu(self: Any, event: MessageView.Menu) -> None:
         if len(self.screen_stack) == 1:
             self.choose(event.message["id"])
-            self.push_screen(Menu(self.message_commands(event.message), event.at), lambda c: self.start(c) if c else None)
+            self.push_screen(
+                Menu(self.message_commands(event.message), event.at), lambda c: self.start(c) if c else None
+            )
 
     def to_end(self: Any) -> None:
         self.leave_message()
@@ -202,43 +227,213 @@ class Acting(App[int]):
 
         out = [
             *self.making_commands(m),
-            *([Command("inside", "", "Into the visual reply", lambda: self.go_inside(m["id"]), keys="Tab")] if self.visuals(m["id"]) else []),
-            Command("copy", "", "Copy", lambda: self.copy(clean(self.named(text)), "Copied"), keys="C", off="" if text.strip() else "It has no text"),
-            *([Command("block", "", "Copy one block of code…", list=lambda: [Command(str(i), "", one_line(code, 200) or "Empty", lambda x=code: self.copy(clean(x).rstrip("\n"), "The code is copied"), hint=one_line(kind, 20)) for i, (_, kind, code) in enumerate(blocks)], keys="B")] if blocks else []),
+            *(
+                [Command("inside", "", "Into the visual reply", lambda: self.go_inside(m["id"]), keys="Tab")]
+                if self.visuals(m["id"])
+                else []
+            ),
+            Command(
+                "copy",
+                "",
+                "Copy",
+                lambda: self.copy(clean(self.named(text)), "Copied"),
+                keys="C",
+                off="" if text.strip() else "It has no text",
+            ),
+            *(
+                [
+                    Command(
+                        "block",
+                        "",
+                        "Copy one block of code…",
+                        list=lambda: [
+                            Command(
+                                str(i),
+                                "",
+                                one_line(code, 200) or "Empty",
+                                lambda x=code: self.copy(clean(x).rstrip("\n"), "The code is copied"),
+                                hint=one_line(kind, 20),
+                            )
+                            for i, (_, kind, code) in enumerate(blocks)
+                        ],
+                        keys="B",
+                    )
+                ]
+                if blocks
+                else []
+            ),
             Command("edit", "", "Edit", lambda: self.edit_message(m), keys="E", off=busy),
-            *([Command("again", "", "Get a reply" if mine else "Regenerate", again, keys="R", off=busy)] if not mine or last else []),
-            *([Command("again-with", "", "Regenerate with another model…", keys="M", off=busy, list=lambda: [Command(x["id"], "", clean(x["name"]), lambda id=x["id"]: again(id), hint="Loaded" if x.get("loaded") else "", words=x["id"]) for x in self.models])] if (not mine or last) and self.models else []),
+            *(
+                [Command("again", "", "Get a reply" if mine else "Regenerate", again, keys="R", off=busy)]
+                if not mine or last
+                else []
+            ),
+            *(
+                [
+                    Command(
+                        "again-with",
+                        "",
+                        "Regenerate with another model…",
+                        keys="M",
+                        off=busy,
+                        list=lambda: [
+                            Command(
+                                x["id"],
+                                "",
+                                clean(x["name"]),
+                                lambda id=x["id"]: again(id),
+                                hint="Loaded" if x.get("loaded") else "",
+                                words=x["id"],
+                            )
+                            for x in self.models
+                        ],
+                    )
+                ]
+                if (not mine or last) and self.models
+                else []
+            ),
             *([Command("continue", "", "Continue", on_with, keys="G", off=busy)] if not mine and last else []),
-            *([Command("undo-continue", "", "Undo continue", lambda: self.do("POST", f"{path}/undo-continue"), keys="Z", off=busy)] if m.get("undo") else []),
-            *([Command("before", "", f"Version {at} of {len(versions)}", lambda: turn(-1), keys="←", off=busy)] if at else []),
-            *([Command("next", "", f"Version {at + 2} of {len(versions)}", lambda: turn(1), keys="→", off=busy)] if at + 1 < len(versions) else []),
-            Command("pin", "", "Unpin" if m.get("pinned") else "Pin, so the model always gets it as it is", lambda: self.do("PUT", f"{path}/pin", {"pinned": not m.get("pinned")}), keys="P"),
+            *(
+                [
+                    Command(
+                        "undo-continue",
+                        "",
+                        "Undo continue",
+                        lambda: self.do("POST", f"{path}/undo-continue"),
+                        keys="Z",
+                        off=busy,
+                    )
+                ]
+                if m.get("undo")
+                else []
+            ),
+            *(
+                [Command("before", "", f"Version {at} of {len(versions)}", lambda: turn(-1), keys="←", off=busy)]
+                if at
+                else []
+            ),
+            *(
+                [Command("next", "", f"Version {at + 2} of {len(versions)}", lambda: turn(1), keys="→", off=busy)]
+                if at + 1 < len(versions)
+                else []
+            ),
+            Command(
+                "pin",
+                "",
+                "Unpin" if m.get("pinned") else "Pin, so the model always gets it as it is",
+                lambda: self.do("PUT", f"{path}/pin", {"pinned": not m.get("pinned")}),
+                keys="P",
+            ),
             Command("fork", "", "Branch into a new chat", lambda: self.fork(m["id"]), keys="F", off=busy),
             *([Command("goal", "", "Make this the goal…", as_goal, keys="O")] if mine and text.strip() else []),
-            *([Command("undo-files", "", f"Undo the changes to {counted(len(done), 'file')}…", lambda: self.undo_files(m, False), keys="U", off=busy)] if done else []),
-            *([Command("redo-files", "", f"Do the changes to {counted(len(undone), 'file')} again…", lambda: self.undo_files(m, True), keys="Y", off=busy)] if undone else []),
-            *([Command("diff", "", "What changed in the files", lambda: self.show_diffs([m]), keys="D")] if any((p.get("data") or {}).get("diff") for p in m["parts"]) else []),
-            *([Command("pictures", "", "Pictures, large", lambda: self.show_pictures(message=m["id"]), keys="I")] if of_message(m) else []),
-            *([Command("card", "", "Card of a plugin…" if len(cards) > 1 else f"Card: {cards[0].title}", None if len(cards) > 1 else cards[0].run, keys="K", list=(lambda: cards) if len(cards) > 1 else None)] if (cards := self.card_commands(m["id"])) else []),
-            *([Command("files", "", "Attached files…", list=lambda: self.sent_files(m), keys="A")] if any(p.get("type") == "file" for p in m["parts"]) else []),
-            *([Command("notes", "", "Read the notes made here", lambda: self.read_notes(m), keys="N"), Command("edit-notes", "", "Edit the notes made here", lambda: self.edit_notes(m), off=busy or ("Newer notes are used in place of these" if m.get("old_notes") else "")),
-               Command("drop-notes", "", "Remove these notes" if m.get("old_notes") else "Send the messages again in place of the notes", lambda: self.run_worker(self.drop_notes(m)), off=busy)] if m.get("compact") else []),
+            *(
+                [
+                    Command(
+                        "undo-files",
+                        "",
+                        f"Undo the changes to {counted(len(done), 'file')}…",
+                        lambda: self.undo_files(m, False),
+                        keys="U",
+                        off=busy,
+                    )
+                ]
+                if done
+                else []
+            ),
+            *(
+                [
+                    Command(
+                        "redo-files",
+                        "",
+                        f"Do the changes to {counted(len(undone), 'file')} again…",
+                        lambda: self.undo_files(m, True),
+                        keys="Y",
+                        off=busy,
+                    )
+                ]
+                if undone
+                else []
+            ),
+            *(
+                [Command("diff", "", "What changed in the files", lambda: self.show_diffs([m]), keys="D")]
+                if any((p.get("data") or {}).get("diff") for p in m["parts"])
+                else []
+            ),
+            *(
+                [Command("pictures", "", "Pictures, large", lambda: self.show_pictures(message=m["id"]), keys="I")]
+                if of_message(m)
+                else []
+            ),
+            *(
+                [
+                    Command(
+                        "card",
+                        "",
+                        "Card of a plugin…" if len(cards) > 1 else f"Card: {cards[0].title}",
+                        None if len(cards) > 1 else cards[0].run,
+                        keys="K",
+                        list=(lambda: cards) if len(cards) > 1 else None,
+                    )
+                ]
+                if (cards := self.card_commands(m["id"]))
+                else []
+            ),
+            *(
+                [Command("files", "", "Attached files…", list=lambda: self.sent_files(m), keys="A")]
+                if any(p.get("type") == "file" for p in m["parts"])
+                else []
+            ),
+            *(
+                [
+                    Command("notes", "", "Read the notes made here", lambda: self.read_notes(m), keys="N"),
+                    Command(
+                        "edit-notes",
+                        "",
+                        "Edit the notes made here",
+                        lambda: self.edit_notes(m),
+                        off=busy or ("Newer notes are used in place of these" if m.get("old_notes") else ""),
+                    ),
+                    Command(
+                        "drop-notes",
+                        "",
+                        "Remove these notes" if m.get("old_notes") else "Send the messages again in place of the notes",
+                        lambda: self.run_worker(self.drop_notes(m)),
+                        off=busy,
+                    ),
+                ]
+                if m.get("compact")
+                else []
+            ),
             Command("raw", "", "Raw data", lambda: self.show_raw(m), keys="V"),
             Command("delete", "", "Delete…", lambda: self.delete_message(m), keys="X", off=busy),
         ]
         return [c for c in out if c.id in ("copy", "pin", "raw")] if live else out
 
     def show_raw(self: Any, m: Message) -> None:
-        rest = {k: v for k, v in m.items() if k not in ("chat_id", "undo", "suggestions", "compact", "pinned", "form_state", "changes", "old_notes")}
+        rest = {
+            k: v
+            for k, v in m.items()
+            if k not in ("chat_id", "undo", "suggestions", "compact", "pinned", "form_state", "changes", "old_notes")
+        }
         texts = [p["text"] for p in m["parts"] if p.get("type") == "text" and p["text"].strip()]
-        self.push_screen(Reader("Raw data", lambda: "\n\n".join([*texts, json.dumps(rest, indent=2, ensure_ascii=False)])))
+        self.push_screen(
+            Reader("Raw data", lambda: "\n\n".join([*texts, json.dumps(rest, indent=2, ensure_ascii=False)]))
+        )
 
     def delete_message(self: Any, m: Message) -> None:
         versions, all = goes_with(self.chat.messages, m)
         path = [x["id"] for x in self.chat.path]
         after, others = len(path) - 1 - path.index(m["id"]) if m["id"] in path else 0, versions - 1
-        what = "this message" + (f", its {counted(others, 'other version')}" if others else "") + " and everything after"
-        stay = "" if not after else ", and the message after it stays" if after == 1 else f", and the {after} messages after it stay"
+        what = (
+            "this message" + (f", its {counted(others, 'other version')}" if others else "") + " and everything after"
+        )
+        stay = (
+            ""
+            if not after
+            else ", and the message after it stays"
+            if after == 1
+            else f", and the {after} messages after it stay"
+        )
 
         async def go(below: bool) -> None:
             if await self.ask("DELETE", f"/messages/{m['id']}" + ("?below=1" if below else "")) is not None:
@@ -248,11 +443,27 @@ class Acting(App[int]):
             if answer == "one":
                 self.run_worker(go(False))
             elif answer == "all":
-                self.push_screen(Choose(f"Really delete {counted(all, 'message')}?", f"You are about to delete {what}: {counted(all, 'message')} with all versions. They are gone for good.", [("no", "Keep them"), ("yes", f"Yes, delete {counted(all, 'message')}")]),
-                                 lambda a: self.run_worker(go(True)) if a == "yes" else None)
+                self.push_screen(
+                    Choose(
+                        f"Really delete {counted(all, 'message')}?",
+                        f"You are about to delete {what}: {counted(all, 'message')} with all versions. They are gone for good.",
+                        [("no", "Keep them"), ("yes", f"Yes, delete {counted(all, 'message')}")],
+                    ),
+                    lambda a: self.run_worker(go(True)) if a == "yes" else None,
+                )
 
-        self.push_screen(Choose("Delete this message?", f"Only this {'version of the message' if others else 'message'} is deleted{stay}. This cannot be undone.",
-                                [("no", "Keep it"), ("one", "Delete only this"), *([("all", "Delete it and everything after it…")] if after else [])]), sure)
+        self.push_screen(
+            Choose(
+                "Delete this message?",
+                f"Only this {'version of the message' if others else 'message'} is deleted{stay}. This cannot be undone.",
+                [
+                    ("no", "Keep it"),
+                    ("one", "Delete only this"),
+                    *([("all", "Delete it and everything after it…")] if after else []),
+                ],
+            ),
+            sure,
+        )
 
     # --- changing a message ---
 
@@ -261,7 +472,15 @@ class Acting(App[int]):
         mine, rows = m["role"] == "user", []
 
         def one(key: str, title: str, text: str, about: str = "", json_only: bool = False, gone: bool = False) -> None:
-            rows.append(Command(key, "", title, lambda: self._write_part(m, key, title, text, json_only, gone), hint=one_line(about or text, 60)))
+            rows.append(
+                Command(
+                    key,
+                    "",
+                    title,
+                    lambda: self._write_part(m, key, title, text, json_only, gone),
+                    hint=one_line(about or text, 60),
+                )
+            )
 
         for i, p in enumerate(m["parts"]):
             if p.get("type") == "text":
@@ -271,7 +490,14 @@ class Acting(App[int]):
             elif p.get("type") == "tool":
                 name = clean(p.get("tool") or p["name"])
                 input = p.get("input") or p.get("args") or {}
-                one(f"{i}:args", f"What {name} was called with", json.dumps(input, indent=2, ensure_ascii=False), brief(input), json_only=True, gone=True)
+                one(
+                    f"{i}:args",
+                    f"What {name} was called with",
+                    json.dumps(input, indent=2, ensure_ascii=False),
+                    brief(input),
+                    json_only=True,
+                    gone=True,
+                )
                 if p.get("result") is not None:
                     one(str(i), f"Result of {name}", p["result"])
         if not any(c.title == "Text" for c in rows):
@@ -306,17 +532,50 @@ class Acting(App[int]):
                 self.to_end()
             self.do("PATCH", f"/messages/{m['id']}", {"texts": texts, "regenerate": what == "again"})
 
-        buttons = [*([("again", "Save and regenerate")] if mine else []), ("save", "Save"), *([("gone", "Take it out")] if gone else [])]
-        hint = "Regenerating keeps the old version. Save changes this one." if mine else "The model will see your edits. Tools are not run again." if json_only or title.startswith("Result") else "The model will see your edits."
-        self.push_screen(Write("Edit your message" if mine else title, text, buttons, hint, check, ".json" if json_only else ".md"), answer)
+        buttons = [
+            *([("again", "Save and regenerate")] if mine else []),
+            ("save", "Save"),
+            *([("gone", "Take it out")] if gone else []),
+        ]
+        hint = (
+            "Regenerating keeps the old version. Save changes this one."
+            if mine
+            else "The model will see your edits. Tools are not run again."
+            if json_only or title.startswith("Result")
+            else "The model will see your edits."
+        )
+        self.push_screen(
+            Write("Edit your message" if mine else title, text, buttons, hint, check, ".json" if json_only else ".md"),
+            answer,
+        )
 
     # --- notes in place of older messages ---
 
     def notes_command(self: Any) -> Command | None:
         if self.chat.compacting:
-            return Command("notes", "This chat", "Watch the notes being written", self.watch_notes, words="compact compaction", slash=["notes"])
+            return Command(
+                "notes",
+                "This chat",
+                "Watch the notes being written",
+                self.watch_notes,
+                words="compact compaction",
+                slash=["notes"],
+            )
         m = next((m for m in reversed(self.chat.path) if m.get("compact")), None)
-        return Command("notes", "This chat", "Read the notes for the model", lambda: self.read_notes(m), hint="In place of older messages", words="compact compaction summary", quiet=True, slash=["notes"]) if m else None
+        return (
+            Command(
+                "notes",
+                "This chat",
+                "Read the notes for the model",
+                lambda: self.read_notes(m),
+                hint="In place of older messages",
+                words="compact compaction summary",
+                quiet=True,
+                slash=["notes"],
+            )
+            if m
+            else None
+        )
 
     def watch_notes(self: Any) -> None:
         def said() -> str:
@@ -327,12 +586,30 @@ class Acting(App[int]):
 
     def read_notes(self: Any, m: Message) -> None:
         n = m["compact"]
-        hint = "Newer notes further down are used in place of these." if m.get("old_notes") else "The model gets these in place of the messages above. Nothing is deleted."
+        hint = (
+            "Newer notes further down are used in place of these."
+            if m.get("old_notes")
+            else "The model gets these in place of the messages above. Nothing is deleted."
+        )
         size = f" {tokens(n['before'])} → {tokens(n['after'])} tokens." if n.get("before") else ""
-        self.push_screen(Reader("Notes for the model" + (", edited by you" if n.get("edited") else ""), lambda: n["text"], markdown=True, hint=hint + size))
+        self.push_screen(
+            Reader(
+                "Notes for the model" + (", edited by you" if n.get("edited") else ""),
+                lambda: n["text"],
+                markdown=True,
+                hint=hint + size,
+            )
+        )
 
     def edit_notes(self: Any, m: Message) -> None:
-        self.push_screen(Write("Notes for the model", m["compact"]["text"], [("save", "Save")]), lambda given: self.do("PATCH", f"/messages/{m['id']}/compact", {"text": given[1]}) if given and given[1] != m["compact"]["text"] else None)
+        self.push_screen(
+            Write("Notes for the model", m["compact"]["text"], [("save", "Save")]),
+            lambda given: (
+                self.do("PATCH", f"/messages/{m['id']}/compact", {"text": given[1]})
+                if given and given[1] != m["compact"]["text"]
+                else None
+            ),
+        )
 
     async def drop_notes(self: Any, m: Message) -> None:
         if (answer := await self.ask("DELETE", f"/messages/{m['id']}/compact")) and answer.get("turned_off"):
@@ -353,7 +630,11 @@ class Acting(App[int]):
             for p in m["parts"]:
                 data = p.get("data") or {}
                 if data.get("diff") and (not only or data.get("path") == only):
-                    rows += [Content.styled(clean(data.get("path") or p.get("tool") or "File"), "$accent bold"), diff_of(data["diff"], 4000), Content("")]
+                    rows += [
+                        Content.styled(clean(data.get("path") or p.get("tool") or "File"), "$accent bold"),
+                        diff_of(data["diff"], 4000),
+                        Content(""),
+                    ]
         self.push_screen(Reader(only or "Changed files", lambda: Content("\n").join(rows)))
 
     def changed_files(self: Any) -> None:
@@ -366,11 +647,28 @@ class Acting(App[int]):
                     path = p["data"].get("path") or ""
                     counts[path] = counts.get(path, 0) + 1
         rows = [Command("all", "Look", "All changes", lambda: self.show_diffs(with_diff))] if counts else []
-        rows += [Command(f"file {path}", "Look", clean(path) or "A file", lambda x=path: self.show_diffs(with_diff, x), hint=counted(n, "change")) for path, n in counts.items()]
+        rows += [
+            Command(
+                f"file {path}",
+                "Look",
+                clean(path) or "A file",
+                lambda x=path: self.show_diffs(with_diff, x),
+                hint=counted(n, "change"),
+            )
+            for path, n in counts.items()
+        ]
         for m in reversed(self.chat.path):
             for again, group in ((False, "Undo"), (True, "Do again")):
                 if paths := sorted({c["path"] for c in m.get("changes") or [] if c["undone"] is again}):
-                    rows.append(Command(f"{group} {m['id']}", group, one_line(", ".join(paths), 200), lambda x=m, a=again: self.undo_files(x, a), hint=one_line(text_of(m), 40)))
+                    rows.append(
+                        Command(
+                            f"{group} {m['id']}",
+                            group,
+                            one_line(", ".join(paths), 200),
+                            lambda x=m, a=again: self.undo_files(x, a),
+                            hint=one_line(text_of(m), 40),
+                        )
+                    )
         if not rows:
             return self.tell("No file was changed in this chat.")
         self.push_screen(Palette(rows, title="Changed files"), lambda c: self.start(c) if c else None)
@@ -411,14 +709,20 @@ class Acting(App[int]):
         if (m := named.TYPED.search(line)) and not re.match(r"[\w:./-]", after):
             if self.library_of[0] != self.workspace_id or time.monotonic() - self.library_of[1] > 60:
                 self.names_for_box()
-            return m.start(1) - 1, [Command(f"tag {tag}", "", f"#{tag}", hint=f"{label}  {what}", insert=f"#{tag}") for tag, label, what in named.fitting(m[1], named.made_in(self.chat.path), self.library)]
+            return m.start(1) - 1, [
+                Command(f"tag {tag}", "", f"#{tag}", hint=f"{label}  {what}", insert=f"#{tag}")
+                for tag, label, what in named.fitting(m[1], named.made_in(self.chat.path), self.library)
+            ]
         if (m := local.TYPED.search(line)) and not re.match(r"[^\s)\]\"'”’,;]", after):
             word = m[1].removeprefix('"')
             if f"@{m[1]}" in self.picked or f'@{m[1]}"' in self.picked:
                 return 0, []
             if not self.finder.known(word):
                 self._find(word)
-            return m.start(1) - 1, [Command(f"file {p}", "", p, hint="Folder" if p.endswith("/") else "", insert=local.mention(p)) for p in self.finder.find(word)]
+            return m.start(1) - 1, [
+                Command(f"file {p}", "", p, hint="Folder" if p.endswith("/") else "", insert=local.mention(p))
+                for p in self.finder.find(word)
+            ]
         return 0, []
 
     def completed(self: Any, c: Command) -> str:
@@ -426,7 +730,9 @@ class Acting(App[int]):
         if c.id.startswith("file "):
             if c.title.endswith("/"):
                 return c.insert.removesuffix('"')
-            self.picked[c.insert] = Path(self.finder.root / local.full(c.title) if c.title.startswith("~") else self.finder.root / c.title)
+            self.picked[c.insert] = Path(
+                self.finder.root / local.full(c.title) if c.title.startswith("~") else self.finder.root / c.title
+            )
         return c.insert + " "
 
     def mentioned(self: Any, text: str) -> list[Path]:
@@ -537,13 +843,28 @@ class Acting(App[int]):
             out.append(part)
         for item in self.named_texts(text):
             if (mark := self.marks.get(item["id"], {})).get("whole"):
-                out.append({"type": "whole", "id": item["id"], "name": item["name"], **({"keep": True} if mark.get("keep") else {})})
+                out.append(
+                    {
+                        "type": "whole",
+                        "id": item["id"],
+                        "name": item["name"],
+                        **({"keep": True} if mark.get("keep") else {}),
+                    }
+                )
         return out
 
     def size_of(self: Any, chars: int, flags: dict[str, Any]) -> str:
         limit = max(self.settings.get("attach_limit") or START, START)
         said = f"{tokens(chars / 3.7)} tokens"
-        return f"{said}, all of it, kept" if flags.get("keep") else f"{said}, all of it" if flags.get("whole") else f"{said}, only the start" if chars > limit else said
+        return (
+            f"{said}, all of it, kept"
+            if flags.get("keep")
+            else f"{said}, all of it"
+            if flags.get("whole")
+            else f"{said}, only the start"
+            if chars > limit
+            else said
+        )
 
     def say_files(self: Any) -> None:
         if not (found := self.main.query("#files")):
@@ -551,16 +872,28 @@ class Acting(App[int]):
         line, text, out = found.first(Static), self.writing, []
         for f in self.files:
             if f["type"] == "file":
-                out.append(f"{self.signs['file']} {one_line(f['name'], 40)} ({self.size_of(f.get('size') or len(f['text']), f)})")
+                out.append(
+                    f"{self.signs['file']} {one_line(f['name'], 40)} ({self.size_of(f.get('size') or len(f['text']), f)})"
+                )
             else:
-                out.append(f"{self.signs['made' if f['type'] == 'made' else 'picture']} {one_line(f.get('name') or f.get('tag') or 'Picture', 40)}")
+                out.append(
+                    f"{self.signs['made' if f['type'] == 'made' else 'picture']} {one_line(f.get('name') or f.get('tag') or 'Picture', 40)}"
+                )
         out += [f"{self.signs['file']} {one_line(p.name, 40)}" for p in self.mentioned(text)]
-        out += [f"{self.signs['file']} {one_line(i['name'], 40)} ({self.size_of(i['size'], self.marks.get(i['id'], {}))})" for i in self.named_texts(text)]
+        out += [
+            f"{self.signs['file']} {one_line(i['name'], 40)} ({self.size_of(i['size'], self.marks.get(i['id'], {}))})"
+            for i in self.named_texts(text)
+        ]
         if self.uploading:
             out.append("Reading a file…")
         line.display = bool(out)
         key = self.options.key("files")
-        line.update(Content.styled("   ".join(out) + (f"   {key} changes them" if key and (self.files or self.named_texts(text)) else ""), "$muted"))
+        line.update(
+            Content.styled(
+                "   ".join(out) + (f"   {key} changes them" if key and (self.files or self.named_texts(text)) else ""),
+                "$muted",
+            )
+        )
 
     def change_files(self: Any) -> None:
         """What goes along with the next message."""
@@ -570,13 +903,38 @@ class Acting(App[int]):
             f.update(flags)
             self.files_changed()
 
-        def rows_of(f: dict[str, Any], size: int, remove: Callable[[], None] | None, read: Callable[[], None] | None = None, back: Callable[[], None] | None = None) -> list[Command]:
+        def rows_of(
+            f: dict[str, Any],
+            size: int,
+            remove: Callable[[], None] | None,
+            read: Callable[[], None] | None = None,
+            back: Callable[[], None] | None = None,
+        ) -> list[Command]:
             whole, keep = bool(f.get("whole")), bool(f.get("keep"))
             long = size > max(self.settings.get("attach_limit") or START, START)
-            return [*([Command("read", "", "Read it", read)] if read else []),
-                    *([Command("whole", "", "Send only the start" if whole else "Send all of it, however long it is", lambda: flag(f, whole=not whole, keep=False))] if long or whole else []),
-                    Command("keep", "", "Do not keep it after compaction" if keep else "Send all of it and keep it, also after compaction", lambda: flag(f, keep=not keep, **({} if keep else {"whole": True}))),
-                    *([Command("back", "", "Put its text into the message", back)] if back else []), *([Command("remove", "", "Take it out", remove)] if remove else [])]
+            return [
+                *([Command("read", "", "Read it", read)] if read else []),
+                *(
+                    [
+                        Command(
+                            "whole",
+                            "",
+                            "Send only the start" if whole else "Send all of it, however long it is",
+                            lambda: flag(f, whole=not whole, keep=False),
+                        )
+                    ]
+                    if long or whole
+                    else []
+                ),
+                Command(
+                    "keep",
+                    "",
+                    "Do not keep it after compaction" if keep else "Send all of it and keep it, also after compaction",
+                    lambda: flag(f, keep=not keep, **({} if keep else {"whole": True})),
+                ),
+                *([Command("back", "", "Put its text into the message", back)] if back else []),
+                *([Command("remove", "", "Take it out", remove)] if remove else []),
+            ]
 
         def take_out(f: dict[str, Any]) -> None:
             self.files = [x for x in self.files if x is not f]
@@ -593,26 +951,73 @@ class Acting(App[int]):
         for n, f in enumerate(self.files):
             name = one_line(f.get("name") or f.get("tag") or "Picture", 80)
             if f["type"] == "file":
-                rows.append(Command(f"{n}", "", name, hint=self.size_of(f.get("size") or len(f["text"]), f),
-                                    list=lambda f=f: rows_of(f, f.get("size") or len(f["text"]), lambda: take_out(f), lambda: self.push_screen(Reader(one_line(f["name"]), lambda: f["text"])), lambda: put_back(f))))
+                rows.append(
+                    Command(
+                        f"{n}",
+                        "",
+                        name,
+                        hint=self.size_of(f.get("size") or len(f["text"]), f),
+                        list=lambda f=f: rows_of(
+                            f,
+                            f.get("size") or len(f["text"]),
+                            lambda: take_out(f),
+                            lambda: self.push_screen(Reader(one_line(f["name"]), lambda: f["text"])),
+                            lambda: put_back(f),
+                        ),
+                    )
+                )
             else:
                 rows.append(Command(f"{n}", "", f"Take out {name}", lambda f=f: take_out(f)))
         for item in self.named_texts(text):
             mark = self.marks.setdefault(item["id"], {})
-            rows.append(Command(item["id"], "", one_line(item["name"], 80), hint=self.size_of(item["size"], mark), list=lambda m=mark, i=item: rows_of(m, i["size"], None)))
+            rows.append(
+                Command(
+                    item["id"],
+                    "",
+                    one_line(item["name"], 80),
+                    hint=self.size_of(item["size"], mark),
+                    list=lambda m=mark, i=item: rows_of(m, i["size"], None),
+                )
+            )
         rows.append(Command("add", "", "Attach a file of this computer…", self.begin_mention))
-        rows.append(Command("clipboard", "", "Attach the picture in the clipboard", self.paste_picture, keys=self.options.key("paste_picture")))
+        rows.append(
+            Command(
+                "clipboard",
+                "",
+                "Attach the picture in the clipboard",
+                self.paste_picture,
+                keys=self.options.key("paste_picture"),
+            )
+        )
         if made := named.made_in(self.chat.path):
-            rows.append(Command("made", "", "Attach a picture of this chat…", list=lambda: [Command(p["tag"], "", one_line(p["label"], 100), lambda p=p: self.attach_made(p), hint=f"#{p['tag']}") for p in reversed(made)]))
+            rows.append(
+                Command(
+                    "made",
+                    "",
+                    "Attach a picture of this chat…",
+                    list=lambda: [
+                        Command(
+                            p["tag"],
+                            "",
+                            one_line(p["label"], 100),
+                            lambda p=p: self.attach_made(p),
+                            hint=f"#{p['tag']}",
+                        )
+                        for p in reversed(made)
+                    ],
+                )
+            )
         self.push_screen(Palette(rows, title="Files of your message"), lambda c: self.start(c) if c else None)
 
     def attach_made(self: Any, p: dict[str, Any]) -> None:
-        self.files.append({"type": "made", "message": p["message"], "extra": p["extra"], "tag": p["tag"], "name": p["label"]})
+        self.files.append(
+            {"type": "made", "message": p["message"], "extra": p["extra"], "tag": p["tag"], "name": p["label"]}
+        )
         self.files_changed()
 
     def begin_mention(self: Any) -> None:
         box = self.main.query_one(Box)
-        before = box.document.get_line(box.cursor_location[0])[:box.cursor_location[1]]
+        before = box.document.get_line(box.cursor_location[0])[: box.cursor_location[1]]
         box.insert(" @" if before and not before[-1].isspace() else "@")
         box.focus()
 
@@ -624,25 +1029,68 @@ class Acting(App[int]):
 
     def sent_files(self: Any, m: Message) -> list[Command]:
         """The files of a message that was sent, and how much of them the model gets."""
+
         def flag(p: dict[str, Any], **flags: bool) -> None:
             self.do("PUT", f"/messages/{m['id']}/whole", {"file": p["id"], **flags})
 
         def of(p: dict[str, Any]) -> list[Command]:
-            rows = [Command("read", "", "Read it, as the model got it", lambda: self.push_screen(Reader(one_line(p["name"]), lambda: p["text"])))]
+            rows = [
+                Command(
+                    "read",
+                    "",
+                    "Read it, as the model got it",
+                    lambda: self.push_screen(Reader(one_line(p["name"]), lambda: p["text"])),
+                )
+            ]
             if p.get("id"):
-                rows.append(Command("whole", "", "Send only the start again" if p.get("whole") else "Send all of it", lambda: flag(p, whole=not p.get("whole"))))
-                rows.append(Command("keep", "", "Do not keep it after compaction" if p.get("keep") else "Send all of it and keep it, also after compaction", lambda: flag(p, keep=not p.get("keep"))))
+                rows.append(
+                    Command(
+                        "whole",
+                        "",
+                        "Send only the start again" if p.get("whole") else "Send all of it",
+                        lambda: flag(p, whole=not p.get("whole")),
+                    )
+                )
+                rows.append(
+                    Command(
+                        "keep",
+                        "",
+                        "Do not keep it after compaction"
+                        if p.get("keep")
+                        else "Send all of it and keep it, also after compaction",
+                        lambda: flag(p, keep=not p.get("keep")),
+                    )
+                )
             if p.get("newer"):
-                rows.append(Command("newest", "", "Use the newest version from the Library", lambda: flag(p, newest=True)))
+                rows.append(
+                    Command("newest", "", "Use the newest version from the Library", lambda: flag(p, newest=True))
+                )
             return rows
 
-        return [Command(str(i), "", one_line(p["name"], 100), hint=self.size_of(p.get("size") or len(p["text"]), p) + (", changed since" if p.get("newer") else ""), list=lambda p=p: of(p)) for i, p in enumerate(m["parts"]) if p.get("type") == "file"]
+        return [
+            Command(
+                str(i),
+                "",
+                one_line(p["name"], 100),
+                hint=self.size_of(p.get("size") or len(p["text"]), p) + (", changed since" if p.get("newer") else ""),
+                list=lambda p=p: of(p),
+            )
+            for i, p in enumerate(m["parts"])
+            if p.get("type") == "file"
+        ]
 
     # --- drafts ---
 
     def keep_draft(self: Any) -> None:
         """What stands in the box is on the server a moment later: it is there after a restart, and in a workspace with a password also on the page."""
-        if self.drafting or not self.live or not self.workspace_id or (self.chat.info if self.chat_id else self.new).get("temporary") or self.chat_id and not self.chat.info:
+        if (
+            self.drafting
+            or not self.live
+            or not self.workspace_id
+            or (self.chat.info if self.chat_id else self.new).get("temporary")
+            or self.chat_id
+            and not self.chat.info
+        ):
             return
         self.unsaved = (self.workspace_id, self.chat_id, named.hide(self.writing, self.library), list(self.files))
         if self.draft_timer:
@@ -700,30 +1148,72 @@ class Acting(App[int]):
         if not self.main.query("#plan"):
             return
         height, signs = self.size.height, self.signs
-        asking, line, goal = self.chat.waiting is not None, self.main.query_one("#plan", Static), self.main.query_one("#goal", Static)
+        asking, line, goal = (
+            self.chat.waiting is not None,
+            self.main.query_one("#plan", Static),
+            self.main.query_one("#goal", Static),
+        )
         found = plan_of(self.chat.path) if height >= 10 else None
         line.display = bool(found and found[1])
         if found and found[1]:
             steps, key = found[1], self.options.key("plan")
-            done, now = sum(s["state"] == "done" for s in steps), next((i for i, s in enumerate(steps) if s["state"] == "now"), None)
+            done, now = (
+                sum(s["state"] == "done" for s in steps),
+                next((i for i, s in enumerate(steps) if s["state"] == "now"), None),
+            )
             fold, most = self.folded or asking or height < 20, max(3, height // 5)
-            head = Content.assemble((f"Plan: {done} of {len(steps)} done", "$ink"), (f"  {one_line(steps[now]['text'], 100)}" if fold and now is not None else f"  {key} folds it, /plan changes it" if key and not fold else "", "$muted"))
+            head = Content.assemble(
+                (f"Plan: {done} of {len(steps)} done", "$ink"),
+                (
+                    f"  {one_line(steps[now]['text'], 100)}"
+                    if fold and now is not None
+                    else f"  {key} folds it, /plan changes it"
+                    if key and not fold
+                    else "",
+                    "$muted",
+                ),
+            )
             at = next((i for i, s in enumerate(steps) if s["state"] != "done"), 0)
             start = max(0, min(at - 1, len(steps) - most))
-            look = {"done": (signs["done"], "$good", "$muted"), "now": (signs["run"], "$accent", "$ink"), "todo": (signs["wait"], "$muted", "$muted")}
-            rows = [] if fold else [Content.assemble((f"{look[s['state']][0]} ", look[s["state"]][1]), (one_line(s["text"], 200), look[s["state"]][2])) for s in steps[start:start + most]]
+            look = {
+                "done": (signs["done"], "$good", "$muted"),
+                "now": (signs["run"], "$accent", "$ink"),
+                "todo": (signs["wait"], "$muted", "$muted"),
+            }
+            rows = (
+                []
+                if fold
+                else [
+                    Content.assemble(
+                        (f"{look[s['state']][0]} ", look[s["state"]][1]),
+                        (one_line(s["text"], 200), look[s["state"]][2]),
+                    )
+                    for s in steps[start : start + most]
+                ]
+            )
             if rows and len(steps) > most:
                 rows.append(Content.styled(f"{len(steps) - most} more", "$muted"))
             line.update(Content("\n").join([head, *rows]))
         g = self.chat.info.get("goal") if height >= 10 else None
         goal.display = bool(g)
         if g:
-            colour = {"done": "$good", "blocked": "$danger", "limit": "$danger", "on": "$accent"}.get(g["state"], "$muted")
+            colour = {"done": "$good", "blocked": "$danger", "limit": "$danger", "on": "$accent"}.get(
+                g["state"], "$muted"
+            )
             minutes = g["seconds"] // 60
             spent = f"{counted(g['turns'], 'turn')}, {f'{int(minutes)} min' if minutes else '{} s'.format(int(g['seconds']))}"
-            rows = [Content.assemble((f"Goal: {goal_state(g, bool(self.chat.running))}", colour), (f"  {spent}  {one_line(g['text'], 300)}", "$muted"))]
+            rows = [
+                Content.assemble(
+                    (f"Goal: {goal_state(g, bool(self.chat.running))}", colour),
+                    (f"  {spent}  {one_line(g['text'], 300)}", "$muted"),
+                )
+            ]
             if g.get("said") and g["state"] != "limit" and height >= 24 and not self.folded:
-                rows.append(Content.styled(("Still missing: " if g["state"] == "on" else "") + one_line(g["said"], 300), "$muted"))
+                rows.append(
+                    Content.styled(
+                        ("Still missing: " if g["state"] == "on" else "") + one_line(g["said"], 300), "$muted"
+                    )
+                )
             goal.update(Content("\n").join(rows))
         said, box = self.suggestions, self.main.query_one(Suggest)
         box.display = bool(said) and height >= 22 and not self.writing.strip() and not self.files
@@ -756,15 +1246,34 @@ class Acting(App[int]):
 
         def answer(given: tuple[str, str] | None) -> None:
             if given:
-                self.do("PUT", f"/chats/{chat}/plan", {"from": id, "steps": [] if given[0] == "gone" else read_plan(given[1], steps)})
+                self.do(
+                    "PUT",
+                    f"/chats/{chat}/plan",
+                    {"from": id, "steps": [] if given[0] == "gone" else read_plan(given[1], steps)},
+                )
 
         hint = "One step for each line: [ ] not started, [>] in progress, [x] done. The model hears of it with the next message or result."
-        self.push_screen(Write("Change the plan" if steps else "A new plan", plan_text(steps) or "[ ] ", [("save", "Save"), *([("gone", "Throw the plan away")] if steps else [])], hint), answer)
+        self.push_screen(
+            Write(
+                "Change the plan" if steps else "A new plan",
+                plan_text(steps) or "[ ] ",
+                [("save", "Save"), *([("gone", "Throw the plan away")] if steps else [])],
+                hint,
+            ),
+            answer,
+        )
 
     def _last_plan(self: Any) -> tuple[str, list[dict[str, Any]]]:
         """One that is over is not shown any more, but the server still goes by its id."""
         for m in reversed(self.chat.path):
-            last = next((p["call_id"] for p in reversed(m["parts"]) if p.get("type") == "tool" and p.get("server") == "plan" and (p.get("data") or {}).get("steps")), "")
+            last = next(
+                (
+                    p["call_id"]
+                    for p in reversed(m["parts"])
+                    if p.get("type") == "tool" and p.get("server") == "plan" and (p.get("data") or {}).get("steps")
+                ),
+                "",
+            )
             if (own := m.get("plan")) and own["after"] == last:
                 return f"user:{own['at']}", []
             if last:
@@ -784,17 +1293,36 @@ class Acting(App[int]):
         groups: dict[str, int] = {}
         for p in pieces:
             groups[p["group"]] = groups.get(p["group"], 0) + p["tokens"]
-        note = [f"{total:,} tokens" + (f" of {most:,}, {tokens(max(0, most - total - (seen.get('room') or 0)))} free" if most else "") + (f", {tokens(seen['room'])} kept for the reply" if seen.get("room") else "")]
+        note = [
+            f"{total:,} tokens"
+            + (f" of {most:,}, {tokens(max(0, most - total - (seen.get('room') or 0)))} free" if most else "")
+            + (f", {tokens(seen['room'])} kept for the reply" if seen.get("room") else "")
+        ]
         back, room = self.look["bg"], seen.get("room") or 0
         parts = [(name, n, tone(name, self.look)) for name, n in sorted(groups.items(), key=lambda g: -g[1])]
         if most:
-            parts += [("Free", max(0, most - total - room), mix(back, self.look["text"], 0.12)), ("Kept for the reply", room, mix(back, self.look["text"], 0.3))]
+            parts += [
+                ("Free", max(0, most - total - room), mix(back, self.look["text"], 0.12)),
+                ("Kept for the reply", room, mix(back, self.look["text"], 0.3)),
+            ]
         parts = [p for p in parts if p[1] > 0]
         if seen.get("left_out"):
             note.append(f"The {seen['left_out']} oldest messages no longer fit and are left out.")
-        rows = [Command(str(i), "", f"{p['name']}: {one_line(p['preview'], 200)}", hint=f"{p['group']}  {tokens(p['tokens']).rjust(5)}  {share(p['tokens'], total).rjust(5)}", words=p["text"][:20_000], mark=tone(p["group"], self.look)) for i, p in enumerate(pieces)]
+        rows = [
+            Command(
+                str(i),
+                "",
+                f"{p['name']}: {one_line(p['preview'], 200)}",
+                hint=f"{p['group']}  {tokens(p['tokens']).rjust(5)}  {share(p['tokens'], total).rjust(5)}",
+                words=p["text"][:20_000],
+                mark=tone(p["group"], self.look),
+            )
+            for i, p in enumerate(pieces)
+        ]
         stay = str(len(rows) - 1)  # The newest message is what most people look for.
-        while picked := await self.push_screen_wait(Palette(rows, title="What the model sees", note="\n".join(note), stay=stay, above=Bar(parts))):
+        while picked := await self.push_screen_wait(
+            Palette(rows, title="What the model sees", note="\n".join(note), stay=stay, above=Bar(parts))
+        ):
             stay, p = picked.id, pieces[int(picked.id)]
             await self.push_screen_wait(Reader(f"{p['name']}, {p['tokens']:,} tokens", lambda p=p: p["text"]))
 
@@ -802,7 +1330,11 @@ class Acting(App[int]):
 
     def show_pictures(self: Any, shown: Shown | None = None, message: str = "") -> None:
         """One of them large, or else the last, with all the others of the chat beside it."""
-        all = [s for s in self.page.all if s.url] if shown and getattr(self.page, "all", None) and isinstance(self.page.all, list) else [s for m in self.chat.path for s in of_message(m)]
+        all = (
+            [s for s in self.page.all if s.url]
+            if shown and getattr(self.page, "all", None) and isinstance(self.page.all, list)
+            else [s for m in self.chat.path for s in of_message(m)]
+        )
         if shown and shown not in all:  # From a visual reply, or a question on the side.
             all = next((g.shown for g in self.main.query(Gallery) if shown in g.shown), [shown])
         if not all:
@@ -822,7 +1354,16 @@ class Acting(App[int]):
 
     def newer(self: Any, shown: Shown) -> list[Shown]:
         """What stands in the place of a preview by now."""
-        e = next((e for m in self.chat.messages if m["id"] == shown.message for e in m.get("extras") or [] if e["id"] == shown.extra), None)
+        e = next(
+            (
+                e
+                for m in self.chat.messages
+                if m["id"] == shown.message
+                for e in m.get("extras") or []
+                if e["id"] == shown.extra
+            ),
+            None,
+        )
         if not e:
             return [shown]
         if e["status"] == "running":
@@ -831,6 +1372,7 @@ class Acting(App[int]):
 
     def action_stop_making(self: Any, message: str, extra: str) -> None:
         """Stops a picture. What came of it so far stays when there is something."""
+
         async def go() -> None:
             here = [m for m in self.main.query(Making) if m.message == message]
             for one in here:
@@ -845,6 +1387,7 @@ class Acting(App[int]):
 
     def end_previews(self: Any, runs: list[str]) -> None:
         """What is over needs no preview any more. A moment later, as the large picture may still show one."""
+
         def end() -> None:
             still = {e["id"] for m in self.chat.messages for e in running(m.get("extras"))}
             for run in runs:
@@ -858,9 +1401,27 @@ class Acting(App[int]):
         made = titled(m.get("extras") or [], self.cards_of(m))
         path = f"/messages/{m['id']}/extras"
         return [
-            *(Command(f"stop {e['id']}", group, f"Stop making {name_of(e)}", lambda e=e: self.action_stop_making(m["id"], e["id"]), keys="S" if keys and n == 0 else "") for n, e in enumerate(running(made))),
-            *(Command(f"again {e['id']}", group, f"Make {name_of(e)} once more", lambda e=e: self.do("POST", f"{path}/{e['id']}/again"), keys="T" if keys and n == 0 else "", hint=one_line(e.get("note") or "", 60))
-              for n, e in enumerate(e for e in made if e.get("status") == "error" and e.get("again"))),
+            *(
+                Command(
+                    f"stop {e['id']}",
+                    group,
+                    f"Stop making {name_of(e)}",
+                    lambda e=e: self.action_stop_making(m["id"], e["id"]),
+                    keys="S" if keys and n == 0 else "",
+                )
+                for n, e in enumerate(running(made))
+            ),
+            *(
+                Command(
+                    f"again {e['id']}",
+                    group,
+                    f"Make {name_of(e)} once more",
+                    lambda e=e: self.do("POST", f"{path}/{e['id']}/again"),
+                    keys="T" if keys and n == 0 else "",
+                    hint=one_line(e.get("note") or "", 60),
+                )
+                for n, e in enumerate(e for e in made if e.get("status") == "error" and e.get("again"))
+            ),
         ]
 
     def with_picture(self: Any, what: str, shown: Shown) -> None:
@@ -878,7 +1439,11 @@ class Acting(App[int]):
     def save_picture(self: Any, shown: Shown) -> None:
         name = re.sub(r"[^\w.-]+", "-", shown.tag.partition(":")[2] or shown.name).strip("-.")[:80] or "picture"
         ending = "." + shown.url.rpartition(".")[2]
-        self.save_as(name if name.lower().endswith(ending) else name + ending, lambda: self.pictures.file(shown.url), picture=True)
+        self.save_as(
+            name if name.lower().endswith(ending) else name + ending,
+            lambda: self.pictures.file(shown.url),
+            picture=True,
+        )
 
     @work(exclusive=True, group="save-as")
     async def save_as(self: Any, name: str, get: Callable[[], Awaitable[bytes]], picture: bool = False) -> None:
@@ -913,7 +1478,9 @@ class Acting(App[int]):
         if (files := await self.gather(text)) is None:
             return self.main.query_one(Box).put(f"/aside {text}")
         before = self.asides.get(chat)
-        made = await self.ask("POST", f"/chats/{chat}/aside", {"text": named.hide(text, self.library), "attachments": files})
+        made = await self.ask(
+            "POST", f"/chats/{chat}/aside", {"text": named.hide(text, self.library), "attachments": files}
+        )
         if not made:
             return self.main.query_one(Box).put(f"/aside {text}") if not self.writing else None
         self.files, self.marks, self.asides[chat] = [], {}, made["id"]
@@ -927,18 +1494,37 @@ class Acting(App[int]):
         chat, id = self.chat_id, self.asides[self.chat_id]
 
         async def end(what: str) -> None:
-            if what == "gone" or await self.ask("POST" if what == "keep" else "DELETE", f"/chats/{id}" + ("/keep" if what == "keep" else "")) is not None:
+            if (
+                what == "gone"
+                or await self.ask(
+                    "POST" if what == "keep" else "DELETE", f"/chats/{id}" + ("/keep" if what == "keep" else "")
+                )
+                is not None
+            ):
                 self.asides.pop(chat, None)
                 if what == "keep":
                     self.open(id)
 
-        self.push_screen(Aside(self.client, id, bool(self.me.get("admin"))), lambda what: self.run_worker(end(what)) if what else None)
+        self.push_screen(
+            Aside(self.client, id, bool(self.me.get("admin"))),
+            lambda what: self.run_worker(end(what)) if what else None,
+        )
 
 
 # --- what the model sees, in pieces. The same as in ContextDialog.tsx ---
 
-GROUPS = {"user": "Your system prompt", "openui": "Visual instructions", "notes": "Notes from tool servers", "catalogue": "Tools", "plugins": "Plugins"}
-ROLES = {"user": ("You", "Your messages"), "assistant": ("Reply", "Replies"), "tool": ("Tool result", "Tool calls and results")}
+GROUPS = {
+    "user": "Your system prompt",
+    "openui": "Visual instructions",
+    "notes": "Notes from tool servers",
+    "catalogue": "Tools",
+    "plugins": "Plugins",
+}
+ROLES = {
+    "user": ("You", "Your messages"),
+    "assistant": ("Reply", "Replies"),
+    "tool": ("Tool result", "Tool calls and results"),
+}
 _ADDED = re.compile(r"<context>\n(.*?)\n</context>\s*", re.S)
 
 
@@ -959,8 +1545,20 @@ def pieces_of(seen: dict[str, Any]) -> list[dict[str, Any]]:
     def piece(name: str, group: str, count: float, preview: str, text: str) -> dict[str, Any]:
         return {"name": clean(name), "group": group, "tokens": round(count), "preview": preview[:200], "text": text}
 
-    out = [piece(s["title"], GROUPS.get(s["id"], "App instructions"), s["tokens"], s["text"], s["text"]) for s in seen["sections"]]
-    out += [piece(t["function"]["name"], "Tools", t["tokens"], t["function"].get("description") or "", json.dumps(t["function"], indent=2, ensure_ascii=False)) for t in seen["tools"]]
+    out = [
+        piece(s["title"], GROUPS.get(s["id"], "App instructions"), s["tokens"], s["text"], s["text"])
+        for s in seen["sections"]
+    ]
+    out += [
+        piece(
+            t["function"]["name"],
+            "Tools",
+            t["tokens"],
+            t["function"].get("description") or "",
+            json.dumps(t["function"], indent=2, ensure_ascii=False),
+        )
+        for t in seen["tools"]
+    ]
     tools = {c["id"]: c["function"]["name"] for m in seen["messages"] for c in m.get("tool_calls") or []}
     for m in seen["messages"]:
         parts = [{"type": "text", "text": m["content"]}] if isinstance(m["content"], str) else m["content"] or []
@@ -969,7 +1567,8 @@ def pieces_of(seen: dict[str, Any]) -> list[dict[str, Any]]:
         if m["role"] == "user":
             added = [a for t in texts for a in _ADDED.findall(t)]
             texts = [t for t in (_ADDED.sub("", t) for t in texts) if t.strip()]
-            letters = sum(map(len, added)) + sum(map(len, texts)) + 4000 * pictures or 1  # Pictures are worth 1000 tokens for the server.
+            # Pictures are worth 1000 tokens for the server.
+            letters = sum(map(len, added)) + sum(map(len, texts)) + 4000 * pictures or 1
             for a in added:
                 out.append(piece(*_kind_of(a), m["tokens"] * len(a) / letters, a, a))
                 count -= round(m["tokens"] * len(a) / letters)
@@ -980,5 +1579,14 @@ def pieces_of(seen: dict[str, Any]) -> list[dict[str, Any]]:
         calls = [f"Calls {c['function']['name']}\n{c['function']['arguments']}" for c in m.get("tool_calls") or []]
         thought = [f"Thought\n{m['reasoning_content']}"] if m.get("reasoning_content") else []
         body = "\n\n".join([*thought, *texts, *([counted(pictures, "picture")] if pictures else []), *calls])
-        out.append(piece(name, group, max(0, count), " ".join(texts).strip() or (calls[0].split("\n")[0] if calls else "Picture" if pictures else "Added by CalHarness"), body))
+        out.append(
+            piece(
+                name,
+                group,
+                max(0, count),
+                " ".join(texts).strip()
+                or (calls[0].split("\n")[0] if calls else "Picture" if pictures else "Added by CalHarness"),
+                body,
+            )
+        )
     return out

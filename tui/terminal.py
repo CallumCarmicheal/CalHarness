@@ -9,7 +9,8 @@ import time
 
 WAIT = 0.7  # Seconds. Every terminal answers the last question, most within a few milliseconds.
 _CELL, _SELF = re.compile(r"\x1b\[6;(\d+);(\d+)t"), re.compile(r"\x1b\[\?([\d;]*)c")
-USUAL = (10, 20)  # Dots of a letter where the terminal does not say. Those of Sixel in Windows Terminal, whatever the font.
+# Dots of a letter where the terminal does not say. Those of Sixel in Windows Terminal, whatever the font.
+USUAL = (10, 20)
 
 
 def _on_windows(question: str) -> str:
@@ -30,7 +31,11 @@ def _on_windows(question: str) -> str:
             if win32.wait_for_handles([handle], int(left * 1000) + 1) is None:
                 break
             win32.KERNEL32.ReadConsoleInputW(handle, ctypes.byref(records), len(records), ctypes.byref(count))
-            said += "".join(r.Event.KeyEvent.uChar.UnicodeChar for r in records[:count.value] if r.EventType == 1 and r.Event.KeyEvent.bKeyDown)
+            said += "".join(
+                r.Event.KeyEvent.uChar.UnicodeChar
+                for r in records[: count.value]
+                if r.EventType == 1 and r.Event.KeyEvent.bKeyDown
+            )
     finally:
         win32.set_console_mode(sys.__stdin__, was)  # type: ignore[arg-type]
         win32.set_console_mode(sys.__stdout__, out)  # type: ignore[arg-type]
@@ -63,7 +68,11 @@ def read(said: str, env: dict[str, str]) -> tuple[str, tuple[int, int]]:
     size = (int(cell[2]), int(cell[1])) if cell else USUAL
     size = size if 4 <= size[0] <= 100 and 8 <= size[1] <= 200 else USUAL
     # Others speak a part of kitty's language too, but not the one where a picture stands in the text.
-    if not env.get("TMUX") and (env.get("KITTY_WINDOW_ID") or env.get("TERM") in ("xterm-kitty", "xterm-ghostty") or env.get("TERM_PROGRAM") == "ghostty"):
+    if not env.get("TMUX") and (
+        env.get("KITTY_WINDOW_ID")
+        or env.get("TERM") in ("xterm-kitty", "xterm-ghostty")
+        or env.get("TERM_PROGRAM") == "ghostty"
+    ):
         return "kitty", size
     can = _SELF.search(said)
     return ("sixel" if can and "4" in can[1].split(";")[1:] else "blocks"), size

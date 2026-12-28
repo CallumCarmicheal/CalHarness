@@ -43,7 +43,12 @@ KEEP_BYTES, KEEP_DRAWN = 96 * 1024 * 1024, 96
 _CONTROL = [(ControlType.CURSOR_FORWARD, 0)]
 _HOLD, _BACK = "\x1b7", "\x1b8"
 # The marks with which kitty counts lines and columns, in the order of its protocol.
-_MARKS = [chr(n) for part in """305 30d-30e 310 312 33d-33f 346 34a-34c 350-352 357 35b 363-36f 483-487 592-595 597-599 59c-5a1 5a8-5a9 5ab-5ac 5af 5c4 610-617 657-65b 65d-65e 6d6-6dc 6df-6e2 6e4 6e7-6e8 6eb-6ec 730 732-733 735-736 73a 73d 73f-741 743 745 747 749-74a 7eb-7f1 7f3 816-819 81b-823 825-827 829-82d 951 953-954 f82-f83 f86-f87 135d-135f 17dd 193a 1a17 1a75-1a7c 1b6b 1b6d-1b73 1cd0-1cd2 1cda-1cdb 1ce0 1dc0-1dc1 1dc3-1dc9 1dcb-1dcc 1dd1-1de6 1dfe 20d0-20d1 20d4-20d7 20db-20dc 20e1 20e7 20e9 20f0 2cef-2cf1 2de0-2dff a66f a67c-a67d a6f0-a6f1 a8e0-a8f1 aab0 aab2-aab3 aab7-aab8 aabe-aabf aac1 fe20-fe26 10a0f 10a38 1d185-1d189 1d1aa-1d1ad 1d242-1d244""".split() for a, _, b in [part.partition("-")] for n in range(int(a, 16), int(b or a, 16) + 1)]
+_MARKS = [
+    chr(n)
+    for part in """305 30d-30e 310 312 33d-33f 346 34a-34c 350-352 357 35b 363-36f 483-487 592-595 597-599 59c-5a1 5a8-5a9 5ab-5ac 5af 5c4 610-617 657-65b 65d-65e 6d6-6dc 6df-6e2 6e4 6e7-6e8 6eb-6ec 730 732-733 735-736 73a 73d 73f-741 743 745 747 749-74a 7eb-7f1 7f3 816-819 81b-823 825-827 829-82d 951 953-954 f82-f83 f86-f87 135d-135f 17dd 193a 1a17 1a75-1a7c 1b6b 1b6d-1b73 1cd0-1cd2 1cda-1cdb 1ce0 1dc0-1dc1 1dc3-1dc9 1dcb-1dcc 1dd1-1de6 1dfe 20d0-20d1 20d4-20d7 20db-20dc 20e1 20e7 20e9 20f0 2cef-2cf1 2de0-2dff a66f a67c-a67d a6f0-a6f1 a8e0-a8f1 aab0 aab2-aab3 aab7-aab8 aabe-aabf aac1 fe20-fe26 10a0f 10a38 1d185-1d189 1d1aa-1d1ad 1d242-1d244""".split()
+    for a, _, b in [part.partition("-")]
+    for n in range(int(a, 16), int(b or a, 16) + 1)
+]
 
 
 @dataclass(frozen=True)
@@ -98,11 +103,15 @@ class Piece(Strip):
         return Piece([s for s in self._segments if s.control or s.text.strip()], self.cell_length, self.plain, self.cut)
 
 
-def shape(size: tuple[int, int], cell: tuple[int, int], cols: int, rows: int, grow: float = 1.0, wider: float = 1.0) -> tuple[int, int]:
+def shape(
+    size: tuple[int, int], cell: tuple[int, int], cols: int, rows: int, grow: float = 1.0, wider: float = 1.0
+) -> tuple[int, int]:
     """The letters and lines a picture takes when it has at most so many."""
     w, h = max(1.0, size[0] * wider), max(1, size[1])
     scale = min(cols * cell[0] / w, rows * cell[1] / h, grow)
-    return max(1, min(cols, math.ceil(w * scale / cell[0] - 0.05))), max(1, min(rows, math.ceil(h * scale / cell[1] - 0.05)))
+    return max(1, min(cols, math.ceil(w * scale / cell[0] - 0.05))), max(
+        1, min(rows, math.ceil(h * scale / cell[1] - 0.05))
+    )
 
 
 def opened(data: bytes) -> Image.Image:
@@ -124,7 +133,12 @@ def framed(picture: Image.Image, look: Look, cell: tuple[int, int], ground: str,
     left = min(max(0.0, look.x * picture.width - wide / 2), picture.width - wide)
     top = min(max(0.0, look.y * picture.height - high / 2), picture.height - high)
     size = max(1, min(room[0], round(wide * scale * wider))), max(1, min(room[1], round(high * scale)))
-    small = picture.resize(size, Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.BICUBIC, (left, top, left + wide, top + high), reducing_gap=3.0)
+    small = picture.resize(
+        size,
+        Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.BICUBIC,
+        (left, top, left + wide, top + high),
+        reducing_gap=3.0,
+    )
     out = Image.new("RGB", room, ground)
     out.paste(small, ((room[0] - size[0]) // 2, (room[1] - size[1]) // 2), small if small.mode == "RGBA" else None)
     return out
@@ -137,7 +151,7 @@ def blocks(seen: Image.Image, cols: int, rows: int) -> list[Strip]:
         line: list[Segment] = []
         above, below, last, run = y * 2 * cols * 3, (y * 2 + 1) * cols * 3, None, 0
         for x in range(cols * 3 + 1)[::3]:
-            here = dots[above + x:above + x + 3] + dots[below + x:below + x + 3] if x < cols * 3 else None
+            here = dots[above + x : above + x + 3] + dots[below + x : below + x + 3] if x < cols * 3 else None
             if here == last:
                 run += 1
                 continue
@@ -150,9 +164,13 @@ def blocks(seen: Image.Image, cols: int, rows: int) -> list[Strip]:
     return out
 
 
-def with_sixel(seen: Image.Image, plain: list[Strip], cell: tuple[int, int], ground: str, cut: Callable[[], None] | None = None) -> list[Strip]:
+def with_sixel(
+    seen: Image.Image, plain: list[Strip], cell: tuple[int, int], ground: str, cut: Callable[[], None] | None = None
+) -> list[Strip]:
     """Each line first wipes its place, or letters from before would stay below the picture. The cursor goes back by itself afterwards, as terminals leave it in different places."""
-    return [sixel_piece(line, below, ground, cut) for line, below in zip(sixel.lines(seen, cell[1]), plain, strict=True)]
+    return [
+        sixel_piece(line, below, ground, cut) for line, below in zip(sixel.lines(seen, cell[1]), plain, strict=True)
+    ]
 
 
 def can_be_seen(widget: Widget) -> bool:
@@ -165,7 +183,16 @@ def can_be_seen(widget: Widget) -> bool:
 
 def sixel_piece(line: str, below: Strip, ground: str, cut: Callable[[], None] | None = None) -> Piece:
     wide = below.cell_length
-    return Piece([Segment(_HOLD, None, _CONTROL), Segment(" " * wide, Style(bgcolor=ground)), Segment(f"{_BACK}{line}{_BACK}\x1b[{wide}C", None, _CONTROL)], wide, below, cut)  # type: ignore[list-item]
+    return Piece(
+        [
+            Segment(_HOLD, None, _CONTROL),
+            Segment(" " * wide, Style(bgcolor=ground)),
+            Segment(f"{_BACK}{line}{_BACK}\x1b[{wide}C", None, _CONTROL),
+        ],
+        wide,
+        below,
+        cut,
+    )  # type: ignore[list-item]
 
 
 def for_kitty(seen: Image.Image, id: int, cols: int, rows: int) -> str:
@@ -176,9 +203,11 @@ def for_kitty(seen: Image.Image, id: int, cols: int, rows: int) -> str:
 
 
 def said_to_kitty(said: str, id: int, cols: int, rows: int) -> str:
-    parts = [said[i:i + 4096] for i in range(0, len(said), 4096)]
+    parts = [said[i : i + 4096] for i in range(0, len(said), 4096)]
     head = f"a=T,U=1,q=2,f=100,i={id},c={cols},r={rows},"
-    return "".join(f"\x1b_G{head if n == 0 else 'q=2,'}m={int(n < len(parts) - 1)};{part}\x1b\\" for n, part in enumerate(parts))
+    return "".join(
+        f"\x1b_G{head if n == 0 else 'q=2,'}m={int(n < len(parts) - 1)};{part}\x1b\\" for n, part in enumerate(parts)
+    )
 
 
 def with_kitty(id: int, plain: list[Strip], cut: Callable[[], None] | None = None) -> list[Strip]:
@@ -189,7 +218,12 @@ def kitty_piece(id: int, y: int, below: Strip, cut: Callable[[], None] | None = 
     wide = below.cell_length
     if wide > len(_MARKS) or y >= len(_MARKS):
         return Piece(below, wide, below)
-    return Piece([Segment("".join(f"\U0010eeee{_MARKS[y]}{_MARKS[x]}" for x in range(wide)), Style(color=f"#{id:06x}"))], wide, below, cut)
+    return Piece(
+        [Segment("".join(f"\U0010eeee{_MARKS[y]}{_MARKS[x]}" for x in range(wide)), Style(color=f"#{id:06x}"))],
+        wide,
+        below,
+        cut,
+    )
 
 
 class Pictures:
@@ -206,7 +240,8 @@ class Pictures:
         self.sent: dict[tuple[Any, ...], int] = {}
         self.next = random.randrange(1 << 16, 1 << 23)  # Others can have pictures in this terminal too.
         self.few, self.loading = asyncio.Semaphore(3), {}  # type: ignore[var-annotated]
-        self.lives: dict[str, tuple[int, str]] = {}  # The preview of each run: what it was made of, and its address here.
+        # The preview of each run: what it was made of, and its address here.
+        self.lives: dict[str, tuple[int, str]] = {}
         self.films = Films(self)
         self.time = 0  # Goes up when all is forgotten, so that nothing late comes back.
 
@@ -339,7 +374,7 @@ class Pictures:
     def _write(self, said: str) -> None:
         if driver := self.app._driver:
             for at in range(0, len(said), 8000):  # Python on Windows cannot write much at once.
-                driver.write(said[at:at + 8000])
+                driver.write(said[at : at + 8000])
             driver.flush()
 
     def forget(self) -> None:
@@ -386,14 +421,21 @@ def of_extra(e: dict[str, Any], message: str, chat: str = "", failed: bool = Fal
     urls = [u for u in e.get("images") or [] if isinstance(u, str)] or ([e["preview"]] if e.get("preview") else [])
     numbers = e.get("numbers") or range(1, len(urls) + 1)
     many, out = len(urls) > 1 or bool(e.get("numbers")), []
-    name, begun = one_line(e.get("label") or e.get("title") or "", 80), "Not finished. " if e.get("partial") or not e.get("images") else ""
+    name, begun = (
+        one_line(e.get("label") or e.get("title") or "", 80),
+        "Not finished. " if e.get("partial") or not e.get("images") else "",
+    )
     facts = ", ".join(f"{k} {v}" for k, v in (e.get("data") or {}).items() if isinstance(v, (str, int, float)))
     for n, url in zip(numbers, urls):
         tag = (f"{e['tag']}.{n}" if many else e["tag"]) if e.get("tag") else ""
         if isinstance(url, str) and OURS.fullmatch(url):
             out.append(Shown(url, name, one_line(tag, 90), one_line(begun + facts, 300), message, e["id"], chat))
     if failed and not out:
-        out.append(Shown("", name, "", one_line(facts, 300), message, e["id"], chat, one_line(e.get("note") or "No picture", 200)))
+        out.append(
+            Shown(
+                "", name, "", one_line(facts, 300), message, e["id"], chat, one_line(e.get("note") or "No picture", 200)
+            )
+        )
     return out
 
 
@@ -404,7 +446,11 @@ def of_extras(m: Message) -> list[Shown]:
 def of_part(part: dict[str, Any], message: str) -> list[Shown]:
     urls = [part.get("url")] if part.get("type") == "image" else part.get("images") or []
     name = one_line(part.get("name") or part.get("tool") or "Picture", 80)
-    return [Shown(u, name, one_line(part.get("tag") or "", 90) if part.get("type") == "image" else "", "", message) for u in urls if isinstance(u, str) and OURS.fullmatch(u)]
+    return [
+        Shown(u, name, one_line(part.get("tag") or "", 90) if part.get("type") == "image" else "", "", message)
+        for u in urls
+        if isinstance(u, str) and OURS.fullmatch(u)
+    ]
 
 
 def of_message(m: Message) -> list[Shown]:
@@ -436,7 +482,8 @@ class Picture(Widget):
         self.wanted: tuple[Any, ...] | None = None
         self.last: Drawn | Shot | None = None  # Shown until the new one is there.
         self.waits = self.healing = self.chosen = self.playing = False
-        self.at = self.frame = self.round = 0  # The next frame of one that moves, the one that is shown, and how often it was shown to its end.
+        # The next frame of one that moves, the one that is shown, and how often it was shown to its end.
+        self.at = self.frame = self.round = 0
         self.over: set[int] = set()  # Lines that only go on to the next frame.
         self.shot: tuple[tuple[Any, ...], Shot] | None = None  # That frame, and for which place it was made.
 
@@ -451,13 +498,25 @@ class Picture(Widget):
         size = store.sizes.get(self.shown.url)
         if self.shown.url in store.failed or self.shown.note:
             return min(width, 30), 2
-        cols, rows = shape(size, store.cell, width, most, 16.0 if self.shown.live else 1.0, store.wider) if size else (min(width, most * store.cell[1] // store.cell[0]), most)
+        cols, rows = (
+            shape(size, store.cell, width, most, 16.0 if self.shown.live else 1.0, store.wider)
+            if size
+            else (min(width, most * store.cell[1] // store.cell[0]), most)
+        )
         return cols, rows + 1
 
     def look(self) -> Look:
         if self.whole:
-            return Look(max(1, self.size.width), max(1, self.size.height), self.view.grow, self.view.zoom, self.view.x, self.view.y)
-        return Look(max(1, self.size.width), max(1, self.size.height - 1), 16.0 if self.shown.live else 1.0)  # Previews are small.
+            return Look(
+                max(1, self.size.width),
+                max(1, self.size.height),
+                self.view.grow,
+                self.view.zoom,
+                self.view.x,
+                self.view.y,
+            )
+        # Previews are small.
+        return Look(max(1, self.size.width), max(1, self.size.height - 1), 16.0 if self.shown.live else 1.0)
 
     def render_lines(self, crop: Region) -> list[Strip]:
         width, height = self.size
@@ -473,7 +532,15 @@ class Picture(Widget):
             self.playing = True
             self.play()
         ground = Style(bgcolor=self.app.look["bg"])  # type: ignore[attr-defined]
-        shown, whole = found or (self.last if self.last and len(self.last.plain) == look.rows and self.last.plain[0].cell_length == width else None), self.is_attached and self.app.screen is self.screen
+        shown, whole = (
+            found
+            or (
+                self.last
+                if self.last and len(self.last.plain) == look.rows and self.last.plain[0].cell_length == width
+                else None
+            ),
+            self.is_attached and self.app.screen is self.screen,
+        )
         if shown:
             lines = list(shown.fine if whole and found else shown.plain)
             for y, line in enumerate(lines):
@@ -488,14 +555,24 @@ class Picture(Widget):
             lines[0 if why else look.rows // 2] = self._words(said, width, not why)
         if not self.whole:
             lines.append(self._words(self.shown.caption, width, chosen=self.chosen))
-        lines = (lines + [Strip.blank(width, ground)] * height)[crop.y:crop.bottom]
+        lines = (lines + [Strip.blank(width, ground)] * height)[crop.y : crop.bottom]
         return [line if crop.x <= 0 and crop.right >= width else line.crop(crop.x, crop.right) for line in lines]
 
     def _words(self, text: str, width: int, middle: bool = False, chosen: bool = False) -> Strip:
         look = self.app.look  # type: ignore[attr-defined]
         said = Content(text).truncate(width, ellipsis=True)
         left = (width - said.cell_length) // 2 if middle else 0
-        return Strip([Segment(" " * left + said.plain + " " * (width - left - said.cell_length), Style(color=look["bg"], bgcolor=look["accent"]) if chosen else Style(color=look["accent" if self.mouse_hover else "muted"], bgcolor=look["bg"]))], width)
+        return Strip(
+            [
+                Segment(
+                    " " * left + said.plain + " " * (width - left - said.cell_length),
+                    Style(color=look["bg"], bgcolor=look["accent"])
+                    if chosen
+                    else Style(color=look["accent" if self.mouse_hover else "muted"], bgcolor=look["bg"]),
+                )
+            ],
+            width,
+        )
 
     def turn_to(self, shown: Shown) -> None:
         """The same place with a newer picture. The one before stays until that is drawn."""
@@ -526,7 +603,10 @@ class Picture(Widget):
                 look = self.look()
                 known = self.shown.url in self.store.sizes, self.shown.url in self.store.failed
                 made = await self.store.draw(self.shown.url, look, not self.whole)
-                if known != (self.shown.url in self.store.sizes, self.shown.url in self.store.failed) and not self.whole:
+                if (
+                    known != (self.shown.url in self.store.sizes, self.shown.url in self.store.failed)
+                    and not self.whole
+                ):
                     self.refresh(layout=True)
                     if self.parent:
                         self.parent.refresh(layout=True)  # type: ignore[attr-defined]

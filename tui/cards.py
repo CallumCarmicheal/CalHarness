@@ -70,7 +70,9 @@ class OfPlugin(Form):
         self.put(f, lambda _: None)
 
     async def save(self, f: dict[str, Any], value: Any) -> bool:
-        got = await self.app.ask("PATCH", self.path_, {**self.along(), "state": {f["name"]: {f["part"]: value} if f.get("part") else value}})  # type: ignore[attr-defined]
+        got = await self.app.ask(
+            "PATCH", self.path_, {**self.along(), "state": {f["name"]: {f["part"]: value} if f.get("part") else value}}
+        )  # type: ignore[attr-defined]
         if got and self.is_attached:
             await self.take(got)
         return bool(got)
@@ -90,9 +92,16 @@ class OfPlugin(Form):
         if a.get("off"):
             return app.tell(a["off"])
         if a.get("asks") and said is None:
-            return app.push_screen(Line(one_line(a["asks"], 200)), lambda text: self.press(a, text, sure) if text else None)
+            return app.push_screen(
+                Line(one_line(a["asks"], 200)), lambda text: self.press(a, text, sure) if text else None
+            )
         if a.get("danger") and not sure:
-            return app.sure(f"{one_line(a['label'], 80)}?", "\n".join(x for x in (one_line(a.get("of") or self.of, 200), one_line(a.get("hint", ""), 300)) if x), one_line(a["label"], 80), lambda: self.press(a, said, True))
+            return app.sure(
+                f"{one_line(a['label'], 80)}?",
+                "\n".join(x for x in (one_line(a.get("of") or self.of, 200), one_line(a.get("hint", ""), 300)) if x),
+                one_line(a["label"], 80),
+                lambda: self.press(a, said, True),
+            )
         if self.pressing:
             return app.tell("The last button is still at work.")
         self.pressing, chat = True, app.chat_id
@@ -103,7 +112,17 @@ class OfPlugin(Form):
                     pass
                 if said:  # A model can be asked for it, which takes a while. The card can be used meanwhile.
                     app.tell(f"{one_line(a['label'], 60)}: at work")
-                got = await app.ask("POST", f"{self.path_}/press", {**self.along(), "action": a["id"], **({"row": a["row"]} if a.get("row") else {}), **({"said": said} if said is not None else {})}, wait=900)
+                got = await app.ask(
+                    "POST",
+                    f"{self.path_}/press",
+                    {
+                        **self.along(),
+                        "action": a["id"],
+                        **({"row": a["row"]} if a.get("row") else {}),
+                        **({"said": said} if said is not None else {}),
+                    },
+                    wait=900,
+                )
             finally:
                 self.pressing = False
             if not got:
@@ -111,14 +130,27 @@ class OfPlugin(Form):
             if self.is_attached:
                 self.pressed(got)
             begun = got["started"]
-            app.tell(got["note"] or ("It is in your message" if got["write"] else f"{one_line(a['label'], 60)}: {len(begun)} started" if len(begun) > 1 else f"{one_line(a['label'], 60)}: started" if begun else "Done"))
+            app.tell(
+                got["note"]
+                or (
+                    "It is in your message"
+                    if got["write"]
+                    else f"{one_line(a['label'], 60)}: {len(begun)} started"
+                    if len(begun) > 1
+                    else f"{one_line(a['label'], 60)}: started"
+                    if begun
+                    else "Done"
+                )
+            )
             if chat != app.chat_id:
                 return
             for one in begun:
                 if one.get("attach") == "reference":
                     app.put_in(f"#{one['tag']}")
                 elif one.get("attach"):
-                    app.attach_made({"message": self.below(), "extra": one["extra"], "tag": one["tag"], "label": self.title})
+                    app.attach_made(
+                        {"message": self.below(), "extra": one["extra"], "tag": one["tag"], "label": self.title}
+                    )
             if got["write"]:
                 self.write(clean(got["write"]))
             if got["send"]:
@@ -136,7 +168,19 @@ class OfPlugin(Form):
     def buttons(self, but: str = "") -> list[Command]:
         """All of them for the menu, also those that stand only there."""
         given, off = {a["id"]: k.upper() for k, a in self.letters().items()}, (self.panel or {}).get("problem", "")
-        return [Command(f"press {a['id']}", "Buttons", one_line(a["label"], 80), lambda a=a: self.press(a), hint=one_line(a.get("hint", ""), 80), keys=given.get(a["id"], ""), off=a.get("off") or off) for a in (self.panel or {}).get("actions") or [] if a["id"] != but]
+        return [
+            Command(
+                f"press {a['id']}",
+                "Buttons",
+                one_line(a["label"], 80),
+                lambda a=a: self.press(a),
+                hint=one_line(a.get("hint", ""), 80),
+                keys=given.get(a["id"], ""),
+                off=a.get("off") or off,
+            )
+            for a in (self.panel or {}).get("actions") or []
+            if a["id"] != but
+        ]
 
     # --- drawing ---
 
@@ -144,8 +188,15 @@ class OfPlugin(Form):
         panel = self.panel
         if not panel:
             return self.nothing()
-        return [*([{"kind": "text", "text": panel["problem"], "tone": "bad"}] if panel.get("problem") else []), *self.body(),
-                *({**a, "kind": "button"} for a in panel.get("actions") or [] if not a.get("more") and not panel.get("problem"))]
+        return [
+            *([{"kind": "text", "text": panel["problem"], "tone": "bad"}] if panel.get("problem") else []),
+            *self.body(),
+            *(
+                {**a, "kind": "button"}
+                for a in panel.get("actions") or []
+                if not a.get("more") and not panel.get("problem")
+            ),
+        ]
 
 
 class Card(OfPlugin):
@@ -221,7 +272,9 @@ class Card(OfPlugin):
         return [{"kind": "text", "text": self.one.get("error") or "The plugin could not show this.", "tone": "bad"}]
 
     async def drawn(self) -> None:
-        self.all = [s for e in reversed(self.extras) if e["status"] != "running" for s in of_extra(e, self.message, failed=True)]
+        self.all = [
+            s for e in reversed(self.extras) if e["status"] != "running" for s in of_extra(e, self.message, failed=True)
+        ]
         for gallery in self.query(Gallery).filter(".page-body > Gallery"):  # None when the page was closed meanwhile.
             await gallery.show(self.all)
         for making in self.query(Making):
@@ -232,7 +285,11 @@ class Card(OfPlugin):
 
     def words(self) -> tuple[str, list[tuple[str, str, str]]]:
         if picture := self.chosen_picture():
-            words = [(c.keys, w, c.id) for c in self.commands() if (w := {"open": "large", "name": "name it", "attach": "attach", "save": "save"}.get(c.id))]
+            words = [
+                (c.keys, w, c.id)
+                for c in self.commands()
+                if (w := {"open": "large", "name": "name it", "attach": "attach", "save": "save"}.get(c.id))
+            ]
             return f"{picture.name}  {one_line(picture.note or picture.about, 300)}", words
         return super().words()
 
@@ -252,13 +309,37 @@ class Card(OfPlugin):
         app: Any = self.app
         out, row, picture = [], self.chosen_row(), self.chosen_picture()
         if picture and picture.url:
-            out += [Command("open", "Picture", "Large", lambda: app.show_pictures(picture), keys="Enter"), Command("save", "Picture", "Save…", lambda: app.save_picture(picture), keys="S")]
+            out += [
+                Command("open", "Picture", "Large", lambda: app.show_pictures(picture), keys="Enter"),
+                Command("save", "Picture", "Save…", lambda: app.save_picture(picture), keys="S"),
+            ]
             if picture.tag:
-                out[1:1] = [Command("name", "Picture", "Name it in your message", lambda: app.put_in(f"#{picture.tag}"), keys="N"), Command("attach", "Picture", "Attach", lambda: app.attach_made({"message": self.message, "extra": picture.extra, "tag": picture.tag, "label": picture.name}), keys="A")]
+                out[1:1] = [
+                    Command(
+                        "name", "Picture", "Name it in your message", lambda: app.put_in(f"#{picture.tag}"), keys="N"
+                    ),
+                    Command(
+                        "attach",
+                        "Picture",
+                        "Attach",
+                        lambda: app.attach_made(
+                            {"message": self.message, "extra": picture.extra, "tag": picture.tag, "label": picture.name}
+                        ),
+                        keys="A",
+                    ),
+                ]
         else:
             out += [c for c in super().commands() if not c.id.startswith("press ") and c.id != "find"]
         out += self.buttons(row.item[1]["id"] if row and row.item[0] == "action" else "")
-        out += [Command(f"stop {e['id']}", "Card", f"Stop {one_line(e.get('label') or e['title'], 60)}", lambda e=e: app.action_stop_making(self.message, e["id"])) for e in running(self.extras)]
+        out += [
+            Command(
+                f"stop {e['id']}",
+                "Card",
+                f"Stop {one_line(e.get('label') or e['title'], 60)}",
+                lambda e=e: app.action_stop_making(self.message, e["id"]),
+            )
+            for e in running(self.extras)
+        ]
         out += app.step_commands("chat", self.one["plugin"])
         return [*out, Command("browser", "Card", "Open the chat in the browser", app.browse, keys="O")]
 
@@ -267,11 +348,17 @@ class Carding(Paging):
     """The part of Terminal that knows the cards of the open chat."""
 
     def _begin_cards(self: Any) -> None:
-        self.cards: dict[str, tuple[str, list[dict[str, Any]]]] = {}  # By message: what it was asked for, and what came.
+        # By message: what it was asked for, and what came.
+        self.cards: dict[str, tuple[str, list[dict[str, Any]]]] = {}
 
     @property
     def card_labels(self: Any) -> set[str]:
-        return {str(x).lower() for p in self.plugins if p.get("enabled") and p.get("ready") for x in (p.get("panels") or {}).get("labels") or []}
+        return {
+            str(x).lower()
+            for p in self.plugins
+            if p.get("enabled") and p.get("ready")
+            for x in (p.get("panels") or {}).get("labels") or []
+        }
 
     def cards_of(self: Any, message: Message) -> list[dict[str, Any]]:
         """Those that are known. Asks for them when that was not done yet, and the message is drawn again then."""
@@ -320,7 +407,16 @@ class Carding(Paging):
             self.open_card(message, cards[n]["id"])
 
     def card_commands(self: Any, message: str) -> list[Command]:
-        return [Command(f"card {n}", "", one_line(c["panel"]["title"] if c["panel"] else "Card", 100), lambda c=c: self.open_card(message, c["id"]), hint=one_line((c["panel"] or {}).get("about", ""), 60)) for n, c in enumerate((self.cards.get(message) or ("", []))[1])]
+        return [
+            Command(
+                f"card {n}",
+                "",
+                one_line(c["panel"]["title"] if c["panel"] else "Card", 100),
+                lambda c=c: self.open_card(message, c["id"]),
+                hint=one_line((c["panel"] or {}).get("about", ""), 60),
+            )
+            for n, c in enumerate((self.cards.get(message) or ("", []))[1])
+        ]
 
     @work(exclusive=True, group="cards")
     async def open_cards(self: Any) -> None:

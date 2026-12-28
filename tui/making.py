@@ -29,12 +29,21 @@ def name_of(e: dict[str, Any]) -> str:
 def titled(extras: list[dict[str, Any]], cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """With the names of their cards, which say more than the name of a block."""
     names = {c["scope"]: c["panel"]["title"] for c in cards if c.get("scope") and c.get("panel")}
-    return [{**e, "label": name} if (name := next((t for scope, t in names.items() if str(e.get("source") or "").startswith(scope)), "")) else e for e in extras]
+    return [
+        {**e, "label": name}
+        if (name := next((t for scope, t in names.items() if str(e.get("source") or "").startswith(scope)), ""))
+        else e
+        for e in extras
+    ]
 
 
 def share_of(how: dict[str, Any]) -> float | None:
     share = how.get("share")
-    return min(1.0, max(0.0, share)) if isinstance(share, (int, float)) and not isinstance(share, bool) and share == share else None
+    return (
+        min(1.0, max(0.0, share))
+        if isinstance(share, (int, float)) and not isinstance(share, bool) and share == share
+        else None
+    )
 
 
 class Making(Vertical):
@@ -95,7 +104,20 @@ class Making(Vertical):
         """The previews, each at its own place."""
         if self.is_attached and (galleries := self.query(Gallery)):
             store: Any = self.app.pictures  # type: ignore[attr-defined]
-            await galleries.first(Gallery).show([Shown(store.lives[e["id"]][1], name_of(e), one_line(e.get("tag") or "", 90), "Not finished", self.message, e["id"]) for e in self.extras if store.on and e["id"] in store.lives])
+            await galleries.first(Gallery).show(
+                [
+                    Shown(
+                        store.lives[e["id"]][1],
+                        name_of(e),
+                        one_line(e.get("tag") or "", 90),
+                        "Not finished",
+                        self.message,
+                        e["id"],
+                    )
+                    for e in self.extras
+                    if store.on and e["id"] in store.lives
+                ]
+            )
             self.draw()
 
     def draw(self) -> None:
@@ -106,7 +128,13 @@ class Making(Vertical):
         for e in self.extras:
             how = self.how.get(e["id"]) or {}
             share, note = share_of(how), one_line(how.get("note") or ("" if how else "Being made"), 80)
-            stop = Content.styled("Stopping…", "$muted") if e["id"] in self.stopping else Content.styled("Stop", "$accent underline").stylize(Style.from_meta({"@click": f"app.stop_making('{self.message}', '{e['id']}')"}))
+            stop = (
+                Content.styled("Stopping…", "$muted")
+                if e["id"] in self.stopping
+                else Content.styled("Stop", "$accent underline").stylize(
+                    Style.from_meta({"@click": f"app.stop_making('{self.message}', '{e['id']}')"})
+                )
+            )
             far = f"{share:.0%}  " if share is not None else ""
             said = Content.assemble((far, "$accent"), (f"{note}  " if note else "", "$muted"), stop)
             if wide - said.cell_length < 16:  # No room for all of it.
@@ -115,6 +143,14 @@ class Making(Vertical):
             bar = min(24, room - 14) if share is not None else 0
             name = Content(name_of(e)).truncate(max(3, room - (bar + 2 if bar >= 8 else 0)), ellipsis=True)
             done = round(bar * (share or 0))
-            lines.append(Content.assemble((f"{signs['run']} ", "$accent"), name, "  ", *([(full * done, "$accent"), (rest * (bar - done), "$line"), "  "] if bar >= 8 else []), said))
+            lines.append(
+                Content.assemble(
+                    (f"{signs['run']} ", "$accent"),
+                    name,
+                    "  ",
+                    *([(full * done, "$accent"), (rest * (bar - done), "$line"), "  "] if bar >= 8 else []),
+                    said,
+                )
+            )
         found.first(Static).update(Content("\n").join(lines))
         self.display = bool(lines)

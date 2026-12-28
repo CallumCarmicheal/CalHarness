@@ -18,7 +18,7 @@ def clean(text: Any) -> str:
 
 def one_line(text: Any, most: int = 200) -> str:
     text = " ".join(clean(text).split())
-    return text if len(text) <= most else text[:most - 1] + "…"
+    return text if len(text) <= most else text[: most - 1] + "…"
 
 
 def path_of(messages: list[Message], leaf: str | None) -> list[Message]:
@@ -112,14 +112,26 @@ class Chat:
     def waiting(self) -> dict[str, Any] | None:
         """The first call that waits for the user."""
         message = self._by_id.get(self.running or "")
-        return next((p for p in message["parts"] if p.get("type") == "tool" and p.get("status") == "approval"), None) if message else None
+        return (
+            next((p for p in message["parts"] if p.get("type") == "tool" and p.get("status") == "approval"), None)
+            if message
+            else None
+        )
 
 
 def brief(input: Any) -> str:
     """What a call was given, on one line."""
     if not isinstance(input, dict):
         return one_line(input or "")
-    said = (v if isinstance(v, str) else " · ".join(v) if isinstance(v, list) and all(isinstance(x, str) for x in v) else json.dumps(v, ensure_ascii=False) for v in input.values() if v not in ("", None))
+    said = (
+        v
+        if isinstance(v, str)
+        else " · ".join(v)
+        if isinstance(v, list) and all(isinstance(x, str) for x in v)
+        else json.dumps(v, ensure_ascii=False)
+        for v in input.values()
+        if v not in ("", None)
+    )
     return one_line(", ".join(said), 160)
 
 
@@ -147,12 +159,22 @@ def plan_of(path: list[Message]) -> tuple[str, list[dict[str, Any]]] | None:
     """The plan as it stands, with its id: that of the last call that changed it, or what the user made of it since. The same as `planOf` in PlanBar.tsx."""
     for at in range(len(path) - 1, -1, -1):
         m = path[at]
-        calls = [p for p in m["parts"] if p.get("type") == "tool" and p.get("server") == "plan" and (p.get("data") or {}).get("steps")]
+        calls = [
+            p
+            for p in m["parts"]
+            if p.get("type") == "tool" and p.get("server") == "plan" and (p.get("data") or {}).get("steps")
+        ]
         own, last = m.get("plan"), calls[-1]["call_id"] if calls else ""
-        found = (f"user:{own['at']}", own["steps"]) if own and own["after"] == last else (last, calls[-1]["data"]["steps"]) if calls else None
+        found = (
+            (f"user:{own['at']}", own["steps"])
+            if own and own["after"] == last
+            else (last, calls[-1]["data"]["steps"])
+            if calls
+            else None
+        )
         if found:
             # A plan that was finished is over with the next question.
-            over = all(s["state"] == "done" for s in found[1]) and any(x["role"] == "user" for x in path[at + 1:])
+            over = all(s["state"] == "done" for s in found[1]) and any(x["role"] == "user" for x in path[at + 1 :])
             return None if over else found
     return None
 
@@ -181,7 +203,13 @@ def read_plan(text: str, before: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return steps
 
 
-_PAUSED = {"user": "Paused", "stopped": "Paused, as you stopped the reply", "error": "Paused, as the last turn failed", "restart": "Paused, as CalHarness was restarted", "stuck": "Paused, as it does not get on"}
+_PAUSED = {
+    "user": "Paused",
+    "stopped": "Paused, as you stopped the reply",
+    "error": "Paused, as the last turn failed",
+    "restart": "Paused, as CalHarness was restarted",
+    "stuck": "Paused, as it does not get on",
+}
 
 
 def goal_state(goal: dict[str, Any], running: bool) -> str:

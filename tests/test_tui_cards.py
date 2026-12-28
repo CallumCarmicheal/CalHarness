@@ -17,20 +17,53 @@ from .test_tui_pages import forge  # noqa: F401
 
 
 def test_a_card_stands_where_its_code_was():
-    card = {"id": "dish:a b", "part": 0, "block": 1, "panel": {"title": "Soup *hot* [x](http://evil)", "about": "for 2"}}
+    card = {
+        "id": "dish:a b",
+        "part": 0,
+        "block": 1,
+        "panel": {"title": "Soup *hot* [x](http://evil)", "about": "for 2"},
+    }
     text = "One\n```python\nx\n```\nand\n```dish\nboil\n```\nend"
     shown = with_cards(text, 0, [card], "#")
-    assert "```python\nx\n```" in shown and "boil" not in shown and "](card:dish%3Aa%20b)" in shown and "](http" not in shown and shown.endswith("end")
-    assert with_cards(text, 1, [card], "#") == text and "Broke" in with_cards(text, 0, [{**card, "panel": None, "error": "Broke"}], "#")
+    assert (
+        "```python\nx\n```" in shown
+        and "boil" not in shown
+        and "](card:dish%3Aa%20b)" in shown
+        and "](http" not in shown
+        and shown.endswith("end")
+    )
+    assert with_cards(text, 1, [card], "#") == text and "Broke" in with_cards(
+        text, 0, [{**card, "panel": None, "error": "Broke"}], "#"
+    )
 
 
 def test_steps_and_numbers():
     share = {"kind": "number", "value": None, "usual": 0.5, "min": 0, "max": 1}
-    assert stepped(share, 1) == 0.55 and stepped({**share, "value": 1}, 1) is KEEP and stepped({**share, "value": 3, "max": 9, "whole": True}, -1) == 2
-    options = [{"value": "a", "label": "A"}, {"value": "b", "label": "B", "off": "Sold out"}, {"value": "c", "label": "C"}]
-    assert stepped({"kind": "choice", "value": "a", "options": options}, 1) == "c" and stepped({"kind": "choice", "value": "c", "options": options}, 1) is KEEP
-    assert number_in("0,4", share) == (0.4, "") and number_in("", share) == (None, "") and number_in("", {**share, "empty": True}) == ("", "")
-    assert number_in("2", share) == (KEEP, "From 0 to 1.") and number_in("x", share)[0] is KEEP and number_in("1.5", {"whole": True})[0] is KEEP and number_in("nan", {})[0] is KEEP
+    assert (
+        stepped(share, 1) == 0.55
+        and stepped({**share, "value": 1}, 1) is KEEP
+        and stepped({**share, "value": 3, "max": 9, "whole": True}, -1) == 2
+    )
+    options = [
+        {"value": "a", "label": "A"},
+        {"value": "b", "label": "B", "off": "Sold out"},
+        {"value": "c", "label": "C"},
+    ]
+    assert (
+        stepped({"kind": "choice", "value": "a", "options": options}, 1) == "c"
+        and stepped({"kind": "choice", "value": "c", "options": options}, 1) is KEEP
+    )
+    assert (
+        number_in("0,4", share) == (0.4, "")
+        and number_in("", share) == (None, "")
+        and number_in("", {**share, "empty": True}) == ("", "")
+    )
+    assert (
+        number_in("2", share) == (KEEP, "From 0 to 1.")
+        and number_in("x", share)[0] is KEEP
+        and number_in("1.5", {"whole": True})[0] is KEEP
+        and number_in("nan", {})[0] is KEEP
+    )
 
 
 async def on(s: Screen, label: str) -> None:
@@ -38,7 +71,11 @@ async def on(s: Screen, label: str) -> None:
     page = s.app.page
     await s.press("home")
     for _ in range(40):
-        if (row := page.chosen_row()) and label in (row.item[1].get("label"), row.item[1].get("text"), row.item[1].get("name")):
+        if (row := page.chosen_row()) and label in (
+            row.item[1].get("label"),
+            row.item[1].get("text"),
+            row.item[1].get("name"),
+        ):
             return
         await s.press("down")
     raise AssertionError(label)
@@ -149,7 +186,9 @@ def test_buttons_and_what_comes_of_them(kitchen):  # noqa: F811
 
     play(kitchen, story, chat=chat)
     sent = kitchen.call("GET", f"/api/chats/{chat}")["messages"]
-    assert any(p.get("text") == "Eat" for m in sent for p in m["parts"]) and any(p.get("type") == "context" and "It is hot" in p.get("text", "") for m in sent for p in m["parts"])
+    assert any(p.get("text") == "Eat" for m in sent for p in m["parts"]) and any(
+        p.get("type") == "context" and "It is hot" in p.get("text", "") for m in sent for p in m["parts"]
+    )
 
 
 def test_a_card_by_mouse(kitchen):  # noqa: F811
@@ -168,7 +207,10 @@ def test_a_card_by_mouse(kitchen):  # noqa: F811
         x, y = await where(s, "What is in it")
         tabs = next(r for r in s.app.page.query(Row) if r.item[1]["kind"] == "tabs")
         await s.pilot.click(offset=(tabs.region.x + 9, tabs.region.y))  # The third.
-        await s.until(lambda: next(e for e in cards(kitchen, message)[0]["panel"]["body"] if e["kind"] == "tabs")["value"] == "c", "the tab")
+        await s.until(
+            lambda: next(e for e in cards(kitchen, message)[0]["panel"]["body"] if e["kind"] == "tabs")["value"] == "c",
+            "the tab",
+        )
         hot = next(r for r in s.app.page.query(Row) if r.item[1].get("label") == "Hot")
         s.app.page.target().scroll_to_widget(hot, animate=False)
         await s.pilot.pause(0.2)
@@ -204,8 +246,12 @@ def test_cards_that_fail_or_are_none(kitchen):  # noqa: F811
 
 
 def test_an_image_card_of_forge(client, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}})
-    chat, message = reply_with(client, "```forgeui\n<title>Lighthouse</title>\n<positive>\na lighthouse at dusk\n</positive>\n```")
+    client.call(
+        "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
+    )
+    chat, message = reply_with(
+        client, "```forgeui\n<title>Lighthouse</title>\n<positive>\na lighthouse at dusk\n</positive>\n```"
+    )
 
     async def story(s: Screen):
         await s.shows("Lighthouse")

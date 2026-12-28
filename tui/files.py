@@ -45,7 +45,12 @@ def _smaller(name: str, data: bytes) -> bytes:
         with Image.open(io.BytesIO(data)) as picture:
             kind = picture.format
             usual = kind in ("PNG", "JPEG", "WEBP")
-            if usual and (max(picture.size) <= SIDE and len(data) < PICTURE or len(data) <= KEPT and (kind == "PNG" or _has_prompt(data))):
+            if usual and (
+                max(picture.size) <= SIDE
+                and len(data) < PICTURE
+                or len(data) <= KEPT
+                and (kind == "PNG" or _has_prompt(data))
+            ):
                 return data
             drawn = ImageOps.exif_transpose(picture)
             drawn.thumbnail((SIDE, SIDE))
@@ -108,14 +113,18 @@ def dropped(text: str) -> list[Path]:
     if sys.platform == "win32":
         parts = [a or b for a, b in re.findall(r'"([^"]+)"|(\S+)', text)]
     else:
-        parts = [a or b or re.sub(r"\\(.)", r"\1", c) for a, b, c in re.findall(r"'([^']+)'|\"([^\"]+)\"|((?:\\.|\S)+)", text)]
+        parts = [
+            a or b or re.sub(r"\\(.)", r"\1", c)
+            for a, b, c in re.findall(r"'([^']+)'|\"([^\"]+)\"|((?:\\.|\S)+)", text)
+        ]
     for given in (whole, parts):
         files = []
         for path in given:
             if path.startswith("file://"):
                 path = unquote(urlsplit(path).path)
                 path = path[1:] if sys.platform == "win32" else path
-            if path.startswith(("\\\\", "//")) or not os.path.isabs(path):  # Never ask another computer because of a text that was pasted.
+            # Never ask another computer because of a text that was pasted.
+            if path.startswith(("\\\\", "//")) or not os.path.isabs(path):
                 break
             with contextlib.suppress(OSError, ValueError):
                 if os.path.isfile(path):
@@ -171,7 +180,14 @@ class Finder:
     def _below(self, _: str) -> list[str]:
         """What Git knows of, so that nothing it ignores is offered. Without it: everything but what is hidden."""
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            said = subprocess.run(["git", "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"], cwd=self.root, capture_output=True, stdin=subprocess.DEVNULL, timeout=5, check=False)
+            said = subprocess.run(
+                ["git", "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"],
+                cwd=self.root,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
             if said.returncode == 0 and said.stdout:
                 return self._with_folders(said.stdout.decode("utf-8", "replace").split("\0")[:LISTED])
         files, end = [], time.monotonic() + 2
@@ -185,13 +201,18 @@ class Finder:
 
     @staticmethod
     def _with_folders(files: list[str]) -> list[str]:
-        folders = {f[:i + 1] for f in files for i, c in enumerate(f) if c == "/"}
+        folders = {f[: i + 1] for f in files for i, c in enumerate(f) if c == "/"}
         return [*sorted(f for f in files if f), *sorted(folders)]
 
     def find(self, word: str, most: int = 12) -> list[str]:
         """Best first: the name begins with it, the name has it, the path has it, its letters in this order."""
-        files, wanted = self.kept.get(self.place(word), (0, []))[1], (word.replace("\\", "/") if sys.platform == "win32" else word).lower()
-        loose = re.compile(".*?".join(map(re.escape, wanted))) if 1 < len(wanted) < 40 and not self.place(word) else None
+        files, wanted = (
+            self.kept.get(self.place(word), (0, []))[1],
+            (word.replace("\\", "/") if sys.platform == "win32" else word).lower(),
+        )
+        loose = (
+            re.compile(".*?".join(map(re.escape, wanted))) if 1 < len(wanted) < 40 and not self.place(word) else None
+        )
         rated = []
         for path in files:
             low = path.lower()
@@ -222,22 +243,48 @@ def from_clipboard() -> tuple[list[Path], Path | None]:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             if out:
                 with file.open("wb") as to:
-                    subprocess.run(command, stdout=to, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=15, check=False)
+                    subprocess.run(
+                        command, stdout=to, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=15, check=False
+                    )
                 return ""
-            return subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=15, check=False).stdout.decode("utf-8", "replace")
+            return subprocess.run(
+                command, capture_output=True, stdin=subprocess.DEVNULL, timeout=15, check=False
+            ).stdout.decode("utf-8", "replace")
         return ""
 
     try:
         if sys.platform == "win32":
-            script = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $c=[Windows.Forms.Clipboard]; "
-                      "if($c::ContainsFileDropList()){$c::GetFileDropList()} elseif($i=$c::GetImage()){$i.Save($env:CALHARNESS_PICTURE,[Drawing.Imaging.ImageFormat]::Png)}")
+            script = (
+                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $c=[Windows.Forms.Clipboard]; "
+                "if($c::ContainsFileDropList()){$c::GetFileDropList()} elseif($i=$c::GetImage()){$i.Save($env:CALHARNESS_PICTURE,[Drawing.Imaging.ImageFormat]::Png)}"
+            )
             environment = {**os.environ, "CALHARNESS_PICTURE": name}
             with contextlib.suppress(OSError, subprocess.SubprocessError):
-                said = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], env=environment, capture_output=True, stdin=subprocess.DEVNULL, timeout=20, check=False).stdout
+                said = subprocess.run(
+                    ["powershell", "-NoProfile", "-STA", "-Command", script],
+                    env=environment,
+                    capture_output=True,
+                    stdin=subprocess.DEVNULL,
+                    timeout=20,
+                    check=False,
+                ).stdout
                 if files := [Path(line) for line in said.decode("utf-8", "replace").splitlines() if line.strip()]:
                     return files, None
         elif sys.platform == "darwin":
-            run("osascript", "-e", "on run a", "-e", "set f to open for access (POSIX file (item 1 of a)) with write permission", "-e", "write (the clipboard as «class PNGf») to f", "-e", "close access f", "-e", "end run", name)
+            run(
+                "osascript",
+                "-e",
+                "on run a",
+                "-e",
+                "set f to open for access (POSIX file (item 1 of a)) with write permission",
+                "-e",
+                "write (the clipboard as «class PNGf») to f",
+                "-e",
+                "close access f",
+                "-e",
+                "end run",
+                name,
+            )
         elif os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
             run("wl-paste", "--type", "image/png", out=True)
         elif os.environ.get("DISPLAY") and shutil.which("xclip"):

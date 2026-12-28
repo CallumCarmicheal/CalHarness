@@ -8,14 +8,20 @@ from urllib.parse import quote
 
 from .chat import Message, one_line
 
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)  # As in server/plugins.py: which block it is comes as a number.
+# As in server/plugins.py: which block it is comes as a number.
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
 
 def wanted(message: Message, labels: set[str]) -> bool:
     """Whether a reply can have cards."""
     if message["role"] != "assistant" or message["status"] == "streaming" or not labels:
         return False
-    return any(str(((p.get("data") or {}).get("show") or {}).get("label")).lower() in labels if p.get("type") == "tool" else p.get("type") == "text" and any(m[2].lower() in labels for m in FENCE.finditer(p["text"])) for p in message["parts"])
+    return any(
+        str(((p.get("data") or {}).get("show") or {}).get("label")).lower() in labels
+        if p.get("type") == "tool"
+        else p.get("type") == "text" and any(m[2].lower() in labels for m in FENCE.finditer(p["text"]))
+        for p in message["parts"]
+    )
 
 
 def plain_markdown(text: str) -> str:
@@ -33,6 +39,8 @@ def with_cards(text: str, part: int, cards: list[dict[str, Any]], sign: str) -> 
             return m[0]
         panel = card["panel"] or {"title": "This card", "about": card.get("error", "")}
         about = plain_markdown(panel.get("problem") or panel.get("about") or "")
-        return f"[{sign} {plain_markdown(panel['title'])}](card:{quote(card['id'], safe='')})" + (f"  {about}" if about else "")
+        return f"[{sign} {plain_markdown(panel['title'])}](card:{quote(card['id'], safe='')})" + (
+            f"  {about}" if about else ""
+        )
 
     return FENCE.sub(line, text) if mine else text

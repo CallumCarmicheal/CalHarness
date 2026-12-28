@@ -20,7 +20,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from server.version import from_git, number
 
-SINGLE = [".env.example", "start.bat", "start.sh", "calharness.bat", "calharness.sh", "requirements.txt", "requirements-live.txt", "docs/PLUGINS.md"]
+SINGLE = [
+    ".env.example",
+    "start.bat",
+    "start.sh",
+    "calharness.bat",
+    "calharness.sh",
+    "requirements.txt",
+    "requirements-live.txt",
+    "docs/PLUGINS.md",
+]
 README = """CalHarness {version}
 A chat for the models in LM Studio, on your own computer.
 

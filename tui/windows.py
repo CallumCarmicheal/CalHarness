@@ -44,7 +44,17 @@ class Rows(OptionList):
 class Palette(Window):
     """Finds anything. The first character says what is searched. Also used for every list to choose from."""
 
-    def __init__(self, commands: list[Command], start: str = "", title: str = "", recent: list[str] | None = None, search: Callable[[str], Awaitable[list[Command]]] | None = None, note: str = "", stay: str = "", above: Widget | None = None):
+    def __init__(
+        self,
+        commands: list[Command],
+        start: str = "",
+        title: str = "",
+        recent: list[str] | None = None,
+        search: Callable[[str], Awaitable[list[Command]]] | None = None,
+        note: str = "",
+        stay: str = "",
+        above: Widget | None = None,
+    ):
         super().__init__()
         self.note, self.stay, self.above = note, stay, above
         self.all, self.start, self.heading, self.recent, self.search = commands, start, title, recent or [], search
@@ -59,7 +69,12 @@ class Palette(Window):
                 yield Label(Content(self.note), classes="window-text")
             if self.above:
                 yield self.above
-            yield Input(self.start, placeholder="Find" if self.heading else "Find a chat or command", select_on_focus=False, id="find")
+            yield Input(
+                self.start,
+                placeholder="Find" if self.heading else "Find a chat or command",
+                select_on_focus=False,
+                id="find",
+            )
             yield Rows(id="found")
             if not self.heading:
                 yield Label("> commands   @ chats   # messages   ? help", classes="hint")
@@ -81,7 +96,14 @@ class Palette(Window):
                 self.run_worker(self._look(text.strip(), self.asked), exclusive=True)
             return
         if mode == "?":
-            return self._put([("Type one of these first", [Command(f"mode {m}", "", said, keys=m or "nothing") for m, said in MODES.items() if m != "?"])])
+            return self._put(
+                [
+                    (
+                        "Type one of these first",
+                        [Command(f"mode {m}", "", said, keys=m or "nothing") for m, said in MODES.items() if m != "?"],
+                    )
+                ]
+            )
         many = bool(self.heading or mode)
         self._put(find(in_mode(self.all, mode), text, [] if self.heading else self.recent, 400 if many else 7))
 
@@ -102,7 +124,16 @@ class Palette(Window):
                 left = Content(one_line(c.title, 300))
                 space = room - Content(right).cell_length - 2 - 2 * bool(c.mark)
                 line = left.truncate(max(12, space), ellipsis=True, pad=space > 12)
-                options.append(Option(Content.assemble(("■ " if c.mark else "", c.mark or "$ink"), (line.plain, "$muted" if c.off else "$accent" if c.on else "$ink"), ("  " + right, "$muted")), id=str(len(self.rows))))
+                options.append(
+                    Option(
+                        Content.assemble(
+                            ("■ " if c.mark else "", c.mark or "$ink"),
+                            (line.plain, "$muted" if c.off else "$accent" if c.on else "$ink"),
+                            ("  " + right, "$muted"),
+                        ),
+                        id=str(len(self.rows)),
+                    )
+                )
                 self.rows.append(c)
         rows.clear_options()
         rows.add_options(options or [Option(Content.styled("Nothing matches", "$muted"), disabled=True)])
@@ -118,7 +149,12 @@ class Palette(Window):
 
     def on_key(self, event: events.Key) -> None:
         rows = self.query_one("#found", OptionList)
-        move = {"down": rows.action_cursor_down, "up": rows.action_cursor_up, "pagedown": rows.action_page_down, "pageup": rows.action_page_up}.get(event.key)
+        move = {
+            "down": rows.action_cursor_down,
+            "up": rows.action_cursor_up,
+            "pagedown": rows.action_page_down,
+            "pageup": rows.action_page_up,
+        }.get(event.key)
         if move:
             event.stop()
             event.prevent_default()
@@ -223,19 +259,46 @@ class Menu(Window):
     def on_mount(self) -> None:
         room = min(64, max(6, self.app.size.width - 5))
         names = [("✓ " if c.on else "") + c.title for c in self.commands]
-        width = min(room, max([Content(n).cell_length + len(c.keys) + 3 for n, c in zip(names, self.commands)] + [16, min(60, Content(self.heading).cell_length)]))
-        rows, box, group = self.query_one(OptionList), self.query_one("#menu"), self.commands[0].group if self.commands else ""
+        width = min(
+            room,
+            max(
+                [Content(n).cell_length + len(c.keys) + 3 for n, c in zip(names, self.commands)]
+                + [16, min(60, Content(self.heading).cell_length)]
+            ),
+        )
+        rows, box, group = (
+            self.query_one(OptionList),
+            self.query_one("#menu"),
+            self.commands[0].group if self.commands else "",
+        )
         for n, (name, c) in enumerate(zip(names, self.commands)):
             if c.group != group:
                 rows.add_option(None)
                 group = c.group
-            rows.add_option(Option(Content.assemble((Content(name).truncate(width - len(c.keys) - 2, ellipsis=True, pad=True).plain, "$muted" if c.off else "$ink"), ("  " + c.keys, "$muted")), id=str(n)))
+            rows.add_option(
+                Option(
+                    Content.assemble(
+                        (
+                            Content(name).truncate(width - len(c.keys) - 2, ellipsis=True, pad=True).plain,
+                            "$muted" if c.off else "$ink",
+                        ),
+                        ("  " + c.keys, "$muted"),
+                    ),
+                    id=str(n),
+                )
+            )
         rows.highlighted = 0
         rows.focus()
-        tall = min(self.app.size.height - 2, len(self.commands) + len({c.group for c in self.commands}) + 1 + bool(self.heading))
+        tall = min(
+            self.app.size.height - 2,
+            len(self.commands) + len({c.group for c in self.commands}) + 1 + bool(self.heading),
+        )
         box.styles.width, box.styles.height = width + 4, tall
         at = self.at or Offset((self.app.size.width - width) // 2, (self.app.size.height - tall) // 3)
-        box.styles.offset = max(0, min(at.x, self.app.size.width - width - 4)), max(0, min(at.y, self.app.size.height - tall))
+        box.styles.offset = (
+            max(0, min(at.x, self.app.size.width - width - 4)),
+            max(0, min(at.y, self.app.size.height - tall)),
+        )
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
@@ -243,7 +306,8 @@ class Menu(Window):
 
     def on_key(self, event: events.Key) -> None:
         key = {"left": "←", "right": "→", "delete": "x"}.get(event.key, event.key)
-        if c := next((c for c in self.commands if c.keys and key != "enter" and c.keys.lower() == key), None):  # Enter is for the row that is chosen.
+        # Enter is for the row that is chosen.
+        if c := next((c for c in self.commands if c.keys and key != "enter" and c.keys.lower() == key), None):
             event.stop()
             self.dismiss(c)
 
@@ -251,9 +315,26 @@ class Menu(Window):
 class Line(Window):
     """Asks for one line."""
 
-    def __init__(self, title: str, text: str = "", placeholder: str = "", secret: bool = False, note: str = "", check: Callable[[str], str] | None = None, empty: bool = False):
+    def __init__(
+        self,
+        title: str,
+        text: str = "",
+        placeholder: str = "",
+        secret: bool = False,
+        note: str = "",
+        check: Callable[[str], str] | None = None,
+        empty: bool = False,
+    ):
         super().__init__()
-        self.heading, self.text, self.placeholder, self.secret, self.note, self.check, self.empty = title, text, placeholder, secret, note, check, empty
+        self.heading, self.text, self.placeholder, self.secret, self.note, self.check, self.empty = (
+            title,
+            text,
+            placeholder,
+            secret,
+            note,
+            check,
+            empty,
+        )
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
@@ -308,9 +389,13 @@ class SignIn(Window):
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
             yield Label("Your first account" if self.new else "Sign in to CalHarness", classes="window-title")
-            yield Label(Content.assemble((self.client.address, "$muted"), "   ", ("Change", "$accent underline")), id="server")
+            yield Label(
+                Content.assemble((self.client.address, "$muted"), "   ", ("Change", "$accent underline")), id="server"
+            )
             if self.client.open_to_others:
-                yield Label("This address has no HTTPS: others in the network could read the password.", classes="problem")
+                yield Label(
+                    "This address has no HTTPS: others in the network could read the password.", classes="problem"
+                )
             if self.new:
                 yield Input(placeholder="Code, from the window of CalHarness", id="code")
                 yield Input(placeholder="Your name", id="name")
@@ -343,7 +428,16 @@ class SignIn(Window):
     async def _go(self, given: dict[Any, str]) -> None:
         try:
             if self.new:
-                await self.client.call("POST", "/setup", {"code": given["code"], "name": given["name"], "email": given["login"], "password": given["password"]})
+                await self.client.call(
+                    "POST",
+                    "/setup",
+                    {
+                        "code": given["code"],
+                        "name": given["name"],
+                        "email": given["login"],
+                        "password": given["password"],
+                    },
+                )
             else:
                 await self.client.sign_in(given["login"], given["password"])
         except Failed as error:
@@ -387,7 +481,13 @@ class Look(Window):
         value = self.options[key]
         if key == "theme":
             return "As on the page" if value == "account" else THEMES[value][0]
-        return {"account": "As on the page", True: "On", False: "Off", "": "That of the theme"}.get(value, str(value)) if not isinstance(value, (list, int)) or isinstance(value, bool) else ", ".join(value) or "Nothing" if isinstance(value, list) else str(value)
+        return (
+            {"account": "As on the page", True: "On", False: "Off", "": "That of the theme"}.get(value, str(value))
+            if not isinstance(value, (list, int)) or isinstance(value, bool)
+            else ", ".join(value) or "Nothing"
+            if isinstance(value, list)
+            else str(value)
+        )
 
     def fill(self, stay: str) -> None:
         rows, options, group = self.query_one("#look", OptionList), [], ""
@@ -398,7 +498,15 @@ class Look(Window):
                 options.append(Option(Content.styled(section, "$muted bold"), disabled=True))
                 group = section
             value = self._said(key)
-            options.append(Option(Content.assemble((Content(name).truncate(max(10, room - len(value) - 2), ellipsis=True, pad=True).plain, "$ink"), ("  " + value, "$accent")), id=key))
+            options.append(
+                Option(
+                    Content.assemble(
+                        (Content(name).truncate(max(10, room - len(value) - 2), ellipsis=True, pad=True).plain, "$ink"),
+                        ("  " + value, "$accent"),
+                    ),
+                    id=key,
+                )
+            )
         rows.clear_options()
         rows.add_options(options)
         rows.highlighted = next(i for i, o in enumerate(options) if o.id == stay)
@@ -431,14 +539,25 @@ class Look(Window):
         key = str(event.option_id)
         kind = CHOICES[key][2]
         if key == "theme":
-            rows = [Command("account", "", "As on the page", on=self.options[key] == "account" or None)] + [Command(id, "", t[0], on=self.options[key] == id or None) for id, t in THEMES.items()]
+            rows = [Command("account", "", "As on the page", on=self.options[key] == "account" or None)] + [
+                Command(id, "", t[0], on=self.options[key] == id or None) for id, t in THEMES.items()
+            ]
             self.app.push_screen(Palette(rows, title="Theme"), lambda c: self._set(key, c.id) if c else None)
         elif key == "status":
-            self.app.push_screen(Line(CHOICES[key][3], " ".join(self.options[key]), " ".join(kind)), lambda t: self._set(key, t.replace(",", " ").split()) if t is not None else None)
+            self.app.push_screen(
+                Line(CHOICES[key][3], " ".join(self.options[key]), " ".join(kind)),
+                lambda t: self._set(key, t.replace(",", " ").split()) if t is not None else None,
+            )
         elif kind == "colour":
-            self.app.push_screen(Line("Accent", self.options[key], "#d98a4f, or none"), lambda t: self._set(key, "" if t == "none" else t) if t is not None else None)
+            self.app.push_screen(
+                Line("Accent", self.options[key], "#d98a4f, or none"),
+                lambda t: self._set(key, "" if t == "none" else t) if t is not None else None,
+            )
         elif isinstance(kind, tuple):
-            self.app.push_screen(Line(CHOICES[key][3], str(self.options[key]), f"{kind[0]} to {kind[1]}"), lambda t: self._set(key, int(t) if t.isdecimal() else -1) if t is not None else None)
+            self.app.push_screen(
+                Line(CHOICES[key][3], str(self.options[key]), f"{kind[0]} to {kind[1]}"),
+                lambda t: self._set(key, int(t) if t.isdecimal() else -1) if t is not None else None,
+            )
         else:
             self._step(key, 1)
 
@@ -451,7 +570,9 @@ class Reader(Window):
 
     BINDINGS = [("c", "copy", "Copy"), ("q", "leave", "Close")]
 
-    def __init__(self, title: str, get: Callable[[], str | Content], live: bool = False, markdown: bool = False, hint: str = ""):
+    def __init__(
+        self, title: str, get: Callable[[], str | Content], live: bool = False, markdown: bool = False, hint: str = ""
+    ):
         super().__init__()
         self.heading, self.get, self.live, self.markdown, self.more = title, get, live, markdown, hint
         self.said: str | Content = ""
@@ -484,7 +605,9 @@ class Reader(Window):
             if len(text) > letters:
                 text = text[:letters] + Content.styled("\n… There is more. C copies all of it.", "$muted")
             if text.plain.count("\n") > lines:
-                text = Content("\n").join([*text.split("\n")[:lines], Content.styled("… There is more. C copies all of it.", "$muted")])
+                text = Content("\n").join(
+                    [*text.split("\n")[:lines], Content.styled("… There is more. C copies all of it.", "$muted")]
+                )
             self.query_one("#read", Static).update(text)
         if follows:
             self.call_after_refresh(box.scroll_end, animate=False)
@@ -496,9 +619,26 @@ class Reader(Window):
 class Write(Window):
     """A text to change. Gives the button that was pressed and the text. The first button also has Ctrl+S."""
 
-    def __init__(self, title: str, text: str, buttons: list[tuple[str, str]], hint: str = "", check: Callable[[str], str] | None = None, ending: str = ".md", empty: bool = False):
+    def __init__(
+        self,
+        title: str,
+        text: str,
+        buttons: list[tuple[str, str]],
+        hint: str = "",
+        check: Callable[[str], str] | None = None,
+        ending: str = ".md",
+        empty: bool = False,
+    ):
         super().__init__()
-        self.heading, self.text, self.given, self.more, self.check, self.ending, self.empty = title, text, buttons, hint, check, ending, empty
+        self.heading, self.text, self.given, self.more, self.check, self.ending, self.empty = (
+            title,
+            text,
+            buttons,
+            hint,
+            check,
+            ending,
+            empty,
+        )
         self.sure = False
 
     def compose(self) -> ComposeResult:
@@ -506,13 +646,22 @@ class Write(Window):
             yield Label(Content(self.heading), classes="window-title")
             if self.more:
                 yield Label(Content(self.more), classes="window-text")
-            yield TextArea(self.text, soft_wrap=True, show_line_numbers=False, highlight_cursor_line=False, tab_behavior="focus", id="writing")
+            yield TextArea(
+                self.text,
+                soft_wrap=True,
+                show_line_numbers=False,
+                highlight_cursor_line=False,
+                tab_behavior="focus",
+                id="writing",
+            )
             yield Label("", classes="problem", id="problem")
             with Horizontal(classes="buttons"):
                 for id, name in self.given:
                     yield Button(Content(name), id=f"do-{id}", compact=True)
                 yield Button("Cancel", id="do-", compact=True)
-            yield Label(Content(f"Ctrl+S {self.given[0][1].lower()}   Ctrl+G your own editor   Esc leave"), classes="hint")
+            yield Label(
+                Content(f"Ctrl+S {self.given[0][1].lower()}   Ctrl+G your own editor   Esc leave"), classes="hint"
+            )
 
     def on_mount(self) -> None:
         self.query_one("#problem").display = False
@@ -566,7 +715,10 @@ class Write(Window):
 class UndoFiles(Window):
     """What going back would do to each file, before anything is done. The same as `Ask` in FileChanges.tsx."""
 
-    HOW = {False: {"deleted": "is deleted", "comes back": "comes back", "changed": "is changed back"}, True: {"deleted": "is deleted", "comes back": "is made again", "changed": "is changed again"}}
+    HOW = {
+        False: {"deleted": "is deleted", "comes back": "comes back", "changed": "is changed back"},
+        True: {"deleted": "is deleted", "comes back": "is made again", "changed": "is changed again"},
+    }
 
     def __init__(self, client: Client, message: str, last: bool, again: bool):
         super().__init__()
@@ -601,7 +753,11 @@ class UndoFiles(Window):
     async def _send(self, look: bool) -> None:
         box = self.query("#below")
         try:
-            told = await self.client.call("POST", f"/messages/{self.message}/files", {"below": bool(box) and box.first(Checkbox).value, "again": self.again, "look": look})
+            told = await self.client.call(
+                "POST",
+                f"/messages/{self.message}/files",
+                {"below": bool(box) and box.first(Checkbox).value, "again": self.again, "look": look},
+            )
         except Failed as error:
             label = self.query_one("#problem", Label)
             label.update(Content(clean(error)))
@@ -609,9 +765,19 @@ class UndoFiles(Window):
             return
         if not look and not told["left"]:
             return self.dismiss(True)
-        rows = [Content.assemble((clean(f["path"]), "$ink"), ("  " + ("Done" if not look else self.HOW[self.again][f["what"]]), "$muted")) for f in told["files"]]
-        rows += [Content.assemble((clean(f["path"]), "$ink"), (f"  Left as it is: {clean(f['why'])}", "$danger")) for f in told["left"]]
-        self.query_one("#told", Static).update(Content("\n").join(rows) if rows else Content("The files are already like that."))
+        rows = [
+            Content.assemble(
+                (clean(f["path"]), "$ink"), ("  " + ("Done" if not look else self.HOW[self.again][f["what"]]), "$muted")
+            )
+            for f in told["files"]
+        ]
+        rows += [
+            Content.assemble((clean(f["path"]), "$ink"), (f"  Left as it is: {clean(f['why'])}", "$danger"))
+            for f in told["left"]
+        ]
+        self.query_one("#told", Static).update(
+            Content("\n").join(rows) if rows else Content("The files are already like that.")
+        )
         self.query_one("#yes").disabled = not look or not told["files"]
         if not look:
             self.query_one("#no", Button).label = "Close"

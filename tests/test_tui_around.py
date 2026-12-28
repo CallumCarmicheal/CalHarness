@@ -23,7 +23,11 @@ async def on(s: Screen, label: str) -> None:
     page = s.app.page
     await s.press("home")
     for _ in range(90):
-        if (row := page.chosen_row()) and label in (row.item[1].get("label"), row.item[1].get("text"), row.item[1].get("name")):
+        if (row := page.chosen_row()) and label in (
+            row.item[1].get("label"),
+            row.item[1].get("text"),
+            row.item[1].get("name"),
+        ):
             return
         await s.press("down")
     raise AssertionError(f"{label} is not on it:\n{s.text()}")
@@ -38,7 +42,10 @@ async def command(s: Screen, text: str) -> None:
 
 
 async def line(s: Screen, text: str) -> None:
-    await s.until(lambda: len(s.app.screen_stack) > 1 and s.app.screen.query(Input) and not s.app.screen.query("#find"), "the line")
+    await s.until(
+        lambda: len(s.app.screen_stack) > 1 and s.app.screen.query(Input) and not s.app.screen.query("#find"),
+        "the line",
+    )
     s.app.screen.query_one(Input).value = text
     await s.press("enter")
 
@@ -70,7 +77,10 @@ async def free(s: Screen) -> None:
 def test_a_server_from_what_is_at_hand():
     assert server_from("uvx mcp-server-fetch") == ("fetch", {"command": "uvx", "args": ["mcp-server-fetch"]})
     assert server_from("https://mcp.example.com/mcp") == ("example", {"url": "https://mcp.example.com/mcp"})
-    assert server_from('KEY=a\\b npx -y "@x/server-files@1.2" "C:\\My folder"') == ("files", {"command": "npx", "args": ["-y", "@x/server-files@1.2", "C:\\My folder"], "env": {"KEY": "a\\b"}})
+    assert server_from('KEY=a\\b npx -y "@x/server-files@1.2" "C:\\My folder"') == (
+        "files",
+        {"command": "npx", "args": ["-y", "@x/server-files@1.2", "C:\\My folder"], "env": {"KEY": "a\\b"}},
+    )
     assert server_from('{"mcpServers": {}}') is None and server_from("  ") is None
 
 
@@ -80,13 +90,47 @@ def test_times_and_passwords():
 
 
 def test_the_tree_of_a_workspace():
-    chat = lambda id, **more: {"id": id, "workspace_id": "w", "parent_id": None, "pinned": 0, "updated_at": 1, "mount_id": None, "folder_id": None, **more}  # noqa: E731
+    chat = lambda id, **more: {
+        "id": id,
+        "workspace_id": "w",
+        "parent_id": None,
+        "pinned": 0,
+        "updated_at": 1,
+        "mount_id": None,
+        "folder_id": None,
+        **more,
+    }  # noqa: E731
     folder = lambda id, mount=None, parent=None: {"id": id, "name": id, "mount_id": mount, "parent_id": parent}  # noqa: E731
-    w = {"id": "w", "mounts": [{"id": "m", "name": "m", "path": "/m"}], "folders": [folder("a"), folder("b", None, "a"), folder("in", "m")]}
-    chats = [chat("one", folder_id="b"), chat("two", mount_id="m"), chat("three", folder_id="gone"), chat("top", pinned=1), chat("agent", parent_id="one")]
+    w = {
+        "id": "w",
+        "mounts": [{"id": "m", "name": "m", "path": "/m"}],
+        "folders": [folder("a"), folder("b", None, "a"), folder("in", "m")],
+    }
+    chats = [
+        chat("one", folder_id="b"),
+        chat("two", mount_id="m"),
+        chat("three", folder_id="gone"),
+        chat("top", pinned=1),
+        chat("agent", parent_id="one"),
+    ]
     rows = lambda folded: [(k, x if k == "head" else x["id"], d) for k, x, d in tree(w, chats, folded)]  # noqa: E731
-    assert rows(set()) == [("head", "Pinned", 0), ("chat", "top", 0), ("place", "m", 0), ("place", "in", 1), ("chat", "two", 1), ("place", "a", 0), ("place", "b", 1), ("chat", "one", 2), ("head", "Chats", 0), ("chat", "three", 0)]
-    assert ("place", "a", 0) in rows({"a"}) and ("chat", "one", 2) not in rows({"a"}) and next(x["count"] for k, x, _ in tree(w, chats, {"a"}) if k == "place" and x["id"] == "a") == 1
+    assert rows(set()) == [
+        ("head", "Pinned", 0),
+        ("chat", "top", 0),
+        ("place", "m", 0),
+        ("place", "in", 1),
+        ("chat", "two", 1),
+        ("place", "a", 0),
+        ("place", "b", 1),
+        ("chat", "one", 2),
+        ("head", "Chats", 0),
+        ("chat", "three", 0),
+    ]
+    assert (
+        ("place", "a", 0) in rows({"a"})
+        and ("chat", "one", 2) not in rows({"a"})
+        and next(x["count"] for k, x, _ in tree(w, chats, {"a"}) if k == "place" and x["id"] == "a") == 1
+    )
 
 
 def test_what_is_in_a_file(tmp_path):
@@ -222,7 +266,10 @@ def test_settings_for_all_chats_and_for_one(client):
         await s.shows("For all your chats")
         await s.press("slash")
         await pick(s, "tool steps per reply")
-        await s.until(lambda: s.app.page.chosen_row() and s.app.page.chosen_row().item[1].get("name") == "max_steps", "the setting")
+        await s.until(
+            lambda: s.app.page.chosen_row() and s.app.page.chosen_row().item[1].get("name") == "max_steps",
+            "the setting",
+        )
         before = settings()["max_steps"]
         await s.press("right")
         await s.until(lambda: settings()["max_steps"] > before, "the change")
@@ -267,7 +314,9 @@ def test_every_part_of_the_settings_opens(client):
             for _, name, _ in s.app.page.sections():
                 await on(s, name)
                 await s.press("enter")
-                await s.until(lambda name=name: len(s.app.pages) == 2 and s.app.page.title == name and s.app.page.rows(), name)
+                await s.until(
+                    lambda name=name: len(s.app.pages) == 2 and s.app.page.title == name and s.app.page.rows(), name
+                )
                 assert not s.app.page.trouble, s.app.page.trouble
                 await s.press("escape")
                 await s.until(lambda: len(s.app.pages) == 1, "the settings")
@@ -312,12 +361,17 @@ def test_tools_in_general_and_in_a_chat(client):
         await on(s, "view_images")
         await s.press("enter")
         await pick(s, "always allow")
-        await s.until(lambda: (chat()["overrides"].get("tool_policy") or {}).get("images") == {"view_images": "allow"}, "its own permission")
+        await s.until(
+            lambda: (chat()["overrides"].get("tool_policy") or {}).get("images") == {"view_images": "allow"},
+            "its own permission",
+        )
         await free(s)
         await s.press("escape")
         await free(s)
         await s.press("g")
-        await s.until(lambda: chat()["servers"] is None and not chat()["overrides"].get("tool_policy"), "the general choice")
+        await s.until(
+            lambda: chat()["servers"] is None and not chat()["overrides"].get("tool_policy"), "the general choice"
+        )
 
     play(client, story, chat=a)
 
@@ -570,7 +624,10 @@ def test_out_and_in_again(client, tmp_path):
         await s.until(file.exists, "the file")
         await told(s, "Saved as")
         chat, _ = read_chat(file.read_bytes(), "out.zip")
-        assert not any(p["type"] == "reasoning" for m in chat["messages"] for p in m["parts"]) and len(chat["messages"]) == 4
+        assert (
+            not any(p["type"] == "reasoning" for m in chat["messages"] for p in m["parts"])
+            and len(chat["messages"]) == 4
+        )
         await s.press("s")
         await line(s, str(file))
         await s.shows("Take another name.")
@@ -582,7 +639,10 @@ def test_out_and_in_again(client, tmp_path):
             await s.app.page.draw()
             await s.press("s")
             await line(s, str(tmp_path / f"out.{kind}"))
-            await s.until(lambda kind=kind: (tmp_path / f"out.{kind}").exists() and (tmp_path / f"out.{kind}").stat().st_size, kind)
+            await s.until(
+                lambda kind=kind: (tmp_path / f"out.{kind}").exists() and (tmp_path / f"out.{kind}").stat().st_size,
+                kind,
+            )
             assert (tmp_path / f"out.{kind}").read_bytes().lstrip().startswith(begins)
             await s.press("escape")
             await s.until(lambda: not s.app.page, "the chat")
@@ -607,7 +667,13 @@ def test_out_and_in_again(client, tmp_path):
 
 def test_the_account_and_about(client):
     async def story(s: Screen):
-        for name, shows in (("Your account", "(here)"), ("Shared links", "You have shared nothing"), ("About CalHarness", "Your data"), ("This workspace", "Default model"), ("Models", "Model server")):
+        for name, shows in (
+            ("Your account", "(here)"),
+            ("Shared links", "You have shared nothing"),
+            ("About CalHarness", "Your data"),
+            ("This workspace", "Default model"),
+            ("Models", "Model server"),
+        ):
             await command(s, "/settings")
             await on(s, name)
             await s.press("enter")

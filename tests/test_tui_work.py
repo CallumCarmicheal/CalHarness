@@ -26,7 +26,9 @@ from .test_tui import Screen, home, play  # noqa: F401
 from .test_undo import undo_on
 from .test_workfiles import project  # noqa: F401
 
-PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5f645400000000049454e44ae426082")
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5f645400000000049454e44ae426082"
+)
 
 
 @pytest.fixture
@@ -54,43 +56,81 @@ async def paste(s: Screen, text: str) -> None:
 
 # --- without a screen ---
 
+
 def test_names_go_there_and_back():
-    items = named.with_names([{"id": "a1", "path": "notes/plan.md", "kind": "text", "base": False, "size": 9, "updated_at": 2}, {"id": "b2", "path": "plan", "kind": "folder", "base": True, "size": 0, "updated_at": 1},
-                              {"id": "c3", "path": "x/same.txt", "kind": "text", "base": False, "size": 1, "updated_at": 3}, {"id": "d4", "path": "y/same.txt", "kind": "text", "base": False, "size": 1, "updated_at": 4}])
+    items = named.with_names(
+        [
+            {"id": "a1", "path": "notes/plan.md", "kind": "text", "base": False, "size": 9, "updated_at": 2},
+            {"id": "b2", "path": "plan", "kind": "folder", "base": True, "size": 0, "updated_at": 1},
+            {"id": "c3", "path": "x/same.txt", "kind": "text", "base": False, "size": 1, "updated_at": 3},
+            {"id": "d4", "path": "y/same.txt", "kind": "text", "base": False, "size": 1, "updated_at": 4},
+        ]
+    )
     text = "see #lib:plan.md, #kb:plan and #lib:x/same.txt, not #lib:planet"
     kept = named.hide(text, items)
     assert kept == "see #lib:a1, #kb:b2 and #lib:c3, not #lib:planet" and named.show(kept, items) == text
-    assert [f[0] for f in named.fitting("same", [], items)] == ["lib:y/same.txt", "lib:x/same.txt"] and named.fitting("12", [], items) == []
+    assert [f[0] for f in named.fitting("same", [], items)] == ["lib:y/same.txt", "lib:x/same.txt"] and named.fitting(
+        "12", [], items
+    ) == []
     made = [{"tag": "forge:fox.1", "label": "Fox"}, {"tag": "img:2", "label": "Photo"}]
-    assert [f[0] for f in named.fitting("", made, [])] == ["img:2", "forge:fox.1"] and [f[0] for f in named.fitting("forge:", made, items)] == ["forge:fox.1"]
+    assert [f[0] for f in named.fitting("", made, [])] == ["img:2", "forge:fox.1"] and [
+        f[0] for f in named.fitting("forge:", made, items)
+    ] == ["forge:fox.1"]
 
 
 def test_a_plan_as_text():
-    steps = [{"id": 1, "text": "Look", "state": "done"}, {"id": 2, "text": "Write", "state": "now"}, {"id": 3, "text": "Check", "state": "todo"}]
+    steps = [
+        {"id": 1, "text": "Look", "state": "done"},
+        {"id": 2, "text": "Write", "state": "now"},
+        {"id": 3, "text": "Check", "state": "todo"},
+    ]
     assert plan_text(steps) == "[x] Look\n[>] Write\n[ ] Check" and read_plan(plan_text(steps), steps) == steps
-    assert [(s["id"], s["text"], s["state"]) for s in read_plan("[x] Look\n[x] Write it\n\n- [ ] Check", steps)] == [(1, "Look", "done"), (2, "Write it", "done"), (3, "Check", "todo")]
-    assert [(s["id"], s["text"]) for s in read_plan("Check\n2. New\nLook", steps)] == [(3, "Check"), (2, "New"), (1, "Look")]
-    assert plan_of([]) is None and goal_state({"state": "limit", "said": "5 turns"}, False) == "Stopped at the limit of 5 turns"
+    assert [(s["id"], s["text"], s["state"]) for s in read_plan("[x] Look\n[x] Write it\n\n- [ ] Check", steps)] == [
+        (1, "Look", "done"),
+        (2, "Write it", "done"),
+        (3, "Check", "todo"),
+    ]
+    assert [(s["id"], s["text"]) for s in read_plan("Check\n2. New\nLook", steps)] == [
+        (3, "Check"),
+        (2, "New"),
+        (1, "Look"),
+    ]
+    assert (
+        plan_of([]) is None
+        and goal_state({"state": "limit", "said": "5 turns"}, False) == "Stopped at the limit of 5 turns"
+    )
 
 
 def test_files_that_were_dropped_on_the_terminal(tmp_path):
     one, two = tmp_path / "one file.txt", tmp_path / "two.png"
     one.write_text("a")
     two.write_bytes(PNG)
-    assert files.dropped(f'"{one}"') == [one] == files.dropped(str(one)) and files.dropped(f'"{one}" "{two}"') == [one, two]
+    assert files.dropped(f'"{one}"') == [one] == files.dropped(str(one)) and files.dropped(f'"{one}" "{two}"') == [
+        one,
+        two,
+    ]
     if sys.platform != "win32":
         assert files.dropped(str(one).replace(" ", "\\ ")) == [one]
-    assert files.dropped("one file.txt") == files.dropped("//server/share/x.txt") == files.dropped("\\\\server\\share") == files.dropped(f"look at {one}") == files.dropped("") == []
+    assert (
+        files.dropped("one file.txt")
+        == files.dropped("//server/share/x.txt")
+        == files.dropped("\\\\server\\share")
+        == files.dropped(f"look at {one}")
+        == files.dropped("")
+        == []
+    )
 
 
 def test_pictures_are_made_fit(tmp_path):
     from PIL import Image
+
     large = tmp_path / "large.jpg"
     Image.effect_noise((3000, 1500), 20).convert("RGB").save(large)
     gif = tmp_path / "x.gif"
     Image.new("P", (4, 4)).save(gif)
     import base64
     import io
+
     assert Image.open(io.BytesIO(base64.b64decode(files.body_of(large)["data"]))).size == (2048, 1024)
     assert Image.open(io.BytesIO(base64.b64decode(files.body_of(gif)["data"]))).format == "PNG"
     broken = tmp_path / "broken.png"
@@ -106,12 +146,17 @@ def test_finding_files(tmp_path):
         (tmp_path / name).write_text("x")
     finder = files.Finder(tmp_path)
     asyncio.run(finder.load(""))
-    assert finder.find("main") == ["src/main.py", "src/tui/main_window.py"] and finder.find("src/")[0] == "src/" and finder.find("rdm") == ["readme.md"]
+    assert (
+        finder.find("main") == ["src/main.py", "src/tui/main_window.py"]
+        and finder.find("src/")[0] == "src/"
+        and finder.find("rdm") == ["readme.md"]
+    )
     asyncio.run(finder.load("./s"))
     assert finder.find("./s") == ["./src/"]
 
 
 # --- a message ---
+
 
 def test_a_message_is_chosen_and_changed(client):
     chat = client.new_chat(title="Here")
@@ -202,12 +247,20 @@ def test_parts_of_a_reply_are_edited(client):
         await s.shows("must be a JSON object")
         s.app.screen.query_one(TextArea).text = '{"folder": "x"}'
         await s.press("ctrl+s")
-        await s.until(lambda: any((p.get("input") or p.get("args")) == {"folder": "x"} for p in s.app.chat.path[-1]["parts"] if p["type"] == "tool"), "the change")
+        await s.until(
+            lambda: any(
+                (p.get("input") or p.get("args")) == {"folder": "x"}
+                for p in s.app.chat.path[-1]["parts"]
+                if p["type"] == "tool"
+            ),
+            "the change",
+        )
 
     play(client, story, chat=chat)
 
 
 # --- files ---
+
 
 def test_files_go_along(client, tmp_path, monkeypatch):
     (tmp_path / "work" / "sub").mkdir(parents=True)
@@ -244,7 +297,11 @@ def test_files_go_along(client, tmp_path, monkeypatch):
 
     play(client, story)
     first = server_path(client.state(client.call("GET", "/api/chats")[0]["id"]))[0]
-    assert [p["name"] for p in first["parts"] if p["type"] == "file"] == ["Pasted text.txt", "notes.txt", "deep one.txt"] and "treasure" in json.dumps(first)
+    assert [p["name"] for p in first["parts"] if p["type"] == "file"] == [
+        "Pasted text.txt",
+        "notes.txt",
+        "deep one.txt",
+    ] and "treasure" in json.dumps(first)
 
 
 def test_a_file_that_cannot_go_along_loses_nothing(client, tmp_path, monkeypatch):
@@ -289,6 +346,7 @@ def test_things_of_the_library_are_named(client):
 
 # --- drafts ---
 
+
 def test_a_draft_is_there_again(client):
     chat = client.new_chat(title="Here")
 
@@ -332,6 +390,7 @@ def test_a_draft_of_the_page_comes_but_never_over_what_is_typed(client):
 
 
 # --- the plan, the goal and suggestions ---
+
 
 def test_the_plan_is_shown_and_changed(client, planning):
     chat = client.new_chat(title="Here")
@@ -392,6 +451,7 @@ def test_suggestions(client):
 
 # --- changed files ---
 
+
 def test_changes_of_files_are_seen_and_taken_back(client, project):  # noqa: F811
     undo_on(client)
     client.send(client.chat, call("files__write", path="new.txt", text="one\ntwo\n"))
@@ -422,6 +482,7 @@ def test_changes_of_files_are_seen_and_taken_back(client, project):  # noqa: F81
 
 
 # --- what the model sees, notes and the side ---
+
 
 def test_what_the_model_sees(client):
     chat = client.new_chat(title="Here")
@@ -461,7 +522,9 @@ def test_notes_are_read_and_taken_away(client):
         await window(s, Write)
         s.app.screen.query_one(TextArea).text = "My own notes"
         await s.press("ctrl+s")
-        await s.until(lambda: any((m.get("compact") or {}).get("text") == "My own notes" for m in s.app.chat.path), "the change")
+        await s.until(
+            lambda: any((m.get("compact") or {}).get("text") == "My own notes" for m in s.app.chat.path), "the change"
+        )
         s.app.choose(m["id"])
         await s.press("enter")
         await pick(s, "send the messages again")
@@ -479,7 +542,9 @@ def test_a_question_on_the_side(client):
         await s.say("/aside markdown what is this")
         await window(s, Aside)
         aside = s.app.screen
-        await s.until(lambda: aside.chat.info and not aside.chat.running and len(aside.query_one(Log).views) == 2, "the answer")
+        await s.until(
+            lambda: aside.chat.info and not aside.chat.running and len(aside.query_one(Log).views) == 2, "the answer"
+        )
         await s.press(*"more", "enter")
         await s.until(lambda: not aside.chat.running and len(aside.query_one(Log).views) == 4, "the next answer")
         await s.press("escape")
@@ -516,24 +581,43 @@ def test_an_aside_that_closes_while_it_is_drawn(client):
 
 # --- sizes and keys ---
 
+
 def test_everything_around_the_box_fits_every_size(client, planning):
     chat = client.new_chat(title="Here")
     client.send(chat, call("plan__set_plan", steps=[f"Step {n}" for n in range(12)]))
 
     async def story(s: Screen):
         await s.until(lambda: s.app.chat.path, "the chat")
-        s.app.chat.info["goal"] = {"id": "g", "text": "All of it works", "state": "on", "why": "", "said": "One test", "turns": 2, "seconds": 70, "tokens": 5, "last": False}
+        s.app.chat.info["goal"] = {
+            "id": "g",
+            "text": "All of it works",
+            "state": "on",
+            "why": "",
+            "said": "One test",
+            "turns": 2,
+            "seconds": 70,
+            "tokens": 5,
+            "last": False,
+        }
         s.app.files = [{"type": "file", "name": "a.txt", "text": "x"}]
         for size in ((20, 6), (40, 10), (60, 15), (80, 24), (160, 45), (80, 24), (30, 8)):
             await s.pilot.resize_terminal(*size)
             await s.pilot.pause(0.1)
             box = s.app.query_one(Box)
             assert box.region.height >= 1 and s.app.screen.region.contains_region(box.region), (size, box.region)
-            for opened in (Write("A title", "text", [("save", "Save")], hint="A hint"), Reader("A title", lambda: "text"), UndoFiles(s.app.client, s.app.chat.path[-1]["id"], True, False)):
+            for opened in (
+                Write("A title", "text", [("save", "Save")], hint="A hint"),
+                Reader("A title", lambda: "text"),
+                UndoFiles(s.app.client, s.app.chat.path[-1]["id"], True, False),
+            ):
                 s.app.push_screen(opened)
                 await s.pilot.pause()
                 field = opened.query("TextArea, #reading, #yes").first()
-                assert field.region.height >= 1 and opened.region.contains_region(field.region), (size, type(opened).__name__, field.region)
+                assert field.region.height >= 1 and opened.region.contains_region(field.region), (
+                    size,
+                    type(opened).__name__,
+                    field.region,
+                )
                 opened.dismiss(None)
                 await s.pilot.pause()
 

@@ -32,7 +32,11 @@ async def drawn(s: Screen, count: int = 1) -> list[Live]:
     s.app.pictures.can = "sixel"
     s.app.fresh = True
     s.app.redraw.set()
-    await s.until(lambda: len(found := list(s.app.main.query(Live))) == count and all(v.run.dots for v in found), "the picture", 25)
+    await s.until(
+        lambda: len(found := list(s.app.main.query(Live))) == count and all(v.run.dots for v in found),
+        "the picture",
+        25,
+    )
     return list(s.app.main.query(Live))
 
 
@@ -41,7 +45,7 @@ def colour(live: Live, x: float, y: float) -> tuple[int, ...]:
     cols, rows = live.run.size
     line = min(rows - 1, int(y * rows))
     at = min(cols - 1, int(x * cols)) * 3
-    return tuple(live.run.dots[line][at:at + 3])
+    return tuple(live.run.dots[line][at : at + 3])
 
 
 def near(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
@@ -58,7 +62,17 @@ def test_which_pictures_a_block_may_name():
     assert address_of("file:///C:/a%20b.png") == "/api/local-image?path=C%3A%2Fa%20b.png"
     assert address_of("/api/media/abc.png") == "/api/media/abc.png" == address_of("http://elsewhere/api/media/abc.png")
     assert address_of("/api/local-image?path=C%3A%5Ca.png&x=1") == "/api/local-image?path=C%3A%5Ca.png"
-    assert not any(address_of(x) for x in ("/api/settings", "https://example.org/a.png", "/api/media/../settings", "/api/local-image", "a.png", "/api/media/a.png/b"))
+    assert not any(
+        address_of(x)
+        for x in (
+            "/api/settings",
+            "https://example.org/a.png",
+            "/api/media/../settings",
+            "/api/local-image",
+            "a.png",
+            "/api/media/a.png/b",
+        )
+    )
 
 
 def test_without_real_pictures_it_stays_code(client):
@@ -81,7 +95,11 @@ def test_every_sample_is_drawn(client):
         assert not [v.problems for v in found if v.problems]
         for v in found:
             cols, rows = v.run.size
-            assert cols == v.pane.size.width and rows == v.pane.size.height == v.run.rows and len({bytes(d) for d in v.run.dots.values()}) > 3
+            assert (
+                cols == v.pane.size.width
+                and rows == v.pane.size.height == v.run.rows
+                and len({bytes(d) for d in v.run.dots.values()}) > 3
+            )
             assert read_sixel(v.run.fine[0]).size == (cols * 10, 20)
 
     play(client, story, size=(110, 240), chat=chat)
@@ -89,7 +107,10 @@ def test_every_sample_is_drawn(client):
 
 async def drawn_all(s: Screen, count: int) -> list[Live]:
     found = await drawn(s, count)
-    await s.until(lambda: all(v.run.size == (v.pane.size.width, v.run.rows) and len(v.run.dots) == v.run.rows for v in found), "all lines")
+    await s.until(
+        lambda: all(v.run.size == (v.pane.size.width, v.run.rows) and len(v.run.dots) == v.run.rows for v in found),
+        "all lines",
+    )
     return found
 
 
@@ -138,7 +159,13 @@ def test_its_menu_and_as_large_as_the_terminal(client):
         await s.press("shift+f10")
         await s.shows("As large as the terminal")
         await s.press("l")
-        await s.until(lambda: isinstance(s.app.screen, Large) and live.run.size == (s.app.screen.pane.size.width, s.app.screen.pane.size.height), "the large one")
+        await s.until(
+            lambda: (
+                isinstance(s.app.screen, Large)
+                and live.run.size == (s.app.screen.pane.size.width, s.app.screen.pane.size.height)
+            ),
+            "the large one",
+        )
         process = live.run.process
         await s.press("g")
         await s.until(lambda: near(colour(live, 0.5, 0.05), BLUE), "the key")
@@ -161,16 +188,25 @@ def test_fields_and_what_a_block_sends(client):
         s.app.post_message(events.Paste("there é"))
         await s.pilot.pause()
         await s.press("tab", "down", "shift+tab", "end", "enter")
-        await s.until(lambda: [m for m in s.app.chat.path if m["role"] == "user" and m["parts"][0]["text"] == "Hi there é two"], "the message")
+        await s.until(
+            lambda: [m for m in s.app.chat.path if m["role"] == "user" and m["parts"][0]["text"] == "Hi there é two"],
+            "the message",
+        )
         await s.done()
-        assert not s.app.inside and len([m for m in s.app.chat.path if m["role"] == "user"]) == 2  # Nothing by itself, and one for each key.
+        # Nothing by itself, and one for each key.
+        assert not s.app.inside and len([m for m in s.app.chat.path if m["role"] == "user"]) == 2
 
     play(client, story, chat=chat)
 
 
 @needed
 def test_an_error_is_said_and_an_endless_script_ends(client):
-    chat, message = reply_with(client, block("<p>a</p><script>nothing.here()</script>") + "\n\n" + block("<p>b</p><script>setTimeout(() => { for (;;); }, 300)</script>"))
+    chat, message = reply_with(
+        client,
+        block("<p>a</p><script>nothing.here()</script>")
+        + "\n\n"
+        + block("<p>b</p><script>setTimeout(() => { for (;;); }, 300)</script>"),
+    )
 
     async def story(s: Screen):
         await drawn(s, 2)
@@ -222,7 +258,9 @@ def test_nothing_of_it_stays(client, monkeypatch):
 
 @needed
 def test_only_what_can_be_seen_runs(client):
-    chat, _ = reply_with(client, block(SWITCH) + "\n\n" + "\n\n".join(f"line {n}" for n in range(60)) + "\n\n" + block(SWITCH))
+    chat, _ = reply_with(
+        client, block(SWITCH) + "\n\n" + "\n\n".join(f"line {n}" for n in range(60)) + "\n\n" + block(SWITCH)
+    )
 
     async def story(s: Screen):
         s.app.pictures.can = "sixel"
@@ -277,7 +315,12 @@ setTimeout(() => {{ out.onclick = () => chat.send(got.join()); out.style.backgro
         await asyncio.sleep(1)
         await s.pilot.click(first.pane, offset=(5, 1))
         await s.until(lambda: len(s.app.chat.path) > 2, "what it got")
-        assert next(m for m in s.app.chat.path if m["role"] == "user" and "no" in m["parts"][0]["text"])["parts"][0]["text"] == "no,no,no,no,no"
+        assert (
+            next(m for m in s.app.chat.path if m["role"] == "user" and "no" in m["parts"][0]["text"])["parts"][0][
+                "text"
+            ]
+            == "no,no,no,no,no"
+        )
 
     started = time.monotonic()
     try:
@@ -293,14 +336,22 @@ setTimeout(() => {{ out.onclick = () => chat.send(got.join()); out.style.backgro
 
 @needed
 def test_a_block_grows_while_it_is_written_and_another_size(client):
-    chat, _ = reply_with(client, block("<div style='height:200px;background:rgb(30,60,200)'></div>") + "\n\n" + block('<svg viewBox="0 0 100 50"><rect width="100" height="50" fill="rgb(30,160,60)"/></svg>', "svg"))
+    chat, _ = reply_with(
+        client,
+        block("<div style='height:200px;background:rgb(30,60,200)'></div>")
+        + "\n\n"
+        + block('<svg viewBox="0 0 100 50"><rect width="100" height="50" fill="rgb(30,160,60)"/></svg>', "svg"),
+    )
 
     async def story(s: Screen):
         found = await drawn_all(s, 2)
         assert found[0].run.rows in (10, 11) and near(colour(found[1], 0.5, 0.5), GREEN)
         wide = found[1].run.rows
         await s.pilot.resize_terminal(50, 36)
-        await s.until(lambda: found[1].run.rows < wide and all(v.run.size == (v.pane.size.width, v.run.rows) for v in found), "the smaller one")
+        await s.until(
+            lambda: found[1].run.rows < wide and all(v.run.size == (v.pane.size.width, v.run.rows) for v in found),
+            "the smaller one",
+        )
         run = s.app.lives.of("written", "0.0")
         run.put("<p>one</p>two <b", False)
         assert run.drawable == "<p>one</p>"

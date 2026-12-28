@@ -64,19 +64,42 @@ class AskCard(Vertical):
         if not self.part.get("allowed") and self.ask.get("always") is not False:
             out.append(("always_chat", f"Yes, and always allow {name} in this chat"))
             if self.admin:
-                out += [("always", f"Yes, and always allow {name} in every chat"), ("always_server", f"Yes, and always allow every tool {server} has now, in every chat")]
-        return [*out, ("deny", "No"), ("reason", "No, and say what to do instead"), ("edit", "Change it first, in the editor")]
+                out += [
+                    ("always", f"Yes, and always allow {name} in every chat"),
+                    ("always_server", f"Yes, and always allow every tool {server} has now, in every chat"),
+                ]
+        return [
+            *out,
+            ("deny", "No"),
+            ("reason", "No, and say what to do instead"),
+            ("edit", "Change it first, in the editor"),
+        ]
 
     def compose(self) -> ComposeResult:
         name = clean(self.part.get("tool") or self.part.get("name"))
-        yield Label(Content("The model asks you") if self.question else Content.assemble("The model wants to use ", (name, "bold $accent"), (f"  {clean(self.part.get('server'))}", "$muted")), id="ask-title")
+        yield Label(
+            Content("The model asks you")
+            if self.question
+            else Content.assemble(
+                "The model wants to use ", (name, "bold $accent"), (f"  {clean(self.part.get('server'))}", "$muted")
+            ),
+            id="ask-title",
+        )
         with VerticalScroll(id="ask-about", can_focus=False):
             yield Static(self._about(), id="ask-text")
             for i, control in enumerate(self.controls):
                 yield from self._control(i, control)
         yield Label("", id="ask-note")
-        yield OptionList(*(Option(Content.assemble((f"{n}  ", "$accent"), text), id=id) for n, (id, text) in enumerate(self.choices, 1)), id="ask-choices")
-        yield Input(placeholder="Tell the model why, or what to do instead. Enter sends it", id="ask-reason", max_length=2000)
+        yield OptionList(
+            *(
+                Option(Content.assemble((f"{n}  ", "$accent"), text), id=id)
+                for n, (id, text) in enumerate(self.choices, 1)
+            ),
+            id="ask-choices",
+        )
+        yield Input(
+            placeholder="Tell the model why, or what to do instead. Enter sends it", id="ask-reason", max_length=2000
+        )
 
     def _about(self) -> Content:
         rows = [Content(clean(self.ask["text"]))] if self.ask.get("text") else []
@@ -99,11 +122,17 @@ class AskCard(Vertical):
             return
         if c.get("label"):
             yield Label(Content(clean(c["label"])), classes="ask-label")
-        say = lambda o: Content.assemble(clean(o["label"]), (f"  {clean(o['hint'])}" if o.get("hint") else "", "$muted"))  # noqa: E731
+        say = lambda o: Content.assemble(
+            clean(o["label"]), (f"  {clean(o['hint'])}" if o.get("hint") else "", "$muted")
+        )  # noqa: E731
         if c["kind"] == "choice":
-            yield RadioSet(*(RadioButton(say(o), value=o["value"] == c.get("default")) for o in c["options"]), id=f"c{i}")
+            yield RadioSet(
+                *(RadioButton(say(o), value=o["value"] == c.get("default")) for o in c["options"]), id=f"c{i}"
+            )
         elif c["kind"] == "choices":
-            yield SelectionList(*((say(o), o["value"], o["value"] == c.get("default")) for o in c["options"]), id=f"c{i}")
+            yield SelectionList(
+                *((say(o), o["value"], o["value"] == c.get("default")) for o in c["options"]), id=f"c{i}"
+            )
         if c["kind"] == "text" or c.get("other"):
             yield Input(placeholder="Your answer" if c["kind"] == "text" else "Something else", id=f"o{i}")
 
@@ -117,7 +146,11 @@ class AskCard(Vertical):
     def focus_first(self) -> None:
         """The answers, or what still has to be chosen before them."""
         self.since = time.monotonic()
-        first = next(iter(self.query("RadioSet, SelectionList, #ask-about Input").results()), None) if self.question or self.answers() is None else None
+        first = (
+            next(iter(self.query("RadioSet, SelectionList, #ask-about Input").results()), None)
+            if self.question or self.answers() is None
+            else None
+        )
         (first or self.query_one("#ask-choices")).focus()
 
     def show(self, part: dict[str, Any]) -> None:
@@ -134,7 +167,12 @@ class AskCard(Vertical):
             note.append((f"Not approved automatically: {one_line(part['auto'].get('reason', ''))}", "$muted"))
         if part.get("until"):
             left = max(0, round(part["until"] / 1000 - time.time()))
-            note.append((f"{'  ' if note else ''}{left // 60}:{left % 60:02} left to answer. H takes your time", "$danger" if left <= 10 else "$muted"))
+            note.append(
+                (
+                    f"{'  ' if note else ''}{left // 60}:{left % 60:02} left to answer. H takes your time",
+                    "$danger" if left <= 10 else "$muted",
+                )
+            )
         label = self.query_one("#ask-note", Label)
         label.display = bool(note)
         label.update(Content.assemble(*note))
@@ -173,7 +211,9 @@ class AskCard(Vertical):
         body: dict[str, Any] = {"decision": id}
         if id != "deny":
             if (given := self.answers()) is None:
-                return self.tick("Pick or write an answer first." if self.question else "Something above still needs a choice.")
+                return self.tick(
+                    "Pick or write an answer first." if self.question else "Something above still needs a choice."
+                )
             if self.ask:
                 body["answers"] = given
             if self.edited is not None:

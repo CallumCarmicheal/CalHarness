@@ -36,17 +36,41 @@ class Viewer(Window):
         self.follow()
         one, view, sep = self.all[self.at], self.picture.view, f" {self.app.signs['sep']} "  # type: ignore[attr-defined]
         size = self.app.pictures.sizes.get(one.url)  # type: ignore[attr-defined]
-        facts = [f"{self.at + 1} of {len(self.all)}" if len(self.all) > 1 else "", f"#{one.tag}" if one.tag else "", f"{size[0]} × {size[1]}" if size else "", f"{view.zoom:g}×" if view.zoom > 1 else "", one.about]
-        self.query_one("#viewer-title", Label).update(Content.assemble((one.name, "bold"), (f"  {sep.join(f for f in facts if f)}", "$muted")))
+        facts = [
+            f"{self.at + 1} of {len(self.all)}" if len(self.all) > 1 else "",
+            f"#{one.tag}" if one.tag else "",
+            f"{size[0]} × {size[1]}" if size else "",
+            f"{view.zoom:g}×" if view.zoom > 1 else "",
+            one.about,
+        ]
+        self.query_one("#viewer-title", Label).update(
+            Content.assemble((one.name, "bold"), (f"  {sep.join(f for f in facts if f)}", "$muted"))
+        )
         films = self.app.pictures.films  # type: ignore[attr-defined]
         move = "Arrows move" if view.zoom > 1 else "← → others" if len(self.all) > 1 else ""
-        self.query_one("#viewer-hint", Label).update(Content("   ".join(t for t in ("Esc close", move, "+ − 0 zoom", ("P stop" if films.plays(one.url) else "P play") if films.moving.get(one.url) else "", "" if one.live else "S save", "N name it in your message" if one.tag and not one.chat else "", "O browser") if t)))
+        self.query_one("#viewer-hint", Label).update(
+            Content(
+                "   ".join(
+                    t
+                    for t in (
+                        "Esc close",
+                        move,
+                        "+ − 0 zoom",
+                        ("P stop" if films.plays(one.url) else "P play") if films.moving.get(one.url) else "",
+                        "" if one.live else "S save",
+                        "N name it in your message" if one.tag and not one.chat else "",
+                        "O browser",
+                    )
+                    if t
+                )
+            )
+        )
 
     def follow(self) -> None:
         """A preview goes on here, and in the end the picture itself takes its place."""
         one = self.all[self.at]
         if one.live and (new := self.app.newer(one)) and new != [one]:  # type: ignore[attr-defined]
-            self.all[self.at:self.at + 1] = new
+            self.all[self.at : self.at + 1] = new
             self.picture.turn_to(new[0])
 
     def go(self, way: int) -> None:
@@ -62,7 +86,9 @@ class Viewer(Window):
     def zoom(self, way: int, x: float | None = None, y: float | None = None) -> None:
         v = self.picture.view
         level = ZOOMS[max(0, min(len(ZOOMS) - 1, ZOOMS.index(v.zoom) + way))] if way else 1.0
-        self.picture.view = Look(1, 1, 3.0, level, v.x if x is None else x, v.y if y is None else y) if level > 1 else Look(1, 1, 3.0)
+        self.picture.view = (
+            Look(1, 1, 3.0, level, v.x if x is None else x, v.y if y is None else y) if level > 1 else Look(1, 1, 3.0)
+        )
         self.again()
 
     def pan(self, x: int, y: int) -> None:
@@ -75,7 +101,13 @@ class Viewer(Window):
         size = size[0] * self.app.pictures.wider, size[1]  # type: ignore[attr-defined]
         scale = min(dots[0] / size[0], dots[1] / size[1], v.grow) * v.zoom
         half = [min(0.5, d / scale / s / 2) for d, s in zip(dots, size)]
-        self.picture.view = Look(1, 1, v.grow, v.zoom, *(min(1 - h, max(h, was + way * h / 2)) for was, way, h in zip((v.x, v.y), (x, y), half)))
+        self.picture.view = Look(
+            1,
+            1,
+            v.grow,
+            v.zoom,
+            *(min(1 - h, max(h, was + way * h / 2)) for was, way, h in zip((v.x, v.y), (x, y), half)),
+        )
         self.again()
 
     def on_key(self, event: events.Key) -> None:

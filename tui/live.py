@@ -43,11 +43,27 @@ from .windows import Window
 UNSEEN, TOUCHED = 30, 600  # Seconds until a block that nobody sees ends, and one that somebody used.
 MOST = 6  # That run at the same time.
 TALLEST = 60  # Lines of the screen. Longer ones scroll in themselves.
-STEPS = 6  # Content as high as its window grows for ever, so after so many equal steps the block stops following, as on the page.
+# Content as high as its window grows for ever, so after so many equal steps the block stops following, as on the page.
+STEPS = 6
 PICTURES = 500
 ANSWERS = 5  # Seconds in which what a block sends counts as the answer to a key or a click.
 DRAW_EVERY = 0.3
-KEPT = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "FONTCONFIG_PATH", "FONTCONFIG_FILE", "PYTHONPATH")  # Of the environment: for the fonts, and to find the engine.
+# Of the environment: for the fonts, and to find the engine.
+KEPT = (
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "FONTCONFIG_PATH",
+    "FONTCONFIG_FILE",
+    "PYTHONPATH",
+)
 
 
 def there() -> bool:
@@ -107,9 +123,18 @@ class Run:
     def look(self) -> dict[str, Any]:
         c, dark = self.app.look, bool(self.app.look["dark"])
         font = '"Segoe UI", system-ui, sans-serif' if sys.platform == "win32" else "system-ui, sans-serif"
-        values = {k: c[k] for k in ("bg", "side", "raised", "hover", "line", "text", "muted", "accent", "bubble")} | {"radius": "10px", "size": "15px", "font": font, "code-font": "Consolas, monospace" if sys.platform == "win32" else "monospace"}
+        values = {k: c[k] for k in ("bg", "side", "raised", "hover", "line", "text", "muted", "accent", "bubble")} | {
+            "radius": "10px",
+            "size": "15px",
+            "font": font,
+            "code-font": "Consolas, monospace" if sys.platform == "win32" else "monospace",
+        }
         values |= {f"chart-{n + 1}": c[k] for n, k in enumerate(("accent", "n", "t", "s", "f", "k"))}
-        return {"look": f":root{{{';'.join(f'--{k}:{v}' for k, v in values.items())}}}", "scheme": "dark" if dark else "light", "ground": c["bg"]}
+        return {
+            "look": f":root{{{';'.join(f'--{k}:{v}' for k, v in values.items())}}}",
+            "scheme": "dark" if dark else "light",
+            "ground": c["bg"],
+        }
 
     def room(self) -> dict[str, Any]:
         store = self.app.pictures
@@ -124,10 +149,20 @@ class Run:
             frame = await self.lives.frame()
             self.lives.make_room(self)
             self.folder = await asyncio.to_thread(tempfile.mkdtemp, prefix="calharness-live-")
-            nowhere = {k: "http://127.0.0.1:9" for k in ("ALL_PROXY", "HTTPS_PROXY", "http_proxy")}  # One more wall, if the engine should ever ask for something.
+            # One more wall, if the engine should ever ask for something.
+            nowhere = {k: "http://127.0.0.1:9" for k in ("ALL_PROXY", "HTTPS_PROXY", "http_proxy")}
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-X", "utf8", str(Path(__file__).with_name("engine.py")), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                cwd=self.folder, env={**{k: v for k, v in os.environ.items() if k.upper() in KEPT}, **nowhere}, limit=1 << 26)
+                sys.executable,
+                "-X",
+                "utf8",
+                str(Path(__file__).with_name("engine.py")),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                cwd=self.folder,
+                env={**{k: v for k, v in os.environ.items() if k.upper() in KEPT}, **nowhere},
+                limit=1 << 26,
+            )
         except (Failed, OSError, NotImplementedError) as error:
             self.busy, self.trouble = False, f"It could not be started: {error}"
             self.told()
@@ -136,7 +171,16 @@ class Run:
         if self.asked_to_end:
             return await self.end()
         self.known = self._state()
-        self.tell(do="start", way=self.app.pictures.way, frame=frame, code=self.drawable, done=self.done, tall=self.tall, **self.look(), **self.room())
+        self.tell(
+            do="start",
+            way=self.app.pictures.way,
+            frame=frame,
+            code=self.drawable,
+            done=self.done,
+            tall=self.tall,
+            **self.look(),
+            **self.room(),
+        )
         self.drawn_code = time.monotonic()
         asyncio.ensure_future(self._read(process))
 
@@ -149,14 +193,17 @@ class Run:
                 process.kill()
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(process.wait(), 3)
-            process._transport.close()  # type: ignore[attr-defined]  # Or Python complains when the app ends right after.
+            # Or Python complains when the app ends right after.
+            process._transport.close()  # type: ignore[attr-defined]
         if folder:
+
             def gone() -> None:
                 for _ in range(20):  # Windows lets go of it a moment later.
                     shutil.rmtree(folder, ignore_errors=True)
                     if not os.path.exists(folder):
                         return
                     time.sleep(0.05)
+
             await asyncio.to_thread(gone)
 
     async def again(self) -> None:
@@ -175,7 +222,7 @@ class Run:
     @property
     def drawable(self) -> str:
         """While it is written, a line that is not finished would flicker as text."""
-        return self.code if self.done else self.code[:self.code.rfind(">") + 1]
+        return self.code if self.done else self.code[: self.code.rfind(">") + 1]
 
     def put(self, code: str, done: bool) -> None:
         if (code, done) == (self.code, self.done):
@@ -229,7 +276,13 @@ class Run:
         if process is not self.process:
             return  # It was us.
         code = await process.wait()
-        self.trouble = clean(said) or ("The engine that draws it could not be started." if not up else "A script in it did not come to an end, so it was stopped." if code == 1 else "The engine that draws it ended by itself.")
+        self.trouble = clean(said) or (
+            "The engine that draws it could not be started."
+            if not up
+            else "A script in it did not come to an end, so it was stopped."
+            if code == 1
+            else "The engine that draws it ended by itself."
+        )
         await self.end()
         self.told()
 
@@ -358,16 +411,22 @@ class Lives:
         """The page of the server that such blocks are in, with its rules. In a frame made of text those stand in it."""
         if not self.page:
             text, rules = await self.app.client.live_page()
-            rules = "; ".join(r for r in (x.strip() for x in rules.split(";")) if r and r.split()[0] not in ("sandbox", "frame-ancestors", "report-uri", "report-to"))
+            rules = "; ".join(
+                r
+                for r in (x.strip() for x in rules.split(";"))
+                if r and r.split()[0] not in ("sandbox", "frame-ancestors", "report-uri", "report-to")
+            )
             if "default-src 'none'" not in rules or '"' in rules or "<meta charset" not in text:
                 raise Failed("This CalHarness has no page for it.")
-            self.page = text.replace("<meta charset", f'<meta http-equiv="Content-Security-Policy" content="{rules}"><meta charset', 1)
+            self.page = text.replace(
+                "<meta charset", f'<meta http-equiv="Content-Security-Policy" content="{rules}"><meta charset', 1
+            )
         return self.page
 
     def make_room(self, new: Run) -> None:
         """The one nobody has seen for the longest time ends first."""
         running = sorted((r for r in self.all.values() if r.runs and r is not new), key=lambda r: (r.seen, r.last_seen))
-        for old in running[:max(0, len(running) - MOST + 1)]:
+        for old in running[: max(0, len(running) - MOST + 1)]:
             asyncio.ensure_future(old.end())
 
     def tick(self) -> None:
@@ -379,7 +438,11 @@ class Lives:
                 run.view.sized()  # type: ignore[union-attr]  # It is not always told when it gets its place.
                 if not run.runs and not run.trouble:
                     asyncio.ensure_future(run.begin())
-            elif run.runs and not run.asked_to_end and now - run.last_seen > (TOUCHED if now - run.used < TOUCHED and on else UNSEEN if on else 0):
+            elif (
+                run.runs
+                and not run.asked_to_end
+                and now - run.last_seen > (TOUCHED if now - run.used < TOUCHED and on else UNSEEN if on else 0)
+            ):
                 asyncio.ensure_future(run.end())
             if seen != run.seen:
                 run.seen = seen
@@ -473,7 +536,11 @@ class Pane(Widget):
             return None
         cols = run.size[0]
         plain = blocks(Image.frombytes("RGB", (cols, 2), run.dots[y]), cols, 1)[0]
-        fine = kitty_piece(run.id, y, plain, self.heal) if run.id else sixel_piece(run.fine[y], plain, self.app.look["bg"], self.heal)  # type: ignore[attr-defined]
+        fine = (
+            kitty_piece(run.id, y, plain, self.heal)
+            if run.id
+            else sixel_piece(run.fine[y], plain, self.app.look["bg"], self.heal)
+        )  # type: ignore[attr-defined]
         self.lines[y] = plain, fine
         return plain, fine
 
@@ -488,7 +555,9 @@ class Pane(Widget):
             out.append(line if crop.x <= 0 and crop.right >= width else line.crop(crop.x, crop.right))
         if not self.run.dots and not self.run.trouble and out and crop.y <= 0:
             said = f"{self.app.signs['picture']} …"  # type: ignore[attr-defined]
-            out[0] = Strip([Segment(said.ljust(width)[:width], ground + Style(color=self.app.look["muted"]))], width).crop(crop.x, crop.right)  # type: ignore[attr-defined]
+            out[0] = Strip(
+                [Segment(said.ljust(width)[:width], ground + Style(color=self.app.look["muted"]))], width
+            ).crop(crop.x, crop.right)  # type: ignore[attr-defined]
         return out
 
     def heal(self) -> None:
@@ -599,10 +668,21 @@ class Live(Vertical):
         said = run.trouble or ("" if self.live else run.error)
         self.foot.display = bool(said)
         if said:
-            def way(words: str, does: str) -> Content:
-                return Content.styled(words, "$accent underline").stylize(Look.from_meta({"@click": f"app.live_{does}('{self.message['id']}', '{self.block}')"}))
 
-            self.foot.update(Content.assemble((f"{signs['bad']} ", "$danger"), (one_line(said, 300), "$muted"), "  ", *([way("Start again", "again"), "  "] if run.trouble else []), way("See it in the browser", "browser")))
+            def way(words: str, does: str) -> Content:
+                return Content.styled(words, "$accent underline").stylize(
+                    Look.from_meta({"@click": f"app.live_{does}('{self.message['id']}', '{self.block}')"})
+                )
+
+            self.foot.update(
+                Content.assemble(
+                    (f"{signs['bad']} ", "$danger"),
+                    (one_line(said, 300), "$muted"),
+                    "  ",
+                    *([way("Start again", "again"), "  "] if run.trouble else []),
+                    way("See it in the browser", "browser"),
+                )
+            )
 
 
 class Large(Window):

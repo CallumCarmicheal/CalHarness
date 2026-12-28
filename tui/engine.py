@@ -34,11 +34,36 @@ FRAME, CALM = 1 / 60, 1 / 12  # Seconds between two steps, while something moves
 SHOWN = 1 / 24  # Between two pictures.
 AT_ONCE = 6  # Lines that get all their colours in one step. More would be felt.
 KEYS = {
-    "enter": ("RETURN", "\r"), "tab": ("TAB", ""), "shift+tab": ("TAB", ""), "backspace": ("BACK", ""), "delete": ("DELETE", ""), "space": ("SPACE", " "), "left": ("LEFT", ""), "right": ("RIGHT", ""), "up": ("UP", ""), "down": ("DOWN", ""),
-    "home": ("HOME", ""), "end": ("END", ""), "pageup": ("PRIOR", ""), "pagedown": ("NEXT", ""), "insert": ("INSERT", ""),
+    "enter": ("RETURN", "\r"),
+    "tab": ("TAB", ""),
+    "shift+tab": ("TAB", ""),
+    "backspace": ("BACK", ""),
+    "delete": ("DELETE", ""),
+    "space": ("SPACE", " "),
+    "left": ("LEFT", ""),
+    "right": ("RIGHT", ""),
+    "up": ("UP", ""),
+    "down": ("DOWN", ""),
+    "home": ("HOME", ""),
+    "end": ("END", ""),
+    "pageup": ("PRIOR", ""),
+    "pagedown": ("NEXT", ""),
+    "insert": ("INSERT", ""),
 }
 SHIFTED = dict(zip("!@#$%^&*()", "1234567890", strict=True))
-SIGNS = {";:": "1", "=+": "PLUS", ",<": "COMMA", "-_": "MINUS", ".>": "PERIOD", "/?": "2", "`~": "3", "[{": "4", "\\|": "5", "]}": "6", "'\"": "7"}
+SIGNS = {
+    ";:": "1",
+    "=+": "PLUS",
+    ",<": "COMMA",
+    "-_": "MINUS",
+    ".>": "PERIOD",
+    "/?": "2",
+    "`~": "3",
+    "[{": "4",
+    "\\|": "5",
+    "]}": "6",
+    "'\"": "7",
+}
 # What the engine lacks and pages often ask for: sound, which is silent here, which key it was (`code`), and arrows in a closed list of choices.
 STAND_INS = """<script>(() => {
   if (!window.AudioContext) {
@@ -97,7 +122,13 @@ class Engine:
         self.seen, self.free, self.begun = True, True, False
         self.moved = self.drawn = 0.0
         self.ups: list[tuple[float, Any]] = []
-        self.view.load_html(OUTSIDE.format(ground=self.ground, scheme=first["scheme"], inside=html.escape(first["frame"].replace("<style id=", STAND_INS + "<style id=", 1))))
+        self.view.load_html(
+            OUTSIDE.format(
+                ground=self.ground,
+                scheme=first["scheme"],
+                inside=html.escape(first["frame"].replace("<style id=", STAND_INS + "<style id=", 1)),
+            )
+        )
 
     def _console(self, m: dict[str, Any]) -> None:
         if m.get("source") == 1 and m.get("level") == 2:
@@ -137,12 +168,16 @@ class Engine:
                 said |= {"look": m["look"], "scheme": m["scheme"]}
                 if do == "look":
                     self.ground = m["ground"]
-                    self.run(f"document.body.style.background = document.documentElement.style.background = {json.dumps(m['ground'])}")
+                    self.run(
+                        f"document.body.style.background = document.documentElement.style.background = {json.dumps(m['ground'])}"
+                    )
             if "code" in m:
                 said |= {"code": able(m["code"]), "done": m["done"]}
             self.run(f"post({json.dumps(said)})")
         elif do == "picture":
-            self.run(f"picture({json.dumps(m['src'])}, {json.dumps(m.get('type', ''))}, {json.dumps(m.get('data', ''))})")
+            self.run(
+                f"picture({json.dumps(m['src'])}, {json.dumps(m.get('type', ''))}, {json.dumps(m.get('data', ''))})"
+            )
         elif do == "mouse":
             x, y = round(m["x"] * self.wide), round(m["y"] * self.high)
             if m["kind"] == "scroll":
@@ -152,7 +187,9 @@ class Engine:
                 if m["kind"] == "down":
                     self.view.focus()
                     self.view.mouse_move(x, y)
-                getattr(self.view, f"mouse_{m['kind']}")(x, y, button=self.ul.MouseButton.LEFT if m["kind"] != "move" else button)
+                getattr(self.view, f"mouse_{m['kind']}")(
+                    x, y, button=self.ul.MouseButton.LEFT if m["kind"] != "move" else button
+                )
         elif do == "focus":
             self.take() if m["on"] else self.view.unfocus()
         elif do == "text":
@@ -175,16 +212,32 @@ class Engine:
         ul, shift = self.ul, key.startswith("shift+")
         name, said = KEYS.get(key) or KEYS.get(key.removeprefix("shift+")) or ("", text)
         if not name and len(text) == 1:
-            name = text.upper() if text.isascii() and text.isalnum() else SHIFTED.get(text) or next((f"OEM_{n}" for both, n in SIGNS.items() if text in both), "UNKNOWN")
+            name = (
+                text.upper()
+                if text.isascii() and text.isalnum()
+                else SHIFTED.get(text) or next((f"OEM_{n}" for both, n in SIGNS.items() if text in both), "UNKNOWN")
+            )
             shift = shift or text.isupper() or text in SHIFTED
         if not name:
             return
         code = getattr(ul.KeyCode, f"GK_{name}", ul.KeyCode.GK_UNKNOWN)
-        event = lambda kind: ul.KeyEvent(kind, code, 0, ul.Modifiers.SHIFT if shift else ul.Modifiers.NONE, text=said, unmodified_text=said)  # noqa: E731
+        event = lambda kind: ul.KeyEvent(
+            kind, code, 0, ul.Modifiers.SHIFT if shift else ul.Modifiers.NONE, text=said, unmodified_text=said
+        )  # noqa: E731
         again = any(c == code for _, c, _ in self.ups)
         self.ups = [u for u in self.ups if u[1] != code]
         self.take()
-        self.view.fire_key_event(ul.KeyEvent(ul.KeyEventType.RAW_KEY_DOWN, code, 0, ul.Modifiers.SHIFT if shift else ul.Modifiers.NONE, text=said, unmodified_text=said, is_auto_repeat=again))
+        self.view.fire_key_event(
+            ul.KeyEvent(
+                ul.KeyEventType.RAW_KEY_DOWN,
+                code,
+                0,
+                ul.Modifiers.SHIFT if shift else ul.Modifiers.NONE,
+                text=said,
+                unmodified_text=said,
+                is_auto_repeat=again,
+            )
+        )
         if said:
             self.view.fire_key_event(event(ul.KeyEventType.CHAR))
         self.ups.append((time.monotonic() + 0.12, code, event(ul.KeyEventType.KEY_UP)))
@@ -224,9 +277,15 @@ class Engine:
         cw, ch = self.cell
         size = self.cols * cw, self.rows * ch
         # A little below and above it too, as making it another size mixes neighbours.
-        some = range(self.rows) if fresh or whole.size != size else range(max(0, top // ch), min(self.rows, (bottom - 1) // ch + 1))
+        some = (
+            range(self.rows)
+            if fresh or whole.size != size
+            else range(max(0, top // ch), min(self.rows, (bottom - 1) // ch + 1))
+        )
         if whole.size != size:
-            whole = whole.resize(size, Image.Resampling.BICUBIC if whole.height == size[1] else Image.Resampling.LANCZOS)
+            whole = whole.resize(
+                size, Image.Resampling.BICUBIC if whole.height == size[1] else Image.Resampling.LANCZOS
+            )
         if fresh:
             self.old = [b""] * self.rows
         new: dict[int, Image.Image] = {}
@@ -252,7 +311,14 @@ class Engine:
         self.send(some, False, None)
 
     def send(self, new: dict[int, Image.Image], quick: bool, whole: Image.Image | None) -> None:
-        rows = [[y, "" if self.way == "kitty" else "\x1b" + sixel.line(part, quick)[1:], base64.b64encode(part.resize((self.cols, 2), Image.Resampling.BOX).tobytes()).decode()] for y, part in new.items()]
+        rows = [
+            [
+                y,
+                "" if self.way == "kitty" else "\x1b" + sixel.line(part, quick)[1:],
+                base64.b64encode(part.resize((self.cols, 2), Image.Resampling.BOX).tobytes()).decode(),
+            ]
+            for y, part in new.items()
+        ]
         said: dict[str, Any] = {"is": "picture-lines", "cols": self.cols, "rows": self.rows, "lines": rows}
         if self.way == "kitty":
             self.rough = {}

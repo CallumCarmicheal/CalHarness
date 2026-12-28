@@ -8,7 +8,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-MODES = {"": "Everything but messages", ">": "Commands", "@": "Chats, by title", "#": "Messages, in all chats", "?": "This list"}
+MODES = {
+    "": "Everything but messages",
+    ">": "Commands",
+    "@": "Chats, by title",
+    "#": "Messages, in all chats",
+    "?": "This list",
+}
 
 
 @dataclass
@@ -69,7 +75,11 @@ def find(commands: list[Command], query: str, recent: list[str] = [], most: int 
             if not c.quiet and c not in used:
                 add(c.group, c)
     else:
-        rated = [(at - 0.5 * (c.id in recent) + 3 * bool(c.off) + 1.5 * c.quiet, i, c) for i, c in enumerate(commands) if (at := fit(c, words)) is not None]
+        rated = [
+            (at - 0.5 * (c.id in recent) + 3 * bool(c.off) + 1.5 * c.quiet, i, c)
+            for i, c in enumerate(commands)
+            if (at := fit(c, words)) is not None
+        ]
         for *_, c in sorted(rated, key=lambda r: r[:2]):
             add(c.group, c)
     return list(groups.items())

@@ -32,12 +32,22 @@ def plain(request, monkeypatch):
 
 
 def making(client, forge, *prompts: str) -> tuple[str, str]:  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}})
+    client.call(
+        "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
+    )
     chat = client.new_chat(title="Lighthouses")
     message = client.send(chat, "draw one")
-    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": "\n\n".join(f"```imagegen.positive\n{p}\n```" for p in prompts)}})
+    client.call(
+        "PATCH",
+        f"/api/messages/{message}",
+        {"texts": {"0": "\n\n".join(f"```imagegen.positive\n{p}\n```" for p in prompts)}},
+    )
     for prompt in prompts:
-        client.call("POST", f"/api/messages/{message}/plugin", {"plugin": "forge", "action": "generate", "label": "imagegen.positive", "text": prompt})
+        client.call(
+            "POST",
+            f"/api/messages/{message}/plugin",
+            {"plugin": "forge", "action": "generate", "label": "imagegen.positive", "text": prompt},
+        )
     return chat, message
 
 
@@ -59,7 +69,8 @@ def test_how_far_a_picture_is(client, forge):  # noqa: F811
         await s.until(lambda: previews(s) and previews(s)[0].last, "the preview")
         [one] = previews(s)
         first = one.shown.url
-        assert one.region.width >= 20 and first.startswith("live:")  # Previews are small, and are shown as large as the picture.
+        # Previews are small, and are shown as large as the picture.
+        assert one.region.width >= 20 and first.startswith("live:")
         await s.until(lambda: one.shown.url != first and one.last, "the next preview")
         assert previews(s) == [one]  # At the same place, so nothing flickers.
         assert len([u for u in s.app.pictures.files if u.startswith("live:")]) <= 2
@@ -69,15 +80,22 @@ def test_how_far_a_picture_is(client, forge):  # noqa: F811
         seen = s.app.screen.picture.shown.url
         await s.until(lambda: s.app.screen.picture.shown.url != seen, "that it goes on")
         await s.press("s")
-        await s.until(lambda: any("still being made" in str(n.message) for n in s.app._notifications), "no file of a preview")
+        await s.until(
+            lambda: any("still being made" in str(n.message) for n in s.app._notifications), "no file of a preview"
+        )
         await s.press("escape")
         # Stopped by keyboard.
         await s.press("ctrl+x", "g")
         await s.press("s")
         await s.until(lambda: extras(client, chat, message)[0]["status"] != "running", "the end of the first")
         await s.until(lambda: not s.app.main.query(Making), "the end of both")
-        await s.until(lambda: any(p.shown.url.startswith("/api/media/") for p in s.app.main.query(Picture)), "the picture")
-        await s.until(lambda: not s.app.pictures.lives and not [u for u in s.app.pictures.files if u.startswith("live:")], "nothing left of the previews")
+        await s.until(
+            lambda: any(p.shown.url.startswith("/api/media/") for p in s.app.main.query(Picture)), "the picture"
+        )
+        await s.until(
+            lambda: not s.app.pictures.lives and not [u for u in s.app.pictures.files if u.startswith("live:")],
+            "nothing left of the previews",
+        )
 
     play(client, story, chat=chat)
     assert forge.app.state.interrupts
@@ -103,7 +121,11 @@ def test_stopping_by_mouse(client, forge):  # noqa: F811
         await s.until(lambda: previews(s) and previews(s)[0].last, "the preview")
         await s.pilot.click(previews(s)[0], button=3, offset=(2, 1))
         await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
-        assert [c.title for c in s.app.screen.commands][-3:] == ["Stop it", "Open in the browser", "Menu of the message"]
+        assert [c.title for c in s.app.screen.commands][-3:] == [
+            "Stop it",
+            "Open in the browser",
+            "Menu of the message",
+        ]
         await s.press("s")
         await s.until(lambda: extras(client, chat, message)[0]["status"] != "running", "the end of the first")
         await s.until(lambda: len(s.app.main.query_one(Making).extras) == 1 and "40%" in s.text(), "the second")
@@ -116,8 +138,12 @@ def test_stopping_by_mouse(client, forge):  # noqa: F811
 
 
 def test_on_its_card_and_with_its_name(client, forge):  # noqa: F811
-    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}})
-    chat, message = reply_with(client, "```forgeui\n<title>Lighthouse at dusk</title>\n<positive>\nan endless lighthouse\n</positive>\n```")
+    client.call(
+        "PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": f"http://127.0.0.1:{forge.port}/"}}
+    )
+    chat, message = reply_with(
+        client, "```forgeui\n<title>Lighthouse at dusk</title>\n<positive>\nan endless lighthouse\n</positive>\n```"
+    )
 
     async def story(s: Screen):
         await s.shows("Lighthouse at dusk")
@@ -125,10 +151,16 @@ def test_on_its_card_and_with_its_name(client, forge):  # noqa: F811
         await s.shows("an endless lighthouse")
         await s.press("g")
         page = s.app.page
-        await s.until(lambda: page.query_one(Making).query(Picture) and page.query_one(Making).query(Picture).first().last, "the preview on the card")
+        await s.until(
+            lambda: page.query_one(Making).query(Picture) and page.query_one(Making).query(Picture).first().last,
+            "the preview on the card",
+        )
         await s.press("escape")
         await s.until(lambda: not s.app.page, "the chat")
-        await s.until(lambda: [m for m in s.app.main.query(Making) if "40%" in str(m.query_one("Static").render())], "the line in the chat")
+        await s.until(
+            lambda: [m for m in s.app.main.query(Making) if "40%" in str(m.query_one("Static").render())],
+            "the line in the chat",
+        )
         assert "Lighthouse at dusk" in str(s.app.main.query_one(Making).query_one("Static").render())
         await s.press("ctrl+x", "g")
         await s.press("s")
@@ -153,7 +185,10 @@ def test_in_every_size_and_without_pictures(client, forge):  # noqa: F811
         await s.until(lambda: not previews(s) and "40%" in s.text(), "only the line")
 
     play(client, story, chat=chat)
-    client.call("POST", f"/api/messages/{client.state(chat)['messages'][-1]['id']}/extras/{client.state(chat)['messages'][-1]['extras'][0]['id']}/stop")
+    client.call(
+        "POST",
+        f"/api/messages/{client.state(chat)['messages'][-1]['id']}/extras/{client.state(chat)['messages'][-1]['extras'][0]['id']}/stop",
+    )
 
 
 def test_what_did_not_work_is_made_once_more(client, forge):  # noqa: F811
@@ -178,7 +213,14 @@ def test_what_did_not_work_is_made_once_more(client, forge):  # noqa: F811
 def test_what_a_plugin_says_is_not_trusted(client):
     async def story(s: Screen):
         store, good = s.app.pictures, "data:image/png;base64," + base64.b64encode(drawing(64, 40)).decode()
-        for bad in ("https://example.com/a.png", "data:text/html;base64,PGI+", "data:image/png;base64,!!", "data:image/png;base64," + "A" * 9_000_000, "/api/me", ""):
+        for bad in (
+            "https://example.com/a.png",
+            "data:text/html;base64,PGI+",
+            "data:image/png;base64,!!",
+            "data:image/png;base64," + "A" * 9_000_000,
+            "/api/me",
+            "",
+        ):
             await store.live("x", bad)
         assert not store.lives and not store.files
         await store.live("x", good)
@@ -189,10 +231,19 @@ def test_what_a_plugin_says_is_not_trusted(client):
         assert not store.lives and not store.files
 
     play(client, story)
-    assert [share_of({"share": x}) for x in (0.4, 7, -1, None, "1", True, float("nan"))] == [0.4, 1.0, 0.0, None, None, None, None]
+    assert [share_of({"share": x}) for x in (0.4, 7, -1, None, "1", True, float("nan"))] == [
+        0.4,
+        1.0,
+        0.0,
+        None,
+        None,
+        None,
+        None,
+    ]
 
 
 # --- the address of the server ---
+
 
 def test_another_server_when_signing_in(client, start_app, tmp_path, home, monkeypatch):  # noqa: F811
     monkeypatch.setenv("CALHARNESS_URL", client.base)
@@ -249,7 +300,13 @@ def test_nothing_goes_from_one_server_to_another(client):
         await s.write("not for others")
         s.app._forget_all()
         await s.pilot.pause(0.2)
-        assert not s.app.chat.path and not s.app.chats and not s.app.drafts and "Private things" not in s.text() and "not for others" not in s.text()
+        assert (
+            not s.app.chat.path
+            and not s.app.chats
+            and not s.app.drafts
+            and "Private things" not in s.text()
+            and "not for others" not in s.text()
+        )
 
     play(client, story, chat=chat)
 

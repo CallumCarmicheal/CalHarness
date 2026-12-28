@@ -36,7 +36,7 @@ def read_sixel(said: str) -> Image.Image:
     body = re.fullmatch(r"\x1bP0;1;0q(.*)\x1b\\", said, re.S)[1]
     wide, high = map(int, re.match(r'"1;1;(\d+);(\d+)', body).groups())
     out, colours_, now, x, y = Image.new("RGB", (wide, high), "magenta"), {}, 0, 0, 0
-    for m in re.finditer(r"#(\d+);2;(\d+);(\d+);(\d+)|#(\d+)|!(\d+)(.)|([$-])|([?-~])", body[body.index("#"):]):
+    for m in re.finditer(r"#(\d+);2;(\d+);(\d+);(\d+)|#(\d+)|!(\d+)(.)|([$-])|([?-~])", body[body.index("#") :]):
         if m[1]:
             colours_[int(m[1])] = tuple(round(int(v) * 2.55) for v in m.group(2, 3, 4))
         elif m[5]:
@@ -70,7 +70,11 @@ def test_a_covered_picture_is_never_drawn_in_part():
         line = fine[2]
         assert line.crop(0, 20) is line and line.divide([20])[0] is line
         for part in (line.crop(0, 7), line.crop(5), *line.divide([4, 20])):
-            assert not isinstance(part, Piece) and "\x1bP" not in "".join(s.text for s in part) and "\U0010eeee" not in "".join(s.text for s in part)
+            assert (
+                not isinstance(part, Piece)
+                and "\x1bP" not in "".join(s.text for s in part)
+                and "\U0010eeee" not in "".join(s.text for s in part)
+            )
         assert Strip.join([Strip.blank(3), line]).cell_length == 23
     assert healed
 
@@ -82,7 +86,9 @@ def test_the_shape_of_a_picture():
     red = Image.new("RGB", (100, 100), "red")
     red.paste("blue", (50, 0, 100, 100))
     whole = framed(red, Look(40, 10), (10, 20), "#010203")
-    assert whole.size == (400, 200) and whole.getpixel((2, 2)) == (1, 2, 3) and whole.getpixel((180, 100)) == (255, 0, 0)
+    assert (
+        whole.size == (400, 200) and whole.getpixel((2, 2)) == (1, 2, 3) and whole.getpixel((180, 100)) == (255, 0, 0)
+    )
     assert framed(red, Look(10, 5, 3.0, 4.0, 1.0, 0.5), (10, 20), "#010203").getcolors() == [(10000, (0, 0, 255))]
 
 
@@ -94,22 +100,36 @@ def test_what_is_no_picture(data):
 
 def test_what_the_terminal_says():
     said = "\x1b[6;18;9t\x1b[?61;4;6;7;14;21;22;23;24;28;32;42;52c"
-    assert terminal.read(said, {}) == ("sixel", (9, 18)) and terminal.read("\x1b[?61;6;7c", {}) == ("blocks", (10, 20)) and terminal.read("", {}) == ("blocks", (10, 20))
+    assert (
+        terminal.read(said, {}) == ("sixel", (9, 18))
+        and terminal.read("\x1b[?61;6;7c", {}) == ("blocks", (10, 20))
+        and terminal.read("", {}) == ("blocks", (10, 20))
+    )
     assert terminal.read("\x1b[?64;44c", {})[0] == "blocks"  # 44 is something else.
-    assert terminal.read(said, {"TERM": "xterm-kitty"})[0] == "kitty" and terminal.read(said, {"TERM": "xterm-kitty", "TMUX": "1"})[0] == "sixel"
+    assert (
+        terminal.read(said, {"TERM": "xterm-kitty"})[0] == "kitty"
+        and terminal.read(said, {"TERM": "xterm-kitty", "TMUX": "1"})[0] == "sixel"
+    )
 
 
 def with_pictures(client, sizes=((300, 200), (200, 300), (120, 120))) -> str:
     chat = client.new_chat(title="Here")
     files = []
     for n, (w, h) in enumerate(sizes):
-        files.append(client.call("POST", "/api/attachments", {"name": f"p{n}.png", "data": base64.b64encode(drawing(w, h)).decode()}))
+        files.append(
+            client.call(
+                "POST", "/api/attachments", {"name": f"p{n}.png", "data": base64.b64encode(drawing(w, h)).decode()}
+            )
+        )
     client.send(chat, "look at these", attachments=files)
     return chat
 
 
 async def drawn(s: Screen, count: int) -> list[Picture]:
-    await s.until(lambda: len(found := list(s.app.main.query(Picture))) == count and all(p.last and not p.waits for p in found), "the pictures")
+    await s.until(
+        lambda: len(found := list(s.app.main.query(Picture))) == count and all(p.last and not p.waits for p in found),
+        "the pictures",
+    )
     return list(s.app.main.query(Picture))
 
 
@@ -121,14 +141,17 @@ def test_pictures_stand_side_by_side_and_open(client, tmp_path, monkeypatch):
         found = await drawn(s, 3)
         s.app.pictures.can = "sixel"
         await s.pilot.pause(0.3)
-        assert len({p.region.y for p in found}) == 1 and [p.region.width for p in found] == [30, 19, 12], [p.region for p in found]
+        assert len({p.region.y for p in found}) == 1 and [p.region.width for p in found] == [30, 19, 12], [
+            p.region for p in found
+        ]
         assert len(s.app.pictures.drawn) <= 6  # Once as blocks and once as Sixel.
         gallery = found[0].parent
         assert gallery.region.bottom == max(p.region.bottom for p in found)  # Nothing empty below them.
         assert "#img:1" in s.text() and "#img:3" in s.text() and "p0.png" not in s.text()
         await s.pilot.resize_terminal(50, 36)
         await s.pilot.pause(0.5)
-        assert found[1].region.y > found[0].region.y or found[2].region.y > found[0].region.y  # No room beside one another.
+        # No room beside one another.
+        assert found[1].region.y > found[0].region.y or found[2].region.y > found[0].region.y
         assert all(p.region.right <= 50 for p in found)
         await s.pilot.resize_terminal(120, 36)
         await s.pilot.pause(0.3)
@@ -169,7 +192,11 @@ def test_a_short_chat_stays_at_the_top(client):
         found = await drawn(s, 4)
         await s.pilot.pause(0.5)
         log = s.app.query_one(Log)
-        assert not log.max_scroll_y and log.views[0].region.y == log.region.y + 1, (log.views[0].region, found[0].region, log.region)
+        assert not log.max_scroll_y and log.views[0].region.y == log.region.y + 1, (
+            log.views[0].region,
+            found[0].region,
+            log.region,
+        )
 
     play(client, story, (120, 46), chat=chat)
 
@@ -184,11 +211,16 @@ def test_every_size_of_the_window(client):
             await s.pilot.resize_terminal(width, height)
             await s.pilot.pause(0.2)
             for p in s.app.main.query(Picture):
-                assert p.region.width <= width and p.region.height <= max(4, height * 2 // 3 + 1), (width, height, p.region)
+                assert p.region.width <= width and p.region.height <= max(4, height * 2 // 3 + 1), (
+                    width,
+                    height,
+                    p.region,
+                )
             s.app.show_pictures()
             await s.pilot.pause(0.2)
             view = s.app.screen
-            assert view.picture.region.bottom < height and view.picture.region.right <= width  # The last line stays free, or Sixel pushes the screen up.
+            # The last line stays free, or Sixel pushes the screen up.
+            assert view.picture.region.bottom < height and view.picture.region.right <= width
             await s.press("escape")
 
     play(client, story, chat=chat)
@@ -203,7 +235,19 @@ def test_the_chat_stays_at_its_end_while_pictures_come(client):
         assert log.follows
         urls = [p.shown.url for p in found]
         s.app.pictures.forget()  # So that their size is not known.
-        s.app.chat.path[-1]["extras"] = [{"id": str(n), "title": "Made", "label": "Fox", "status": "done", "tag": f"x:fox-{n}", "note": "", "data": {}, "images": [u]} for n, u in enumerate(urls * 3)]
+        s.app.chat.path[-1]["extras"] = [
+            {
+                "id": str(n),
+                "title": "Made",
+                "label": "Fox",
+                "status": "done",
+                "tag": f"x:fox-{n}",
+                "note": "",
+                "data": {},
+                "images": [u],
+            }
+            for n, u in enumerate(urls * 3)
+        ]
         s.app.dirty.add(s.app.chat.path[-1]["id"])
         s.app.redraw.set()
         await s.until(lambda: len(s.app.main.query(Picture)) == 12, "more pictures")
@@ -234,8 +278,23 @@ def test_only_pictures_of_the_server_are_loaded(client):
         s.app.client.picture = picture
         m = s.app.chat.path[-1]
         gone = "/api/media/" + "0" * 32 + ".png"
-        m["extras"] = [{"id": "a", "title": "Made", "label": "Fox", "status": "done", "tag": "x:fox-1", "note": "", "data": {"Seed": 7}, "images": ["https://example.com/a.png", "//evil/x.png", "/api/me", "/api/media/../me", gone]}]
-        assert [p.url for p in of_message(m)] == [gone] and of_message(m)[0].tag == "x:fox-1.5" and "Seed 7" in of_message(m)[0].about
+        m["extras"] = [
+            {
+                "id": "a",
+                "title": "Made",
+                "label": "Fox",
+                "status": "done",
+                "tag": "x:fox-1",
+                "note": "",
+                "data": {"Seed": 7},
+                "images": ["https://example.com/a.png", "//evil/x.png", "/api/me", "/api/media/../me", gone],
+            }
+        ]
+        assert (
+            [p.url for p in of_message(m)] == [gone]
+            and of_message(m)[0].tag == "x:fox-1.5"
+            and "Seed 7" in of_message(m)[0].about
+        )
         s.app.dirty.add(s.app.chat.path[-1]["id"])
         s.app.redraw.set()
         await s.shows("It is not there any more.")
@@ -266,6 +325,7 @@ def test_names_in_place_of_pictures(client):
 
 # --- what fills the context ---
 
+
 def test_the_bar_has_the_colours_of_the_page():
     source = (ROOT / "web/src/ContextBreakdown.tsx").read_text("utf-8")
     assert re.findall(r'"([^"]*)"', re.search(r"const NAMES = \[(.*?)\]", source)[1]) == GROUPS
@@ -276,7 +336,12 @@ def test_the_bar_has_the_colours_of_the_page():
 
 
 def test_the_line_is_shared_out():
-    assert split([50, 50], 10) == [5, 5] and split([1, 9999], 10) == [1, 9] and sum(split([3, 3, 3, 1], 100)) == 100 and split([], 10) == []
+    assert (
+        split([50, 50], 10) == [5, 5]
+        and split([1, 9999], 10) == [1, 9]
+        and sum(split([3, 3, 3, 1], 100)) == 100
+        and split([], 10) == []
+    )
 
 
 def test_the_bar(client):

@@ -13,8 +13,15 @@ from .test_tui import Screen, home, play  # noqa: F401
 from .test_tui_cards import on
 
 FOX = "<id>Fox snow</id>\n<title>Fox</title>\n<positive>\na red fox, snow\n</positive>"
-SETS = [{"id": "s1", "name": "Weathers", "for": "Prompts", "sets": '{"title": "Night", "replace": {"morning": "night"}}\n{"title": "Snow", "add": "snow"}'},
-        {"id": "s2", "name": "Colours", "for": "Edits", "sets": '{"title": "Blue", "instruction": "Make it blue."}'}]
+SETS = [
+    {
+        "id": "s1",
+        "name": "Weathers",
+        "for": "Prompts",
+        "sets": '{"title": "Night", "replace": {"morning": "night"}}\n{"title": "Snow", "add": "snow"}',
+    },
+    {"id": "s2", "name": "Colours", "for": "Edits", "sets": '{"title": "Blue", "instruction": "Make it blue."}'},
+]
 
 
 def titles(s: Screen) -> list[str]:
@@ -66,7 +73,10 @@ def test_steps_fields_and_buttons_by_keyboard(pantry):  # noqa: F811
         await s.press("enter")
         await arrived(s, "Pantry")
         await s.until(lambda: values(pantry, "pantry", "jars") == ["Jam"], "Salt is gone")
-        await s.until(lambda: "Salt" not in s.app.main.query_one("#pages").query("Row").last().item[1].get("label", ""), "the row is gone")
+        await s.until(
+            lambda: "Salt" not in s.app.main.query_one("#pages").query("Row").last().item[1].get("label", ""),
+            "the row is gone",
+        )
         # The key of a row asks first, and Enter there leaves it.
         await on(s, "Jam")
         await s.shows("throw away")
@@ -185,7 +195,11 @@ def test_the_saved_sets_of_forge(forged):  # noqa: F811
         use = next(c for c in s.app.page.commands() if c.id == "press use")
         s.app.start(use)
         await s.until(lambda: "Weathers" in box.text, "it in the message")
-        assert box.text.startswith("First this\n\nGenerate with these sets") and '"title": "Night"' in box.text and s.app.main.focused is box
+        assert (
+            box.text.startswith("First this\n\nGenerate with these sets")
+            and '"title": "Night"' in box.text
+            and s.app.main.focused is box
+        )
         # All of it away.
         s.app.page.target().focus()
         s.app.start(next(c for c in s.app.page.commands() if c.id == "press delete"))
@@ -211,6 +225,9 @@ def test_from_a_card_and_from_the_list(forged):  # noqa: F811
         s.app.main.query_one("#list").focus()
         await s.until(lambda: s.app.chosen_in_list() == chat, "the chat in the list")
         await s.press("shift+f10")
-        await s.until(lambda: isinstance(s.app.screen, Menu) and "Saved sets" in [c.title for c in s.app.screen.commands], "it in the menu")
+        await s.until(
+            lambda: isinstance(s.app.screen, Menu) and "Saved sets" in [c.title for c in s.app.screen.commands],
+            "it in the menu",
+        )
 
     play(forged, story, chat=chat)

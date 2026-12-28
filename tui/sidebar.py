@@ -55,7 +55,17 @@ class Row(NamedTuple):
 def age(at: float, now: float) -> str:
     """As chatAge in Sidebar.tsx."""
     minutes = int((now - at) // 60_000)
-    return "now" if minutes < 1 else f"{minutes}m" if minutes < 60 else f"{minutes // 60}h" if minutes < 1440 else f"{minutes // 1440}d" if minutes < 525_600 else f"{minutes // 525_600}y"
+    return (
+        "now"
+        if minutes < 1
+        else f"{minutes}m"
+        if minutes < 60
+        else f"{minutes // 60}h"
+        if minutes < 1440
+        else f"{minutes // 1440}d"
+        if minutes < 525_600
+        else f"{minutes // 525_600}y"
+    )
 
 
 def day_of(chat: dict[str, Any], now: float, recent: bool = False) -> str:
@@ -64,15 +74,44 @@ def day_of(chat: dict[str, Any], now: float, recent: bool = False) -> str:
         return "Not saved"
     today, used = datetime.fromtimestamp(now / 1000).date(), datetime.fromtimestamp(chat["updated_at"] / 1000).date()
     if recent:
-        return "Today" if used >= today else "This week" if used >= today - timedelta(days=today.weekday()) else "This month" if used >= today.replace(day=1) else "Earlier"
+        return (
+            "Today"
+            if used >= today
+            else "This week"
+            if used >= today - timedelta(days=today.weekday())
+            else "This month"
+            if used >= today.replace(day=1)
+            else "Earlier"
+        )
     days = (today - used).days
-    return "Today" if days <= 0 else "Yesterday" if days == 1 else "Last 7 days" if days <= 7 else "Last 30 days" if days <= 30 else "Older"
+    return (
+        "Today"
+        if days <= 0
+        else "Yesterday"
+        if days == 1
+        else "Last 7 days"
+        if days <= 7
+        else "Last 30 days"
+        if days <= 30
+        else "Older"
+    )
 
 
-def listed(place: dict[str, Any] | None, chats: list[dict[str, Any]], recent: bool, folded: set[str], agents_open: dict[str, bool], current: str | None, now: float, dated: bool = True) -> list[Row]:
+def listed(
+    place: dict[str, Any] | None,
+    chats: list[dict[str, Any]],
+    recent: bool,
+    folded: set[str],
+    agents_open: dict[str, bool],
+    current: str | None,
+    now: float,
+    dated: bool = True,
+) -> list[Row]:
     """The rows of the list of chats. Each head and each place folds, and so do the sub-agents of a chat."""
     known = {c["id"] for c in chats}
-    family = next((c["parent_id"] if c.get("parent_id") in known else c["id"] for c in chats if c["id"] == current), None)
+    family = next(
+        (c["parent_id"] if c.get("parent_id") in known else c["id"] for c in chats if c["id"] == current), None
+    )
     agents: dict[str, list[dict[str, Any]]] = {}
     mothers = []
     for c in chats:
@@ -91,10 +130,23 @@ def listed(place: dict[str, Any] | None, chats: list[dict[str, Any]], recent: bo
         mine = agents.get(c["id"], [])
         chosen = agents_open.get(c["id"])
         opened = chosen if chosen is not None else c["id"] == family
-        out.append(Row("chat", c["id"], c["title"], deep, opened if mine else None, len(mine), {**c, "busy": any(a.get("running") for a in mine)}))
-        some = mine if opened else [] if chosen is False else [a for a in mine if a.get("running")]  # Those at work show by themselves.
+        out.append(
+            Row(
+                "chat",
+                c["id"],
+                c["title"],
+                deep,
+                opened if mine else None,
+                len(mine),
+                {**c, "busy": any(a.get("running") for a in mine)},
+            )
+        )
+        # Those at work show by themselves.
+        some = mine if opened else [] if chosen is False else [a for a in mine if a.get("running")]
         first = sorted(some, key=lambda a: (-(a["id"] == current), -bool(a.get("running")), -a["created_at"]))[:AGENTS]
-        out.extend(Row("agent", a["id"], a["title"], deep, what=a) for a in sorted(first, key=lambda a: a["created_at"]))
+        out.extend(
+            Row("agent", a["id"], a["title"], deep, what=a) for a in sorted(first, key=lambda a: a["created_at"])
+        )
         if len(some) > len(first):
             out.append(Row("more", f"more:{c['id']}", f"See all {len(mine)}", deep))
 
@@ -108,7 +160,9 @@ def listed(place: dict[str, Any] | None, chats: list[dict[str, Any]], recent: bo
                     put(c, 0)
 
     if recent:
-        dates(sorted((c for c in mothers if place and c["workspace_id"] == place["id"]), key=lambda c: -c["updated_at"]))
+        dates(
+            sorted((c for c in mothers if place and c["workspace_id"] == place["id"]), key=lambda c: -c["updated_at"])
+        )
         return out
     loose, under, shown = [], "", True
     rows = tree(place, mothers, folded)
@@ -119,7 +173,12 @@ def listed(place: dict[str, Any] | None, chats: list[dict[str, Any]], recent: bo
                 shown = head(what, sum(1 for k, c, d in rows if k == "chat" and c["pinned"]))
         elif kind == "place":
             if not deep and under != (name := "Mounts" if "path" in what else "Folders"):
-                under, shown = name, head(name, sum(1 for k, w, d in rows if k == "place" and not d and ("path" in w) == ("path" in what)))
+                under, shown = (
+                    name,
+                    head(
+                        name, sum(1 for k, w, d in rows if k == "place" and not d and ("path" in w) == ("path" in what))
+                    ),
+                )
             if shown:
                 out.append(Row("place", f"place:{what['id']}", what["name"], deep, what["open"], what["count"], what))
         elif under == "Chats":
@@ -139,7 +198,7 @@ def marked(text: str, words: list[str], room: int, colour: str) -> Content:
     find = re.compile("|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)) or "(?!)", re.I)
     text = one_line(text, 2000)
     if (first := find.search(text)) and first.end() > room - 2:
-        text = "…" + text[max(0, first.start() - room // 4):]
+        text = "…" + text[max(0, first.start() - room // 4) :]
     line = Content(text).truncate(max(1, room), ellipsis=True)
     for m in find.finditer(line.plain):
         line = line.stylize(colour, m.start(), m.end())
@@ -284,7 +343,8 @@ class Siding(Around):
         self.right: bool | None = None
         self.shown_rows: dict[str, list[Any]] = {}
         self.in_rows: dict[str, list[Row]] = {}
-        self.found: tuple[tuple[str, str], list[Any] | str] = (("", ""), [])  # What was looked for where, and what came.
+        # What was looked for where, and what came.
+        self.found: tuple[tuple[str, str], list[Any] | str] = (("", ""), [])
         self.tasks: dict[str, Any] = {"items": [], "more": 0}
 
     # --- what is shown ---
@@ -292,10 +352,18 @@ class Siding(Around):
     def fit(self: Any) -> None:
         """What has room in this size of the window."""
         side, right, width, o = self.main.query_one(Side), self.main.query_one(Right), self.size.width, self.options
-        shown = {"shown": width >= BESIDE, "hidden": False}.get(o["chats"], width >= ROOMY) if self.side is None else self.side
+        shown = (
+            {"shown": width >= BESIDE, "hidden": False}.get(o["chats"], width >= ROOMY)
+            if self.side is None
+            else self.side
+        )
         over = shown and width < BESIDE
         wide = min(o["chats_width"], max(20, width // 2))
-        beside = {"shown": width >= ROOMY, "hidden": False}.get(o["right"], width >= WIDE) if self.right is None else self.right
+        beside = (
+            {"shown": width >= ROOMY, "hidden": False}.get(o["right"], width >= WIDE)
+            if self.right is None
+            else self.right
+        )
         alone = beside and width - RIGHT - (wide if shown else 0) < CHAT_LEAST
         for widget, on_, whole, size in ((side, shown, over, wide), (right, beside, alone, RIGHT)):
             widget.set_class(on_, "shown")
@@ -384,9 +452,25 @@ class Siding(Around):
             out = []
             for h in self.found[1]:
                 out.append(Row("hit", f"hit:{h['chat_id']}", h["title"]))
-                out += [Row("text", f"text:{h['chat_id']}:{m['id']}", ("You: " if m["role"] == "user" else "") + m["snippet"]) for m in h["messages"]]
+                out += [
+                    Row(
+                        "text",
+                        f"text:{h['chat_id']}:{m['id']}",
+                        ("You: " if m["role"] == "user" else "") + m["snippet"],
+                    )
+                    for m in h["messages"]
+                ]
             return out or ([Row("say", "", "Nothing found")] if self.found[0] == (words, w["id"]) else [])
-        return listed(w, self.chats, self.is_recent, self.folded_places, self.folds.agents, self.chat_id, time.time() * 1000, from_account(self.settings.get("appearance"))["group"]) or [Row("say", "", "No chats yet")]
+        return listed(
+            w,
+            self.chats,
+            self.is_recent,
+            self.folded_places,
+            self.folds.agents,
+            self.chat_id,
+            time.time() * 1000,
+            from_account(self.settings.get("appearance"))["group"],
+        ) or [Row("say", "", "No chats yet")]
 
     @work(exclusive=True, group="find")
     async def search_side(self: Any) -> None:
@@ -405,11 +489,18 @@ class Siding(Around):
     def draw_list(self: Any) -> None:
         if not self.main.query("#list") or not self.is_mounted:
             return
-        if self.main.query("#side.shown") and self.main.query_one("#list").size.width:  # Without a width it is not laid out yet.
+        # Without a width it is not laid out yet.
+        if self.main.query("#side.shown") and self.main.query_one("#list").size.width:
             self._draw_around()
             self.fill("#list", self.rows())
         if self.main.query("#right.shown") and self.main.query_one("#right-list").size.width:
-            self.main.query_one("#right-top", Buttons).put(("hide", Content.styled(f"{self.options.key('right')}  Hide {self.signs['right']}".strip(), "$muted"), True))
+            self.main.query_one("#right-top", Buttons).put(
+                (
+                    "hide",
+                    Content.styled(f"{self.options.key('right')}  Hide {self.signs['right']}".strip(), "$muted"),
+                    True,
+                )
+            )
             self.fill("#right-list", self.right_rows())
 
     def _draw_around(self: Any) -> None:
@@ -418,21 +509,46 @@ class Siding(Around):
         room, signs, w = max(8, self.main.query_one("#list").size.width - 2), self.signs, self.workspace
         key = self.options.key("chats")
         key = f"  {key}" if key and len(key) + 20 <= room else ""
-        put("#side-top", ("new", Content.styled("+ New chat", "$ink"), False), ("hide", Content.styled(f"{signs['left']} Hide{key}", "$muted"), True))
+        put(
+            "#side-top",
+            ("new", Content.styled("+ New chat", "$ink"), False),
+            ("hide", Content.styled(f"{signs['left']} Hide{key}", "$muted"), True),
+        )
         name = Content(one_line((w or {}).get("name") or "Workspaces")).truncate(max(1, room - 2), ellipsis=True)
         put("#side-place", ("place", Content.assemble((name.plain, "$ink"), (f" {signs['open']}", "$muted")), False))
-        put("#side-view", *((id, Content.styled(name, "$accent bold" if (id == "recent") == self.is_recent else "$muted"), False) for id, name in (("folders", "Folders"), ("recent", "Recent"))))
+        put(
+            "#side-view",
+            *(
+                (id, Content.styled(name, "$accent bold" if (id == "recent") == self.is_recent else "$muted"), False)
+                for id, name in (("folders", "Folders"), ("recent", "Recent"))
+            ),
+        )
         me = Content(one_line(self.me.get("name") or "You")).truncate(max(1, room - 15), ellipsis=True)
         fine = not self.trouble and not self.model_problem
-        put("#side-foot", ("user", Content.assemble((me.plain, "$ink"), (f" {signs['open']}", "$muted")), False), ("settings", Content.styled("Settings", "$muted"), True), ("server", Content.styled(signs["run"] if fine else signs["bad"], "$good" if fine else "$danger"), True))
+        put(
+            "#side-foot",
+            ("user", Content.assemble((me.plain, "$ink"), (f" {signs['open']}", "$muted")), False),
+            ("settings", Content.styled("Settings", "$muted"), True),
+            ("server", Content.styled(signs["run"] if fine else signs["bad"], "$good" if fine else "$danger"), True),
+        )
         self.main.query_one(Side).set_class(bool(self.looked_for), "finding")
         self.main.query_one("#side-hint", Static).update(self._side_hint())
 
     def _side_hint(self: Any) -> Content:
         lines, room = [Content("")], self.main.query_one("#list").size.width - 1
-        words = [("n", "new", "new"), ("w", "place", "workspace"), ("/", "find", "find"), ("r", "view", "folders" if self.is_recent else "recent"), ("m", "menu", "menu"), ("u", "user", "you"), ("s", "settings", "settings")]
+        words = [
+            ("n", "new", "new"),
+            ("w", "place", "workspace"),
+            ("/", "find", "find"),
+            ("r", "view", "folders" if self.is_recent else "recent"),
+            ("m", "menu", "menu"),
+            ("u", "user", "you"),
+            ("s", "settings", "settings"),
+        ]
         for key, id, name in words:
-            one = Content.styled(f"{key} ", "$ink") + Content.styled(name, Style.from_meta({"@click": f"app.side_do('{id}')"}))
+            one = Content.styled(f"{key} ", "$ink") + Content.styled(
+                name, Style.from_meta({"@click": f"app.side_do('{id}')"})
+            )
             if lines[-1].cell_length and lines[-1].cell_length + one.cell_length + 2 > room:
                 lines.append(Content(""))
             lines[-1] = lines[-1] + Content("  ") + one if lines[-1].cell_length else one
@@ -447,40 +563,77 @@ class Siding(Around):
             return marked(r.text, words, room, "$accent bold")
         if r.kind == "text":
             return Content("  ") + marked(r.text, words, room - 2, "$accent").stylize_before("$muted")
-        part = lambda text, what, style="$muted": Content.styled(text, style).stylize_before(Style.from_meta({"part": what}))  # noqa: E731
-        before, end, style = Content("  " * min(r.deep, max(0, room // 2 - 8) // 2)), "", "$ink"  # A deep folder leaves room for its names.
+        part = lambda text, what, style="$muted": Content.styled(text, style).stylize_before(
+            Style.from_meta({"part": what})
+        )  # noqa: E731
+        # A deep folder leaves room for its names.
+        before, end, style = Content("  " * min(r.deep, max(0, room // 2 - 8) // 2)), "", "$ink"
         if r.kind == "head":
             name = one_line(r.text) + ("" if r.open else f" {signs['shut']}")
-            return Content.assemble((Content(name).truncate(max(1, room - 5), ellipsis=True, pad=True).plain, "$muted bold"), (f"{r.count or '':>5}" if not r.open else "", "$muted"))
+            return Content.assemble(
+                (Content(name).truncate(max(1, room - 5), ellipsis=True, pad=True).plain, "$muted bold"),
+                (f"{r.count or '':>5}" if not r.open else "", "$muted"),
+            )
         elif r.kind == "place":
             end, style = str(r.count or ""), "$ink bold" if "path" in r.what else "$ink"
             before += part(f"{signs['open' if r.open else 'shut']} ", r.id)
         elif r.kind == "go":
-            before, end = before + Content.styled(f"{r.what[0]} ", r.what[1]) if r.what else before, r.what[2] if r.what else ""
+            before, end = (
+                before + Content.styled(f"{r.what[0]} ", r.what[1]) if r.what else before,
+                r.what[2] if r.what else "",
+            )
         else:
             c = r.what or {}
             style = "$accent" if r.id == self.chat_id else "$muted" if r.kind == "more" else "$ink"
             end = age(c["updated_at"], now) if c else ""
-            sign, colour = (signs["ask"], "$accent bold") if c.get("needs_answer") else (signs["run"], "$accent") if c.get("running") else (signs["robot"] if r.kind != "chat" else " ", "$muted")
+            sign, colour = (
+                (signs["ask"], "$accent bold")
+                if c.get("needs_answer")
+                else (signs["run"], "$accent")
+                if c.get("running")
+                else (signs["robot"] if r.kind != "chat" else " ", "$muted")
+            )
             if r.kind in ("agent", "more"):
                 before += Content.styled(f"  {signs['dots']} ", "$muted")
             before += Content.styled(f"{sign} ", colour) if r.kind != "more" else Content("")
             if r.count:
-                before += part(f" {signs['robot']}{r.count} ", f"agents:{r.id}", "$accent on $raised" if c.get("busy") else "$ink on $raised" if r.open else "$muted on $raised") + Content(" ")
-        name = Content(one_line(r.text)).truncate(max(1, room - before.cell_length - len(end) - bool(end)), ellipsis=True, pad=True).plain
+                before += part(
+                    f" {signs['robot']}{r.count} ",
+                    f"agents:{r.id}",
+                    "$accent on $raised" if c.get("busy") else "$ink on $raised" if r.open else "$muted on $raised",
+                ) + Content(" ")
+        name = (
+            Content(one_line(r.text))
+            .truncate(max(1, room - before.cell_length - len(end) - bool(end)), ellipsis=True, pad=True)
+            .plain
+        )
         return Content.assemble(before, (name, style), (f" {end}" if end else "", "$muted"))
 
     def fill(self: Any, id: str, wanted: list[Row]) -> None:
         rows, now = self.main.query_one(id, Rows), time.time() * 1000
         if self.options["spacing"] == "roomy" and self.size.height >= 24:
-            wanted = [x for n, r in enumerate(wanted) for x in ((Row("say", "", ""), r) if n and r.kind == "head" else (r,))]
+            wanted = [
+                x for n, r in enumerate(wanted) for x in ((Row("say", "", ""), r) if n and r.kind == "head" else (r,))
+            ]
         self.in_rows[id] = wanted
         room = max(10, rows.size.width - 2)
         lines = [self.line(r, room, now) for r in wanted]
-        want = [room, self.theme, tuple(self.look.values()), self.chat_id, [seen(line) for line in lines], [r.id for r in wanted]]
+        want = [
+            room,
+            self.theme,
+            tuple(self.look.values()),
+            self.chat_id,
+            [seen(line) for line in lines],
+            [r.id for r in wanted],
+        ]
         if want == self.shown_rows.get(id):
             return
-        old, top = (rows.get_option_at_index(rows.highlighted).id, rows.highlighted) if rows.highlighted is not None and rows.option_count else (None, 0), rows.scroll_y
+        old, top = (
+            (rows.get_option_at_index(rows.highlighted).id, rows.highlighted)
+            if rows.highlighted is not None and rows.option_count
+            else (None, 0),
+            rows.scroll_y,
+        )
         other = (self.shown_rows.get(id) or [None] * 4)[3] != self.chat_id
         self.shown_rows[id] = want
         rows.clear_options()
@@ -503,9 +656,15 @@ class Siding(Around):
         go = lambda what, name: Row("go", f"go:{what}", name, what=(" ", "", self.options.key(what)))  # noqa: E731
         out = [go("library", "Library"), go("made", "Generated images")]
         if chat:
-            out += [go("context", "What the model sees"), *([go("cards", "Cards of plugins")] if self.card_labels else [])]
+            out += [
+                go("context", "What the model sees"),
+                *([go("cards", "Cards of plugins")] if self.card_labels else []),
+            ]
         family = next((c.get("parent_id") or c["id"] for c in self.chats if c["id"] == self.chat_id), None)
-        if agents := sorted((c for c in self.chats if family and c.get("parent_id") == family), key=lambda c: (-bool(c.get("running")), -c["created_at"])):
+        if agents := sorted(
+            (c for c in self.chats if family and c.get("parent_id") == family),
+            key=lambda c: (-bool(c.get("running")), -c["created_at"]),
+        ):
             out.append(head(f"Sub-agents  {len(agents)}", "agents"))
             if out[-1].open:
                 mother = next((c for c in self.chats if c["id"] == family), None)
@@ -518,9 +677,22 @@ class Siding(Around):
         waiting = sum(t["state"] == "waiting" for t in items) + (self.tasks.get("more") or 0)
         out.append(head("Tasks", "tasks"))
         if out[-1].open:
-            out += [Row("go", f"task:{n}", t["what"], what=(signs["run"], "$accent", "")) for n, t in enumerate(running[:5])]
-            state = ", ".join(filter(None, [f"{len(running)} running" if len(running) > 5 else "", f"{waiting} waiting" if waiting else "", f"{failed} failed" if failed else ""]))
-            out.append(go("tasks", state[:1].upper() + state[1:] if state else "All of them" if running else "Nothing runs"))
+            out += [
+                Row("go", f"task:{n}", t["what"], what=(signs["run"], "$accent", "")) for n, t in enumerate(running[:5])
+            ]
+            state = ", ".join(
+                filter(
+                    None,
+                    [
+                        f"{len(running)} running" if len(running) > 5 else "",
+                        f"{waiting} waiting" if waiting else "",
+                        f"{failed} failed" if failed else "",
+                    ],
+                )
+            )
+            out.append(
+                go("tasks", state[:1].upper() + state[1:] if state else "All of them" if running else "Nothing runs")
+            )
         return out
 
     @work(exclusive=True, group="right")
@@ -684,7 +856,11 @@ class Siding(Around):
         if key in ("m", "shift+f10"):
             self.open_menu()
             return True
-        if key == "delete" and isinstance(at, Rows) and (chat := next((c for c in self.chats if c["id"] == self.chosen_in_list()), None)):
+        if (
+            key == "delete"
+            and isinstance(at, Rows)
+            and (chat := next((c for c in self.chats if c["id"] == self.chosen_in_list()), None))
+        ):
             self.delete(chat)
             return True
         done = {"n": "new", "w": "place", "slash": "find", "r": "view", "u": "user", "s": "settings"}.get(key)
@@ -706,7 +882,20 @@ class Siding(Around):
         elif out and r.open and n + 1 < len(shown):
             rows.highlighted = next((i for i in range(n + 1, len(shown)) if shown[i].kind != "say"), n)
         elif not out:
-            up = next((i for i in range(n - 1, -1, -1) if shown[i].open and (shown[i].kind == "head" or shown[i].deep < r.deep or r.kind in ("agent", "more") and shown[i].kind == "chat")), None)
+            up = next(
+                (
+                    i
+                    for i in range(n - 1, -1, -1)
+                    if shown[i].open
+                    and (
+                        shown[i].kind == "head"
+                        or shown[i].deep < r.deep
+                        or r.kind in ("agent", "more")
+                        and shown[i].kind == "chat"
+                    )
+                ),
+                None,
+            )
             rows.highlighted = n if up is None else up
 
     # --- menus ---
@@ -715,33 +904,83 @@ class Siding(Around):
         """The id of the row that is chosen in the list with the keys."""
         at = self.main.focused
         rows = at if isinstance(at, Rows) else self.main.query_one("#list", Rows)
-        return (rows.get_option_at_index(rows.highlighted).id or "") if rows.highlighted is not None and rows.option_count else ""
+        return (
+            (rows.get_option_at_index(rows.highlighted).id or "")
+            if rows.highlighted is not None and rows.option_count
+            else ""
+        )
 
     def beside_row(self: Any) -> Offset | None:
         """Below the chosen row, for a menu without a mouse."""
         rows = self.main.focused
         if not isinstance(rows, Rows) or rows.highlighted is None:
             return None
-        return rows.region.offset + Offset(2, max(0, min(rows.size.height, rows.highlighted - round(rows.scroll_y) + 1)))
+        return rows.region.offset + Offset(
+            2, max(0, min(rows.size.height, rows.highlighted - round(rows.scroll_y) + 1))
+        )
 
     def more_of_chat(self: Any, c: dict[str, Any]) -> list[Command]:
         """What the menu of a chat has besides, as on the page."""
         full, out = at_least(c.get("level") or "own", "full"), []
         if some := sum(x.get("parent_id") == c["id"] for x in self.chats):
             is_open = next((r.open for r in self.rows() if r.id == c["id"] and r.kind == "chat"), False)
-            out += [Command("agents", "", "Fold its sub-agents" if is_open else "Show its sub-agents", lambda: self.fold_agents(c["id"]), keys="A"),
-                    Command("what", "", f"What {'it' if some == 1 else 'they'} did", lambda: self.pick_row(f"more:{c['id']}"), keys="W")]
+            out += [
+                Command(
+                    "agents",
+                    "",
+                    "Fold its sub-agents" if is_open else "Show its sub-agents",
+                    lambda: self.fold_agents(c["id"]),
+                    keys="A",
+                ),
+                Command(
+                    "what",
+                    "",
+                    f"What {'it' if some == 1 else 'they'} did",
+                    lambda: self.pick_row(f"more:{c['id']}"),
+                    keys="W",
+                ),
+            ]
         if c.get("temporary") and full:
-            out.append(Command("keep", "", "Keep this chat", lambda: self.do("POST", f"/chats/{c['id']}/keep", said="The chat is kept"), keys="K"))
+            out.append(
+                Command(
+                    "keep",
+                    "",
+                    "Keep this chat",
+                    lambda: self.do("POST", f"/chats/{c['id']}/keep", said="The chat is kept"),
+                    keys="K",
+                )
+            )
         elif not c.get("parent_id") and at_least((self.workspace or {}).get("level"), "full"):
-            out.append(Command("fork", "", "Fork", lambda: (self.leave_side(), self.fork(c["active_leaf_id"])), keys="F", off="Wait for the reply" if c.get("running") else "" if c.get("active_leaf_id") else "It is still empty"))
+            out.append(
+                Command(
+                    "fork",
+                    "",
+                    "Fork",
+                    lambda: (self.leave_side(), self.fork(c["active_leaf_id"])),
+                    keys="F",
+                    off="Wait for the reply"
+                    if c.get("running")
+                    else ""
+                    if c.get("active_leaf_id")
+                    else "It is still empty",
+                )
+            )
         return out
 
     def chat_menu(self: Any, at: Offset | None = None) -> None:
         at = at or self.beside_row()
         kind, _, rest = (id := self.chosen_in_list()).partition(":")
         if kind == "go":
-            return self.push_screen(Menu([Command("open", "", "Open", lambda: self.pick_row(id), keys="O"), Command("hide", "", "Hide this list", lambda: self.toggle_side(True), keys="H")], at), lambda c: self.start(c) if c else None)
+            return self.push_screen(
+                Menu(
+                    [
+                        Command("open", "", "Open", lambda: self.pick_row(id), keys="O"),
+                        Command("hide", "", "Hide this list", lambda: self.toggle_side(True), keys="H"),
+                    ],
+                    at,
+                ),
+                lambda c: self.start(c) if c else None,
+            )
         if kind == "place" or not rest and any(c["id"] == id for c in self.chats):
             return super().chat_menu(at)
         self.side_menu(at)
@@ -750,18 +989,42 @@ class Siding(Around):
         """Where the mouse is on nothing of its own."""
         w = self.workspace
         may = bool(w and not w["locked"] and at_least(w["level"], "full"))
-        self.push_screen(Menu([
-            Command("new", "", "New chat", lambda: self.action_side_do("new"), keys="N"),
-            *self._adding(may),
-            Command("import", "", "Import a chat…", lambda: self.run_command("import"), keys="I"),
-            Command("view", "a", "Folders" if self.is_recent else "Recent", lambda: self.action_side_do("view"), keys="R"),
-            Command("hide", "a", "Hide this list", lambda: self.toggle_side(isinstance(self.aside_list, Right)), keys="H"),
-        ], at), lambda c: self.start(c) if c else None)
+        self.push_screen(
+            Menu(
+                [
+                    Command("new", "", "New chat", lambda: self.action_side_do("new"), keys="N"),
+                    *self._adding(may),
+                    Command("import", "", "Import a chat…", lambda: self.run_command("import"), keys="I"),
+                    Command(
+                        "view",
+                        "a",
+                        "Folders" if self.is_recent else "Recent",
+                        lambda: self.action_side_do("view"),
+                        keys="R",
+                    ),
+                    Command(
+                        "hide",
+                        "a",
+                        "Hide this list",
+                        lambda: self.toggle_side(isinstance(self.aside_list, Right)),
+                        keys="H",
+                    ),
+                ],
+                at,
+            ),
+            lambda c: self.start(c) if c else None,
+        )
 
     def _adding(self: Any, may: bool, group: str = "") -> list[Command]:
         w = self.workspace
-        return [*([Command("folder", group, "New folder…", lambda: self.make_folder(w, None), keys="F")] if may else []),
-                *([Command("mount", group, "Add a mount…", lambda: self.add_mount(w), keys="D")] if w and not w["locked"] and w["level"] == "own" and self.me.get("computer") else [])]
+        return [
+            *([Command("folder", group, "New folder…", lambda: self.make_folder(w, None), keys="F")] if may else []),
+            *(
+                [Command("mount", group, "Add a mount…", lambda: self.add_mount(w), keys="D")]
+                if w and not w["locked"] and w["level"] == "own" and self.me.get("computer")
+                else []
+            ),
+        ]
 
     def workspace_menu(self: Any, at: Offset | None = None) -> None:
         """As the menu of the workspace on the page: the last ones, and what can be done in this one."""
@@ -772,39 +1035,136 @@ class Siding(Around):
         last = sorted(self.workspaces, key=lambda x: (x["id"] != self.workspace_id, -max(used.get(x["id"], [0]))))
 
         def about(x: dict[str, Any]) -> str:
-            more = [x.get("owner"), "locked" if x["locked"] else counted(len(used.get(x["id"], [])), "chat"), counted(len(x["mounts"]), "mount") if x["mounts"] and not x["locked"] else ""]
+            more = [
+                x.get("owner"),
+                "locked" if x["locked"] else counted(len(used.get(x["id"], [])), "chat"),
+                counted(len(x["mounts"]), "mount") if x["mounts"] and not x["locked"] else "",
+            ]
             return f"{one_line(x['name'], 30)}  {', '.join(one_line(m, 30) for m in more if m)}"
 
-        own, may = bool(w and w["level"] == "own" and not w["locked"]), bool(w and not w["locked"] and at_least(w["level"], "full"))
-        self.push_screen(Menu([
-            *(Command(x["id"], "", about(x), lambda x=x: self.enter(x), keys=str(n), on=x["id"] == self.workspace_id) for n, x in enumerate(last[:3], 1)),
-            Command("all", "", f"All workspaces  {len(last)}", lambda: self.run_command("workspace"), keys="A"),
-            Command("new", "", "New workspace…", lambda: self.run_command("new-workspace"), keys="W"),
-            *self._adding(may, "in"),
-            *([Command("open", "in", "Mounts and settings", self.open_workspace, keys="M")] if may else []),
-            *([Command("share", "in", "Share this workspace…", lambda: (self.back_to(0), self.open_people("workspace", w["id"], w["name"])), keys="S")] if own else []),
-            *([Command("lock", "in", "Lock it now", self.lock, keys="L")] if w and w["has_password"] and not w["locked"] else []),
-        ], at, "Workspaces"), lambda c: self.start(c) if c else None)
+        own, may = (
+            bool(w and w["level"] == "own" and not w["locked"]),
+            bool(w and not w["locked"] and at_least(w["level"], "full")),
+        )
+        self.push_screen(
+            Menu(
+                [
+                    *(
+                        Command(
+                            x["id"],
+                            "",
+                            about(x),
+                            lambda x=x: self.enter(x),
+                            keys=str(n),
+                            on=x["id"] == self.workspace_id,
+                        )
+                        for n, x in enumerate(last[:3], 1)
+                    ),
+                    Command("all", "", f"All workspaces  {len(last)}", lambda: self.run_command("workspace"), keys="A"),
+                    Command("new", "", "New workspace…", lambda: self.run_command("new-workspace"), keys="W"),
+                    *self._adding(may, "in"),
+                    *([Command("open", "in", "Mounts and settings", self.open_workspace, keys="M")] if may else []),
+                    *(
+                        [
+                            Command(
+                                "share",
+                                "in",
+                                "Share this workspace…",
+                                lambda: (self.back_to(0), self.open_people("workspace", w["id"], w["name"])),
+                                keys="S",
+                            )
+                        ]
+                        if own
+                        else []
+                    ),
+                    *(
+                        [Command("lock", "in", "Lock it now", self.lock, keys="L")]
+                        if w and w["has_password"] and not w["locked"]
+                        else []
+                    ),
+                ],
+                at,
+                "Workspaces",
+            ),
+            lambda c: self.start(c) if c else None,
+        )
 
     def user_menu(self: Any, at: Offset | None = None) -> None:
         me = self.me
-        others = [Command(f"to {x['id']}", "b", f"Switch to {one_line(x['name'], 40)}", lambda x=x: self.switch_user(x), keys=str(n)) for n, x in enumerate(self.waiting[:8], 1)]
-        self.push_screen(Menu([
-            Command("account", "a", "Your account", lambda: self.go_only(Account(self.workspace_id)), keys="Y"),
-            Command("settings", "a", "Settings", self.open_settings, keys="S"),
-            *([Command("admin", "a", "Admin center, in the browser", lambda: self.open_url(f"{self.client.address}/#/admin"), keys="C")] if me.get("admin") else []),
-            *([] if self.looking else [
-                *others, Command("switch", "b", "Someone else…" if others else "Switch user…", lambda: self.switch_user(), keys="W"),
-                *([Command("add", "b", "Add a user, in the browser", lambda: self.open_url(f"{self.client.address}/#/admin"), keys="A")] if me.get("admin") else []),
-                Command("out", "b", "Sign out", self.sign_out, keys="O")]),
-        ], at, me.get("email") or me.get("name") or "You"), lambda c: self.start(c) if c else None)
+        others = [
+            Command(
+                f"to {x['id']}",
+                "b",
+                f"Switch to {one_line(x['name'], 40)}",
+                lambda x=x: self.switch_user(x),
+                keys=str(n),
+            )
+            for n, x in enumerate(self.waiting[:8], 1)
+        ]
+        self.push_screen(
+            Menu(
+                [
+                    Command("account", "a", "Your account", lambda: self.go_only(Account(self.workspace_id)), keys="Y"),
+                    Command("settings", "a", "Settings", self.open_settings, keys="S"),
+                    *(
+                        [
+                            Command(
+                                "admin",
+                                "a",
+                                "Admin center, in the browser",
+                                lambda: self.open_url(f"{self.client.address}/#/admin"),
+                                keys="C",
+                            )
+                        ]
+                        if me.get("admin")
+                        else []
+                    ),
+                    *(
+                        []
+                        if self.looking
+                        else [
+                            *others,
+                            Command(
+                                "switch",
+                                "b",
+                                "Someone else…" if others else "Switch user…",
+                                lambda: self.switch_user(),
+                                keys="W",
+                            ),
+                            *(
+                                [
+                                    Command(
+                                        "add",
+                                        "b",
+                                        "Add a user, in the browser",
+                                        lambda: self.open_url(f"{self.client.address}/#/admin"),
+                                        keys="A",
+                                    )
+                                ]
+                                if me.get("admin")
+                                else []
+                            ),
+                            Command("out", "b", "Sign out", self.sign_out, keys="O"),
+                        ]
+                    ),
+                ],
+                at,
+                me.get("email") or me.get("name") or "You",
+            ),
+            lambda c: self.start(c) if c else None,
+        )
 
     @work(exclusive=True, group="switch")
     async def switch_user(self: Any, to: dict[str, Any] | None = None) -> None:
         """Someone else goes on here. Whether the one who leaves stays signed in is theirs to say."""
         name = one_line(self.me.get("name") or "You", 40)
-        stay = await self.push_screen_wait(Choose("Switch user", f"{name} is signed in now. Who stays signed in comes back without a password, and so could anyone else at this computer.",
-                                                  [("out", f"Sign {name} out"), ("park", f"{name} stays signed in here"), ("no", "Leave it as it is")]))
+        stay = await self.push_screen_wait(
+            Choose(
+                "Switch user",
+                f"{name} is signed in now. Who stays signed in comes back without a password, and so could anyone else at this computer.",
+                [("out", f"Sign {name} out"), ("park", f"{name} stays signed in here"), ("no", "Leave it as it is")],
+            )
+        )
         if stay not in ("out", "park"):
             return
         await self.save_draft()

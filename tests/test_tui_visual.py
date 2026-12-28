@@ -19,7 +19,7 @@ from .test_plugins import reply_with
 from .test_tui import Screen, home, play  # noqa: F401
 from .test_tui_pictures import drawing
 
-FORM = '''```openui-lang
+FORM = """```openui-lang
 root = Card([f])
 f = Form("order", Buttons([Button("Order", @ToAssistant("Order this"), "primary"), Button("Never mind", @ToAssistant("Forget it"), "secondary")]), [a, p, b, c, d, e, g, h])
 a = FormControl("Your name", Input("name", "First and last", "text", {required: true, minLength: 3}))
@@ -30,12 +30,18 @@ d = FormControl("When", DatePicker("when", "single"))
 e = FormControl("Toppings", Chips("top", "multiple", [ChipItem("ham", "Ham"), ChipItem("olive", "Olives")], null, ["ham"]))
 g = FormControl("A note", TextArea("note", "Anything else?"))
 h = FormControl("Extras", SwitchGroup("x", [SwitchItem("Gift wrap", "In paper", "gift"), SwitchItem("Receipt", "", "receipt", true)]))
-```'''
-TABLE = '''```openui-lang
+```"""
+TABLE = (
+    """```openui-lang
 root = Card([t, big])
 t = EditableTable("stock", [{type: "text", key: "n", header: "Item"}, {type: "number", key: "c", header: "Left"}, {type: "select", key: "s", header: "State", options: [{value: "ok", label: "Fine"}, {value: "low", label: "Low"}]}], [{id: "1", values: ["Flour", 12, "ok"]}, {id: "2", values: ["Yeast", 2, "low"]}])
-big = Table([Col("Row", [''' + ", ".join(f'"r{n}"' for n in range(1, 26)) + ''']), Col("Value", [''' + ", ".join(map(str, range(1, 26))) + '''])])
-```'''
+big = Table([Col("Row", ["""
+    + ", ".join(f'"r{n}"' for n in range(1, 26))
+    + """]), Col("Value", ["""
+    + ", ".join(map(str, range(1, 26)))
+    + """])])
+```"""
+)
 
 
 def visual(s: Screen) -> Visual:
@@ -74,7 +80,12 @@ def test_a_reply_while_it_is_written_and_after(client):
         await s.say("show laptops")
         await s.done()
         await s.shows("Three laptops")
-        assert "Here are three laptops." in s.text() and "Ask if you want more detail." in s.text() and "root =" not in s.text() and "$1,249" in s.text()
+        assert (
+            "Here are three laptops." in s.text()
+            and "Ask if you want more detail." in s.text()
+            and "root =" not in s.text()
+            and "$1,249" in s.text()
+        )
         assert visual(s).block == "0.1"
         # The slides, and the question at the end.
         await inside(s, "1 of 3")
@@ -120,7 +131,11 @@ def test_tabs_charts_and_their_numbers(client, tmp_path, monkeypatch):
         await alone(s)
         await s.press("m")
         await window(s, Menu)
-        assert [c.title for c in s.app.screen.commands][-3:] == ["Copy its text", "Copy its code", "Open the chat in the browser"]
+        assert [c.title for c in s.app.screen.commands][-3:] == [
+            "Copy its text",
+            "Copy its code",
+            "Open the chat in the browser",
+        ]
         await s.press("escape")
         await alone(s)
         # Back, one step at a time.
@@ -155,7 +170,9 @@ def test_a_form_by_keyboard(client):
         await s.press(*"Ada", "enter")
         await alone(s)
         assert "This field is required" not in s.text()
-        await s.until(lambda: kept().get("name") == {"value": "Ada", "componentType": "Input"}, "the name on the server")
+        await s.until(
+            lambda: kept().get("name") == {"value": "Ada", "componentType": "Input"}, "the name on the server"
+        )
         await s.press("tab", "enter")
         await window(s, Line)
         await s.press(*"hush", "enter")
@@ -197,7 +214,10 @@ def test_a_form_by_keyboard(client):
         await s.press("enter")
         await s.until(lambda: len(s.app.chat.path) == 4, "the answer")
         said = s.app.chat.path[2]["parts"][-1]["text"]
-        assert said == "Order this\n\n- Your name: Ada\n- Secret: hush\n- Size: Large\n- How many: 9\n- When: 1 March 2027\n- Toppings: Ham, Olives\n- A note: two\nlines\n- Extras: Gift wrap, Receipt"
+        assert (
+            said
+            == "Order this\n\n- Your name: Ada\n- Secret: hush\n- Size: Large\n- How many: 9\n- When: 1 March 2027\n- Toppings: Ham, Olives\n- A note: two\nlines\n- Extras: Gift wrap, Receipt"
+        )
         await s.done()
 
     play(client, story, size=(120, 60), chat=chat)
@@ -206,7 +226,11 @@ def test_a_form_by_keyboard(client):
 
 def test_a_form_by_mouse_and_from_the_browser(client):
     chat, message = reply_with(client, OPENUI["trip"])
-    client.call("PUT", f"/api/messages/{message}/form-state", {"block": "0.0", "state": {"trip": {"destination": {"value": "Rome", "componentType": "Input"}}}})
+    client.call(
+        "PUT",
+        f"/api/messages/{message}/form-state",
+        {"block": "0.0", "state": {"trip": {"destination": {"value": "Rome", "componentType": "Input"}}}},
+    )
 
     async def story(s: Screen):
         await s.shows("Rome")  # Begun in the browser.
@@ -231,7 +255,10 @@ def test_a_form_by_mouse_and_from_the_browser(client):
         assert opened == ["https://example.com/advice"]
         await s.pilot.click(control(s, "Plan it"))
         await s.until(lambda: len(s.app.chat.path) == 4, "the answer")
-        assert s.app.chat.path[2]["parts"][-1]["text"] == "Plan my trip\n\n- Where to? Oslo\n- Pace: Relaxed\n- Extras: Museums"
+        assert (
+            s.app.chat.path[2]["parts"][-1]["text"]
+            == "Plan my trip\n\n- Where to? Oslo\n- Pace: Relaxed\n- Extras: Museums"
+        )
         assert not s.app.main.query_one(Box).text
         await s.done()
         # From an older message it says which block it is about.
@@ -280,14 +307,23 @@ def test_tables_that_can_be_changed_and_long_ones(client):
         await inside(s, "Save the changes")
         await s.press("enter")
         await s.until(lambda: len(s.app.chat.path) == 4, "the answer")
-        assert s.app.chat.path[2]["parts"][-1]["text"].startswith("Save Changes\n\n- stock: ") and "Salt" in s.app.chat.path[2]["parts"][-1]["text"]
+        assert (
+            s.app.chat.path[2]["parts"][-1]["text"].startswith("Save Changes\n\n- stock: ")
+            and "Salt" in s.app.chat.path[2]["parts"][-1]["text"]
+        )
         await s.done()
 
     play(client, story, size=(120, 60), chat=chat)
-    assert client.message(chat, message)["form_state"]["0.0"]["stock"]["stock"]["value"][1] == {"id": "2", "values": ["Salt", 2, "low"]}
+    assert client.message(chat, message)["form_state"]["0.0"]["stock"]["stock"]["value"][1] == {
+        "id": "2",
+        "values": ["Salt", 2, "low"],
+    }
 
 
-@pytest.mark.parametrize("name, says", [("partial", "was only partly shown"), ("broken", "could not be shown"), ("blank", "could not be shown")])
+@pytest.mark.parametrize(
+    "name, says",
+    [("partial", "was only partly shown"), ("broken", "could not be shown"), ("blank", "could not be shown")],
+)
 def test_what_does_not_work_is_said_and_can_be_fixed(client, name, says):
     chat, _ = reply_with(client, OPENUI[name])
 
@@ -300,7 +336,9 @@ def test_what_does_not_work_is_said_and_can_be_fixed(client, name, says):
             await s.press("ctrl+x", "tab", "f")
         await s.until(lambda: len(s.app.chat.path) == 4, "the request")
         text = s.app.chat.path[2]["parts"][-1]["text"]
-        assert text.startswith(f"Your OpenUI block {says}. The renderer reported:\n- ") and text.endswith("Write the whole block again with this corrected.")
+        assert text.startswith(f"Your OpenUI block {says}. The renderer reported:\n- ") and text.endswith(
+            "Write the whole block again with this corrected."
+        )
         await s.done()
 
     play(client, story, chat=chat)
@@ -311,7 +349,14 @@ def test_side_by_side_and_in_a_small_window(client):
 
     async def story(s: Screen):
         await s.shows("Two regions")
-        await s.until(lambda: "North" in s.text() and "South" in s.text() and any("North" in row and "South" in row for row in s.text().split("\n")), "both on one line")
+        await s.until(
+            lambda: (
+                "North" in s.text()
+                and "South" in s.text()
+                and any("North" in row and "South" in row for row in s.text().split("\n"))
+            ),
+            "both on one line",
+        )
         await s.pilot.resize_terminal(50, 40)
         await s.until(lambda: s.app.main.query(Beside).first().across == 1, "below each other")
         for width in (34, 20, 100):
@@ -328,12 +373,34 @@ def test_pictures_of_a_visual_reply(client, tmp_path):
     (folder / "one.png").write_bytes(drawing(300, 200))
     (tmp_path / "outside.png").write_bytes(drawing(300, 200))
     client.call("PATCH", "/api/admin/settings", {"image_folders": [str(folder)]})
-    up = client.call("POST", "/api/attachments", {"name": "p.png", "data": base64.b64encode(drawing(200, 300)).decode()})
+    up = client.call(
+        "POST", "/api/attachments", {"name": "p.png", "data": base64.b64encode(drawing(200, 300)).decode()}
+    )
     chat, message = reply_with(client, "x")
     client.send(chat, "look", attachments=[up])
-    media = next(p["url"] for m in client.call("GET", f"/api/chats/{chat}")["messages"] for p in m["parts"] if p["type"] == "image")
-    gallery = ", ".join(json.dumps({"src": src, "alt": alt}).replace('"src"', "src").replace('"alt"', "alt") for src, alt in (((folder / "one.png").as_uri(), "First"), (media, "Second"), ("https://example.com/far.png", "Far away")))
-    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": f'```openui-lang\nroot = Card([g, o])\ng = ImageGallery([{gallery}])\no = Image("Not allowed", {json.dumps((tmp_path / "outside.png").as_uri())})\n```'}})
+    media = next(
+        p["url"]
+        for m in client.call("GET", f"/api/chats/{chat}")["messages"]
+        for p in m["parts"]
+        if p["type"] == "image"
+    )
+    gallery = ", ".join(
+        json.dumps({"src": src, "alt": alt}).replace('"src"', "src").replace('"alt"', "alt")
+        for src, alt in (
+            ((folder / "one.png").as_uri(), "First"),
+            (media, "Second"),
+            ("https://example.com/far.png", "Far away"),
+        )
+    )
+    client.call(
+        "PATCH",
+        f"/api/messages/{message}",
+        {
+            "texts": {
+                "0": f'```openui-lang\nroot = Card([g, o])\ng = ImageGallery([{gallery}])\no = Image("Not allowed", {json.dumps((tmp_path / "outside.png").as_uri())})\n```'
+            }
+        },
+    )
 
     async def story(s: Screen):
         await s.shows("First, Second")
@@ -358,7 +425,9 @@ def test_pictures_of_a_visual_reply(client, tmp_path):
         # One outside the folders is refused by the server, and that is said in its place.
         last = s.app.inside.query(Picture).last()
         assert last.shown.url.endswith("outside.png")
-        await s.until(lambda: "not in a folder" in s.text() or "not there" in s.text() or "not be" in s.text(), "the refusal")
+        await s.until(
+            lambda: "not in a folder" in s.text() or "not there" in s.text() or "not be" in s.text(), "the refusal"
+        )
 
     play(client, story, size=(120, 70), chat=chat)
 
@@ -387,7 +456,12 @@ def test_every_sample_can_be_drawn_and_walked_through(client):
     chat, message = reply_with(client, "\n\n".join(f"```openui-lang\n{code}\n```" for code in found))
 
     async def story(s: Screen):
-        await s.until(lambda: len(there := list(s.app.main.query(Visual))) == len(found) and all(v.read_ is not None for v in there), "all of them")
+        await s.until(
+            lambda: (
+                len(there := list(s.app.main.query(Visual))) == len(found) and all(v.read_ is not None for v in there)
+            ),
+            "all of them",
+        )
         assert not [p for v in s.app.main.query(Visual) for p in v.problems]
         all_ = sum(len(v.controls) for v in s.app.visuals())
         await s.press("ctrl+x", "tab")
@@ -399,6 +473,11 @@ def test_every_sample_can_be_drawn_and_walked_through(client):
             await s.press("right")
             await s.press("tab")
         # All kinds of parts are known. What is not says at least what it is.
-        assert not [w for v in s.app.main.query(Visual) for w in v.query("*") if type(w).__name__ == "Static" and str(w.render()) in ("Card", "Table")]
+        assert not [
+            w
+            for v in s.app.main.query(Visual)
+            for w in v.query("*")
+            if type(w).__name__ == "Static" and str(w.render()) in ("Card", "Table")
+        ]
 
     play(client, story, size=(120, 50), chat=chat)

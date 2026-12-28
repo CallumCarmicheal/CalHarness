@@ -31,8 +31,18 @@ CHOICES: dict[str, tuple[str, Any, Any, str]] = {
     "chats": ("Layout", "auto", ["auto", "shown", "hidden"], "List of chats. auto: when there is room for it"),
     "chats_side": ("Layout", "left", ["left", "right"], "Side the list of chats is on"),
     "chats_width": ("Layout", 32, (20, 60), "Width of the list of chats"),
-    "chats_view": ("Layout", "folders", ["folders", "recent"], "What the list of chats goes by: mounts and folders, or the last use alone"),
-    "right": ("Layout", "auto", ["auto", "shown", "hidden"], "List at the other side, with the Library, images, sub-agents and tasks. auto: in a very wide window"),
+    "chats_view": (
+        "Layout",
+        "folders",
+        ["folders", "recent"],
+        "What the list of chats goes by: mounts and folders, or the last use alone",
+    ),
+    "right": (
+        "Layout",
+        "auto",
+        ["auto", "shown", "hidden"],
+        "List at the other side, with the Library, images, sub-agents and tasks. auto: in a very wide window",
+    ),
     "page_links": ("Layout", True, bool, "Library and Images at the right end of the first line"),
     "text_width": ("Layout", 110, (40, 400), "Widest a line of the chat gets"),
     "align": ("Layout", "left", ["left", "centre"], "Where the chat stands in a wide window"),
@@ -41,18 +51,48 @@ CHOICES: dict[str, tuple[str, Any, Any, str]] = {
     "messages": ("Messages", "bar", ["bar", "card", "plain"], "Your own messages"),
     "thoughts": ("Messages", "line", ["line", "open", "hidden"], "Thoughts of the model"),
     "tools": ("Messages", "line", ["line", "open"], "Tool calls"),
-    "visuals": ("Messages", "drawn", ["drawn", "line"], "Visual replies. line: each is one line, and is seen in the browser"),
+    "visuals": (
+        "Messages",
+        "drawn",
+        ["drawn", "line"],
+        "Visual replies. line: each is one line, and is seen in the browser",
+    ),
     "live": ("Messages", True, bool, "Live HTML, where the terminal can show real pictures"),
     "show_model": ("Messages", False, bool, "Model and speed below each reply"),
-    "pictures": ("Messages", "auto", ["auto", "sixel", "kitty", "blocks", "names"], "Pictures. auto: real ones where the terminal can, or else coloured blocks"),
+    "pictures": (
+        "Messages",
+        "auto",
+        ["auto", "sixel", "kitty", "blocks", "names"],
+        "Pictures. auto: real ones where the terminal can, or else coloured blocks",
+    ),
     "moving": ("Messages", True, bool, "Pictures that move play while they are seen"),
     "picture_height": ("Messages", 14, (4, 60), "Most lines a picture in the chat gets"),
-    "letter_width": ("Messages", 0, (0, 100), "Width of a letter in percent of its height, if pictures look squeezed. 0: as the terminal says"),
+    "letter_width": (
+        "Messages",
+        0,
+        (0, 100),
+        "Width of a letter in percent of its height, if pictures look squeezed. 0: as the terminal says",
+    ),
     "symbols": ("Messages", "unicode", ["unicode", "ascii"], "Symbols. ascii is for fonts that lack some"),
-    "status": ("Bottom line", ["model", "context", "speed", "workspace", "hints"], ["model", "context", "speed", "workspace", "hints"], "What the bottom line shows, in this order"),
-    "send": ("Behaviour", "account", ["account", "enter", "ctrl"], "Key that sends. ctrl: Ctrl+Enter, or Alt+Enter where the terminal does not pass that on"),
+    "status": (
+        "Bottom line",
+        ["model", "context", "speed", "workspace", "hints"],
+        ["model", "context", "speed", "workspace", "hints"],
+        "What the bottom line shows, in this order",
+    ),
+    "send": (
+        "Behaviour",
+        "account",
+        ["account", "enter", "ctrl"],
+        "Key that sends. ctrl: Ctrl+Enter, or Alt+Enter where the terminal does not pass that on",
+    ),
     "animation": ("Behaviour", True, bool, "Movement"),
-    "mouse": ("Behaviour", True, bool, "Mouse. Counts from the next start. Without it the terminal selects text by itself"),
+    "mouse": (
+        "Behaviour",
+        True,
+        bool,
+        "Mouse. Counts from the next start. Without it the terminal selects text by itself",
+    ),
     "alert": ("Behaviour", "bell", ["bell", "quiet"], "When a chat waits for you"),
 }
 
@@ -161,7 +201,11 @@ class Options:
         """The first key for it, as people write it: Ctrl+X N."""
         given = self.keys[name][:1]
         names = {"escape": "Esc", "pageup": "PgUp", "pagedown": "PgDn", "ctrl+@": "Ctrl+Space"}
-        return " ".join(names.get(k, "+".join(p.capitalize() for p in k.split("+"))) for k in given[0].split()) if given else ""
+        return (
+            " ".join(names.get(k, "+".join(p.capitalize() for p in k.split("+"))) for k in given[0].split())
+            if given
+            else ""
+        )
 
     def set(self, key: str, value: Any) -> None:
         good = checked(key, value)
@@ -173,14 +217,29 @@ class Options:
     def save(self) -> None:
         if self.broken:
             raise OSError(f"{self.file} has a mistake in it and is left alone. Correct or delete it first.")
-        out, group = ["# How CalHarness looks in the terminal. Also under /look there, which writes this file anew."], ""
+        out, group = (
+            ["# How CalHarness looks in the terminal. Also under /look there, which writes this file anew."],
+            "",
+        )
         for key, (section, _, kind, name) in CHOICES.items():
             if section != group:
                 out += ["", f"# --- {section} ---"]
                 group = section
-            can = f" {kind[0]} to {kind[1]}" if isinstance(kind, tuple) else "" if kind is bool or kind == "colour" or key == "theme" else " One or more of: " + ", ".join(kind) if key == "status" else " " + ", ".join(kind)
+            can = (
+                f" {kind[0]} to {kind[1]}"
+                if isinstance(kind, tuple)
+                else ""
+                if kind is bool or kind == "colour" or key == "theme"
+                else " One or more of: " + ", ".join(kind)
+                if key == "status"
+                else " " + ", ".join(kind)
+            )
             out += [f"# {name}.{can}", f"{key} = {json.dumps(self.values[key])}"]
-        out += ["", "# Keys. Several for one thing are possible, and \"ctrl+x n\" means one after the other. [] turns one off.", "[keys]"]
+        out += [
+            "",
+            '# Keys. Several for one thing are possible, and "ctrl+x n" means one after the other. [] turns one off.',
+            "[keys]",
+        ]
         out += [f"{name} = {json.dumps(self.keys[name])}  # {what}" for name, (_, what) in KEYS.items()]
         self.file.parent.mkdir(parents=True, exist_ok=True)
         new = self.file.with_suffix(".new")

@@ -30,7 +30,9 @@ class Box(TextArea):
             self.name = name
 
     def __init__(self) -> None:
-        super().__init__(id="box", soft_wrap=True, show_line_numbers=False, highlight_cursor_line=False, tab_behavior="focus")
+        super().__init__(
+            id="box", soft_wrap=True, show_line_numbers=False, highlight_cursor_line=False, tab_behavior="focus"
+        )
         self.items: list[Command] = []
         self.at = 0
         self.closed = ""  # The text whose list was put away.
@@ -84,7 +86,9 @@ class Box(TextArea):
         if command.ask and not (rest or "").strip() and not command.empty:
             return
         self.put("")
-        self.post_message(self.Picked(command, "" if rest is None and command.empty and command.group != "Plugins" else rest))
+        self.post_message(
+            self.Picked(command, "" if rest is None and command.empty and command.group != "Plugins" else rest)
+        )
 
     def put(self, text: str) -> None:
         self.load_text(text)
@@ -110,14 +114,19 @@ class Box(TextArea):
             by_ctrl = self.app.send_key == "ctrl"  # type: ignore[attr-defined]
             # Many terminals give Ctrl+Enter as Ctrl+J.
             if key in ("ctrl+enter", "alt+enter", "ctrl+j") if by_ctrl else key == "enter":
-                if not by_ctrl and self.document.get_line(self.cursor_location[0])[:self.cursor_location[1]].endswith("\\"):  # For terminals that cannot tell Shift+Enter.
+                # For terminals that cannot tell Shift+Enter.
+                if not by_ctrl and self.document.get_line(self.cursor_location[0])[: self.cursor_location[1]].endswith(
+                    "\\"
+                ):
                     self.action_delete_left()
                     self.insert("\n")
                 else:
                     self.send()
             else:
                 self.insert("\n")
-        elif key == "up" and self.cursor_location[0] == 0 and (not self.text or self.back) and self.back < len(self.past):
+        elif (
+            key == "up" and self.cursor_location[0] == 0 and (not self.text or self.back) and self.back < len(self.past)
+        ):
             if not self.back:
                 self.draft = self.text
             self.back += 1
@@ -186,14 +195,20 @@ class Offers(Static):
         start = max(0, min(at - most // 2, len(items) - most))
         room = max(20, self.screen.query_one("#box").size.width)
         rows = []
-        for i, c in enumerate(items[start:start + most], start):
+        for i, c in enumerate(items[start : start + most], start):
             if c.insert:
-                line = Content.assemble((c.title, "$accent bold" if i == at else "$ink"), (f"  {one_line(c.hint, 200)}", "$muted"))
+                line = Content.assemble(
+                    (c.title, "$accent bold" if i == at else "$ink"), (f"  {one_line(c.hint, 200)}", "$muted")
+                )
                 rows.append(line.truncate(room, ellipsis=True, pad=True).stylize("on $hover" if i == at else ""))
                 continue
             name = f"/{c.slash[0]}" if c.slash else c.title
             about = c.off or (c.title if c.slash else c.hint)
-            line = Content.assemble((name.ljust(16), "$accent bold" if i == at else "$ink"), (f" {one_line(about, 200)}", "$muted"), (f"  {c.placeholder}" if c.placeholder and i == at else "", "$muted italic"))
+            line = Content.assemble(
+                (name.ljust(16), "$accent bold" if i == at else "$ink"),
+                (f" {one_line(about, 200)}", "$muted"),
+                (f"  {c.placeholder}" if c.placeholder and i == at else "", "$muted italic"),
+            )
             rows.append(line.truncate(room, ellipsis=True, pad=True).stylize("on $hover" if i == at else ""))
         if len(items) > most:
             rows.append(Content.styled(f"{at + 1} of {len(items)}", "$muted"))

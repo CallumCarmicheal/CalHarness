@@ -43,7 +43,15 @@ class Film:
     """One moving picture in one size."""
 
     def __init__(self, data: bytes, look: Any, way: str, ground: str, cell: tuple[int, int], wider: float, id: int = 0):
-        self.data, self.look, self.way, self.ground, self.cell, self.wider, self.id = data, look, way, ground, cell, wider, id
+        self.data, self.look, self.way, self.ground, self.cell, self.wider, self.id = (
+            data,
+            look,
+            way,
+            ground,
+            cell,
+            wider,
+            id,
+        )
         self.picture: Image.Image | None = None
         self.count, self.rounds = 0, 0  # `rounds`: how many times it is shown, 0 for ever.
         self.shots: dict[int, Shot] = {}
@@ -56,7 +64,13 @@ class Film:
             self.picture = picture = Image.open(io.BytesIO(self.data))
             self.count = getattr(picture, "n_frames", 1)
             loop = picture.info.get("loop")
-            self.rounds = 1 if loop is None and picture.format == "GIF" else loop + 1 if loop and picture.format == "GIF" else loop or 0
+            self.rounds = (
+                1
+                if loop is None and picture.format == "GIF"
+                else loop + 1
+                if loop and picture.format == "GIF"
+                else loop or 0
+            )
         return self.picture
 
     def _make(self, n: int) -> Shot | None:
@@ -77,7 +91,8 @@ class Film:
                 return None
             cols, rows, high = self.look.cols, self.look.rows, self.cell[1]
             below = blocks(seen, cols, rows)
-            shot = Shot([], [], max(FASTEST, (lasts if lasts > 10 else 100) / 1000))  # Browsers take the shortest times for a mistake too.
+            # Browsers take the shortest times for a mistake too.
+            shot = Shot([], [], max(FASTEST, (lasts if lasts > 10 else 100) / 1000))
             raws, marks = [], self.way == "kitty" and cols <= len(_MARKS) and rows <= len(_MARKS)
             for y in range(rows):
                 part = seen.crop((0, y * high, seen.width, (y + 1) * high))

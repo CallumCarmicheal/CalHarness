@@ -29,11 +29,19 @@ async def ask(client: Client, args: argparse.Namespace, text: str) -> int:
         return 2
     id = args.chat
     if args.last:
-        id = next((c["id"] for c in await client.call("GET", "/chats") if not c["temporary"] and not c.get("parent_id")), None)
+        id = next(
+            (c["id"] for c in await client.call("GET", "/chats") if not c["temporary"] and not c.get("parent_id")), None
+        )
         if not id:
             raise Failed("There is no chat yet to go on with.")
     if not id:
-        id = (await client.call("POST", "/chats", {**({"model": args.model} if args.model else {}), **({} if args.save else {"temporary": True})}))["id"]
+        id = (
+            await client.call(
+                "POST",
+                "/chats",
+                {**({"model": args.model} if args.model else {}), **({} if args.save else {"temporary": True})},
+            )
+        )["id"]
     elif args.model:
         await client.call("PATCH", f"/chats/{id}", {"model": args.model})
     try:
@@ -51,11 +59,15 @@ async def ask(client: Client, args: argparse.Namespace, text: str) -> int:
                 if part["call_id"] not in refused:
                     refused.append(part["call_id"])
                     print(f"Not allowed: {clean(part.get('tool') or part['name'])}", file=sys.stderr)
-                    await client.call("POST", f"/chats/{id}/approve", {"call_id": part["call_id"], "decision": "deny", "reason": DENIED})
+                    await client.call(
+                        "POST",
+                        f"/chats/{id}/approve",
+                        {"call_id": part["call_id"], "decision": "deny", "reason": DENIED},
+                    )
             if reply and live:  # Someone watches, so it comes as it is written. A file gets it at the end, as it is.
                 now = clean(text_of(reply))
                 if now.startswith(shown):
-                    print(now[len(shown):], end="", flush=True)
+                    print(now[len(shown) :], end="", flush=True)
                     shown = now
             if reply and reply["status"] != "streaming" and not chat.running:
                 done = reply
@@ -64,7 +76,20 @@ async def ask(client: Client, args: argparse.Namespace, text: str) -> int:
             raise Failed("The connection ended before the reply did.")
         answer = text_of(done)
         if args.json:
-            print(json.dumps({"text": answer, "status": done["status"], "error": done["error"], "model": done["model"], "chat": id if args.save or args.chat or args.last else None, "usage": done["usage"], "not_allowed": len(refused)}, ensure_ascii=False))
+            print(
+                json.dumps(
+                    {
+                        "text": answer,
+                        "status": done["status"],
+                        "error": done["error"],
+                        "model": done["model"],
+                        "chat": id if args.save or args.chat or args.last else None,
+                        "usage": done["usage"],
+                        "not_allowed": len(refused),
+                    },
+                    ensure_ascii=False,
+                )
+            )
         elif live:
             print()
         else:

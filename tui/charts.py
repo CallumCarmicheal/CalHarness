@@ -49,7 +49,13 @@ def said(value: float | None) -> str:
 def cut(text: str, width: int) -> str:
     """Exactly this wide."""
     text = " ".join(text.split())
-    return set_cell_size(text, width) if cell_len(text) <= width else set_cell_size(text, max(0, width - 1)) + "…" if width > 1 else set_cell_size(text, max(0, width))
+    return (
+        set_cell_size(text, width)
+        if cell_len(text) <= width
+        else set_cell_size(text, max(0, width - 1)) + "…"
+        if width > 1
+        else set_cell_size(text, max(0, width))
+    )
 
 
 def right(text: str, width: int) -> str:
@@ -79,7 +85,9 @@ def wrap(text: str, width: int) -> list[str]:
 def legend(names: list[str], width: int, ink: Ink) -> list[Content]:
     out, now = [], Content("")
     for n, name in enumerate(names):
-        one = Content.assemble(("■ " if ink.fine else "# ", ink.of(n)), (cut(name, min(cell_len(name), max(4, width - 2))), "$muted"))
+        one = Content.assemble(
+            ("■ " if ink.fine else "# ", ink.of(n)), (cut(name, min(cell_len(name), max(4, width - 2))), "$muted")
+        )
         if now.cell_length and now.cell_length + 3 + one.cell_length > width:
             out.append(now)
             now = Content("")
@@ -102,7 +110,16 @@ def scale(low: float, high: float, wanted: int, at_nought: bool = True) -> tuple
     return math.floor(low / step + 1e-9) * step, math.ceil(high / step - 1e-9) * step, step
 
 
-def _framed(rows: list[Content], low: float, high: float, step: float, names: list[tuple[str, int]], width: int, about: tuple[str, str], ink: Ink) -> list[Content]:
+def _framed(
+    rows: list[Content],
+    low: float,
+    high: float,
+    step: float,
+    names: list[tuple[str, int]],
+    width: int,
+    about: tuple[str, str],
+    ink: Ink,
+) -> list[Content]:
     """Numbers at the left, names below. `names` have the column their middle is at."""
     ticks, tall = {}, len(rows)
     for n in range(round((high - low) / step) + 1):
@@ -118,7 +135,9 @@ def _framed(rows: list[Content], low: float, high: float, step: float, names: li
         line, end = "", 0
         room = max(3, min((b[1] - a[1] for a, b in zip(names, names[1:])), default=plot) - 1)
         every = 1
-        while every < len(names) and max(cell_len(n) for n, _ in names) > room * every + every - 1 and room * every < 12:
+        while (
+            every < len(names) and max(cell_len(n) for n, _ in names) > room * every + every - 1 and room * every < 12
+        ):
             every += 1
         for name, middle in names[::every]:
             name = cut(name, min(cell_len(name), room * every + every - 1))
@@ -165,7 +184,9 @@ def lying(labels: list[str], series: Series, width: int, ink: Ink, stacked: bool
         return []
     if stacked and min(every) < 0:
         stacked = False
-    sums = [sum(v for _, values in series if n < len(values) and (v := values[n]) is not None) for n in range(len(labels))]
+    sums = [
+        sum(v for _, values in series if n < len(values) and (v := values[n]) is not None) for n in range(len(labels))
+    ]
     low, high = (0.0, max(sums)) if stacked else (min(0.0, *every), max(0.0, *every))
     span = (high - low) or 1
     name = min(max(map(cell_len, labels), default=0), max(6, width // 3))
@@ -176,7 +197,11 @@ def lying(labels: list[str], series: Series, width: int, ink: Ink, stacked: bool
     for n, label in enumerate(labels):
         head = Content.styled(cut(label, name) + "  ", "$ink")
         if stacked:
-            out.append(head + _line_of([(values[n] or 0) if n < len(values) else 0 for _, values in series], high, room, ink) + Content.styled(f" {said(sums[n])}", "$muted"))
+            out.append(
+                head
+                + _line_of([(values[n] or 0) if n < len(values) else 0 for _, values in series], high, room, ink)
+                + Content.styled(f" {said(sums[n])}", "$muted")
+            )
             continue
         if len(series) > 1 and n:
             out.append(Content(""))
@@ -186,14 +211,30 @@ def lying(labels: list[str], series: Series, width: int, ink: Ink, stacked: bool
                 bar = Content.styled(" " * left + "–", "$muted")
             elif v < 0:
                 wide = max(1, round(-v / span * room))
-                bar = Content(" " * max(0, left - wide)) + Content.styled(("█" if ink.fine else "#") * min(wide, left or 1), ink.of(k)) + Content.styled(f" {said(v)}", "$muted")
+                bar = (
+                    Content(" " * max(0, left - wide))
+                    + Content.styled(("█" if ink.fine else "#") * min(wide, left or 1), ink.of(k))
+                    + Content.styled(f" {said(v)}", "$muted")
+                )
             else:
-                bar = Content(" " * left) + Content.styled(_bar(v / span, room, ink)[:max(1, room - left)], ink.of(k)) + Content.styled(f" {said(v)}", "$muted")
+                bar = (
+                    Content(" " * left)
+                    + Content.styled(_bar(v / span, room, ink)[: max(1, room - left)], ink.of(k))
+                    + Content.styled(f" {said(v)}", "$muted")
+                )
             out.append((head if k == 0 else Content(" " * (name + 2))) + bar)
     return out + ([Content(""), *legend([n for n, _ in series], width, ink)] if len(series) > 1 else [])
 
 
-def standing(labels: list[str], series: Series, width: int, height: int, ink: Ink, stacked: bool = False, about: tuple[str, str] = ("", "")) -> list[Content]:
+def standing(
+    labels: list[str],
+    series: Series,
+    width: int,
+    height: int,
+    ink: Ink,
+    stacked: bool = False,
+    about: tuple[str, str] = ("", ""),
+) -> list[Content]:
     """Bars that stand. When there is no room for them, or some are below nought, they lie."""
     every = [v for _, values in series for v in values if v is not None]
     if not every:
@@ -217,7 +258,16 @@ def standing(labels: list[str], series: Series, width: int, height: int, ink: In
                 line += _piece(stack, row, height, high, wide, ink)
             line += Content(" " * (slot - before - wide * bars))
         rows.append(line)
-    out = _framed(rows, low, high, step, [(label, n * slot + before + wide * bars // 2) for n, label in enumerate(labels)], width, about, ink)
+    out = _framed(
+        rows,
+        low,
+        high,
+        step,
+        [(label, n * slot + before + wide * bars // 2) for n, label in enumerate(labels)],
+        width,
+        about,
+        ink,
+    )
     return out + ([Content(""), *legend([n for n, _ in series], width, ink)] if len(series) > 1 else [])
 
 
@@ -236,9 +286,15 @@ def _piece(stack: list[tuple[int, float]], row: int, height: int, high: float, w
         return Content(" " * wide)
     k, share = parts[0]
     if not ink.fine:
-        return Content.styled(("#" if sum(p[1] for p in parts) >= 0.5 or row == 0 else " ") * wide, ink.of(max(parts, key=lambda p: p[1])[0]))
+        return Content.styled(
+            ("#" if sum(p[1] for p in parts) >= 0.5 or row == 0 else " ") * wide,
+            ink.of(max(parts, key=lambda p: p[1])[0]),
+        )
     eighths = min(8, max(1, round(share * 8)))
-    return Content.styled("▁▂▃▄▅▆▇█"[eighths - 1] * wide, f"{ink.of(k)} on {ink.of(parts[1][0])}" if len(parts) > 1 and eighths < 8 else ink.of(k))
+    return Content.styled(
+        "▁▂▃▄▅▆▇█"[eighths - 1] * wide,
+        f"{ink.of(k)} on {ink.of(parts[1][0])}" if len(parts) > 1 and eighths < 8 else ink.of(k),
+    )
 
 
 # --- lines and points ----------------------------------------------------------
@@ -264,10 +320,27 @@ class _Paper:
             self.dot(round(x + (to_x - x) * n / steps), round(y + (to_y - y) * n / steps), k)
 
     def rows(self, ink: Ink) -> list[Content]:
-        return [Content.assemble(*(((chr(0x2800 + d) if ink.fine else "*") if d else " ", ink.of(k) if d else "") for d, k in zip(dots, of))) for dots, of in zip(self.dots, self.of)]
+        return [
+            Content.assemble(
+                *(
+                    ((chr(0x2800 + d) if ink.fine else "*") if d else " ", ink.of(k) if d else "")
+                    for d, k in zip(dots, of)
+                )
+            )
+            for dots, of in zip(self.dots, self.of)
+        ]
 
 
-def lines(labels: list[str], series: Series, width: int, height: int, ink: Ink, area: bool = False, steps: bool = False, about: tuple[str, str] = ("", "")) -> list[Content]:
+def lines(
+    labels: list[str],
+    series: Series,
+    width: int,
+    height: int,
+    ink: Ink,
+    area: bool = False,
+    steps: bool = False,
+    about: tuple[str, str] = ("", ""),
+) -> list[Content]:
     every = [v for _, values in series for v in values if v is not None]
     if not every:
         return []
@@ -302,11 +375,19 @@ def lines(labels: list[str], series: Series, width: int, height: int, ink: Ink, 
             else:
                 paper.line(*last, x, y, k)
             last = (x, y)
-    out = _framed(paper.rows(ink), low, high, step, [(label, where(n) // 2) for n, label in enumerate(labels)], width, about, ink)
+    out = _framed(
+        paper.rows(ink), low, high, step, [(label, where(n) // 2) for n, label in enumerate(labels)], width, about, ink
+    )
     return out + ([Content(""), *legend([n for n, _ in series], width, ink)] if len(series) > 1 else [])
 
 
-def points(sets: list[tuple[str, list[tuple[float, float]]]], width: int, height: int, ink: Ink, about: tuple[str, str] = ("", "")) -> list[Content]:
+def points(
+    sets: list[tuple[str, list[tuple[float, float]]]],
+    width: int,
+    height: int,
+    ink: Ink,
+    about: tuple[str, str] = ("", ""),
+) -> list[Content]:
     every = [p for _, ps in sets for p in ps]
     if not every:
         return []
@@ -319,12 +400,26 @@ def points(sets: list[tuple[str, list[tuple[float, float]]]], width: int, height
     for k, (_, ps) in enumerate(sets):
         for x, y in ps:
             grid[height - 1 - round((y - low) / (high - low) * (height - 1))][where(x)] = k
-    rows = [Content.assemble(*((("●" if ink.fine else "o") if k >= 0 else " ", ink.of(k) if k >= 0 else "") for k in row)) for row in grid]
-    out = _framed(rows, low, high, step, [(said(left + n * by), where(left + n * by)) for n in range(round((end - left) / by) + 1)], width, about, ink)
+    rows = [
+        Content.assemble(*((("●" if ink.fine else "o") if k >= 0 else " ", ink.of(k) if k >= 0 else "") for k in row))
+        for row in grid
+    ]
+    out = _framed(
+        rows,
+        low,
+        high,
+        step,
+        [(said(left + n * by), where(left + n * by)) for n in range(round((end - left) / by) + 1)],
+        width,
+        about,
+        ink,
+    )
     return out + ([Content(""), *legend([n for n, _ in sets], width, ink)] if len(sets) > 1 else [])
 
 
-def shares(labels: list[str], values: list[float | None], width: int, ink: Ink, one_line: bool = False) -> list[Content]:
+def shares(
+    labels: list[str], values: list[float | None], width: int, ink: Ink, one_line: bool = False
+) -> list[Content]:
     """Parts of a whole, with the share of each. In letters this says more than a circle."""
     found = [(label, v) for label, v in zip(labels, values) if v is not None]
     total = sum(max(0.0, v) for _, v in found)
@@ -338,7 +433,15 @@ def shares(labels: list[str], values: list[float | None], width: int, ink: Ink, 
     for n, (label, v) in enumerate(found):
         share = f"{max(0.0, v) / total:.0%}" if total else ""
         bar = "" if one_line else _bar(max(0.0, v) / most, room, ink)
-        out.append(Content.assemble(("■ " if ink.fine else "# ", ink.of(n)), (cut(label, name), "$ink"), ("" if one_line else "  " + bar + " " * (room - len(bar)), ink.of(n)), (f"  {said(v):>{count}}", "$ink"), (f" {share:>4}", "$muted")).truncate(width))
+        out.append(
+            Content.assemble(
+                ("■ " if ink.fine else "# ", ink.of(n)),
+                (cut(label, name), "$ink"),
+                ("" if one_line else "  " + bar + " " * (room - len(bar)), ink.of(n)),
+                (f"  {said(v):>{count}}", "$ink"),
+                (f" {share:>4}", "$muted"),
+            ).truncate(width)
+        )
     return out
 
 
@@ -353,13 +456,25 @@ class Table:
 
     def widths(self) -> list[int]:
         """As wide as each would like to be."""
-        return [max([1, cell_len(name), *(cell_len(line) for row in self.rows for line in (row[n] if n < len(row) else "").split("\n"))]) for n, name in enumerate(self.columns)]
+        return [
+            max(
+                [
+                    1,
+                    cell_len(name),
+                    *(cell_len(line) for row in self.rows for line in (row[n] if n < len(row) else "").split("\n")),
+                ]
+            )
+            for n, name in enumerate(self.columns)
+        ]
 
     def fit(self, width: int, first: int = 0) -> tuple[list[int], list[int]]:
         """Which columns stand there, and how wide. Long ones break before one is left out. The first always stays."""
         wants, least = self.widths(), 10
         shown = [0, *range(max(1, first), len(self.columns))] if self.columns else []
-        while len(shown) > 1 and sum(min(wants[n], wants[n] if self.numeric[n] else least) for n in shown) + 2 * (len(shown) - 1) > width:
+        while (
+            len(shown) > 1
+            and sum(min(wants[n], wants[n] if self.numeric[n] else least) for n in shown) + 2 * (len(shown) - 1) > width
+        ):
             shown.pop()
         wide = [wants[n] for n in shown]
         over = sum(wide) + 2 * (len(wide) - 1) - width
@@ -372,7 +487,9 @@ class Table:
         return shown, wide
 
 
-def table(t: Table, width: int, ink: Ink, first: int = 0, most: int = 0, mark: Callable[[int, int], str] | None = None) -> list[Content]:
+def table(
+    t: Table, width: int, ink: Ink, first: int = 0, most: int = 0, mark: Callable[[int, int], str] | None = None
+) -> list[Content]:
     """`mark` gives a style for a cell, by row and column."""
     if not t.columns:
         return []

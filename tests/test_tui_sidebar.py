@@ -21,7 +21,18 @@ HOUR, DAY = 3600_000, 24 * 3600_000
 
 
 def chat(id: str, ago: float = 0, **more) -> dict:
-    return {"id": id, "title": id, "workspace_id": "w", "parent_id": None, "pinned": 0, "updated_at": NOW - ago, "created_at": NOW - ago, "mount_id": None, "folder_id": None, **more}
+    return {
+        "id": id,
+        "title": id,
+        "workspace_id": "w",
+        "parent_id": None,
+        "pinned": 0,
+        "updated_at": NOW - ago,
+        "created_at": NOW - ago,
+        "mount_id": None,
+        "folder_id": None,
+        **more,
+    }
 
 
 def rows(s: Screen, id: str = "#list") -> list[str]:
@@ -68,39 +79,110 @@ def agents_of(client, folder, chat: str, *names: str) -> list[str]:
 
 # --- without a screen ---
 
+
 def test_how_long_ago_and_below_which_day():
-    assert [age(NOW - x, NOW) for x in (-5, 59_000, 60_000, HOUR, DAY - 1, DAY, 400 * DAY)] == ["now", "now", "1m", "1h", "23h", "1d", "1y"]
-    assert [day_of(chat("c", x), NOW) for x in (0, 16 * HOUR, 40 * HOUR, 8 * DAY, 40 * DAY)] == ["Today", "Yesterday", "Last 7 days", "Last 30 days", "Older"]
-    assert [day_of(chat("c", x), NOW, True) for x in (0, 40 * HOUR, 4 * DAY, 40 * DAY)] == ["Today", "This week", "This month", "Earlier"]
+    assert [age(NOW - x, NOW) for x in (-5, 59_000, 60_000, HOUR, DAY - 1, DAY, 400 * DAY)] == [
+        "now",
+        "now",
+        "1m",
+        "1h",
+        "23h",
+        "1d",
+        "1y",
+    ]
+    assert [day_of(chat("c", x), NOW) for x in (0, 16 * HOUR, 40 * HOUR, 8 * DAY, 40 * DAY)] == [
+        "Today",
+        "Yesterday",
+        "Last 7 days",
+        "Last 30 days",
+        "Older",
+    ]
+    assert [day_of(chat("c", x), NOW, True) for x in (0, 40 * HOUR, 4 * DAY, 40 * DAY)] == [
+        "Today",
+        "This week",
+        "This month",
+        "Earlier",
+    ]
     assert day_of(chat("c", DAY, temporary=1), NOW) == "Not saved"
 
 
 def test_the_rows_of_the_list():
     folder = lambda id, mount=None, parent=None: {"id": id, "name": id, "mount_id": mount, "parent_id": parent}  # noqa: E731
-    w = {"id": "w", "mounts": [{"id": "m", "name": "m", "path": "/m"}], "folders": [folder("a"), folder("b", None, "a")]}
+    w = {
+        "id": "w",
+        "mounts": [{"id": "m", "name": "m", "path": "/m"}],
+        "folders": [folder("a"), folder("b", None, "a")],
+    }
     many = [chat(f"x{n}", n, parent_id="day") for n in range(5)]
-    chats = [chat("in", folder_id="b"), chat("on", mount_id="m"), chat("day", DAY), chat("top", pinned=1), chat("lost", parent_id="gone"), *many]
-    short = lambda **k: [(r.kind, r.text, r.deep) for r in listed(w, chats, **{"recent": False, "folded": set(), "agents_open": {}, "current": None, "now": NOW, **k})]  # noqa: E731
-    assert short() == [("head", "Pinned", 0), ("chat", "top", 0), ("head", "Mounts", 0), ("place", "m", 0), ("chat", "on", 1), ("head", "Folders", 0), ("place", "a", 0), ("place", "b", 1), ("chat", "in", 2),
-                       ("head", "Today", 0), ("chat", "lost", 0), ("head", "Yesterday", 0), ("chat", "day", 0)]
-    assert ("chat", "in", 2) not in short(folded={"head:Folders"}) and ("place", "a", 0) not in short(folded={"head:Folders"}) and ("head", "Today", 0) in short(folded={"head:Folders"})
+    chats = [
+        chat("in", folder_id="b"),
+        chat("on", mount_id="m"),
+        chat("day", DAY),
+        chat("top", pinned=1),
+        chat("lost", parent_id="gone"),
+        *many,
+    ]
+    short = lambda **k: [
+        (r.kind, r.text, r.deep)
+        for r in listed(
+            w, chats, **{"recent": False, "folded": set(), "agents_open": {}, "current": None, "now": NOW, **k}
+        )
+    ]  # noqa: E731
+    assert short() == [
+        ("head", "Pinned", 0),
+        ("chat", "top", 0),
+        ("head", "Mounts", 0),
+        ("place", "m", 0),
+        ("chat", "on", 1),
+        ("head", "Folders", 0),
+        ("place", "a", 0),
+        ("place", "b", 1),
+        ("chat", "in", 2),
+        ("head", "Today", 0),
+        ("chat", "lost", 0),
+        ("head", "Yesterday", 0),
+        ("chat", "day", 0),
+    ]
+    assert (
+        ("chat", "in", 2) not in short(folded={"head:Folders"})
+        and ("place", "a", 0) not in short(folded={"head:Folders"})
+        and ("head", "Today", 0) in short(folded={"head:Folders"})
+    )
     # Three at most, also when one of the others is open, and those at work show by themselves.
     names = lambda **k: [r[1] for r in short(**k) if r[0] in ("agent", "more")]  # noqa: E731
-    assert names(current="day") == ["x2", "x1", "x0", "See all 5"] and names(current="x4") == ["x4", "x1", "x0", "See all 5"]
-    assert names(current="day", agents_open={"day": False}) == [] and names(agents_open={"day": True})[-1] == "See all 5"
+    assert names(current="day") == ["x2", "x1", "x0", "See all 5"] and names(current="x4") == [
+        "x4",
+        "x1",
+        "x0",
+        "See all 5",
+    ]
+    assert (
+        names(current="day", agents_open={"day": False}) == [] and names(agents_open={"day": True})[-1] == "See all 5"
+    )
     many[3]["running"] = True
     assert names() == ["x3"] and names(agents_open={"day": False}) == []
     assert [r[1] for r in short(recent=True) if r[0] == "head"] == ["Today", "This week"]
-    assert [r.kind for r in listed(w, [chat("one")], False, set(), {}, None, NOW, dated=False)][-2:] == ["head", "chat"] and listed(None, chats, False, set(), {}, None, NOW) == []
+    assert [r.kind for r in listed(w, [chat("one")], False, set(), {}, None, NOW, dated=False)][-2:] == [
+        "head",
+        "chat",
+    ] and listed(None, chats, False, set(), {}, None, NOW) == []
 
 
 def test_a_word_that_was_found_is_in_the_line():
     line = marked("a long text before it and then the tomato comes", ["TOMATO"], 20, "$accent")
-    assert "tomato" in line.plain and line.cell_length <= 20 and any(line.plain[s.start:s.end] == "tomato" for s in line.spans)
-    assert marked("(a+", ["(a+"], 20, "$accent").plain == "(a+" and marked("anything", [], 20, "$accent").plain == "anything"
+    assert (
+        "tomato" in line.plain
+        and line.cell_length <= 20
+        and any(line.plain[s.start : s.end] == "tomato" for s in line.spans)
+    )
+    assert (
+        marked("(a+", ["(a+"], 20, "$accent").plain == "(a+"
+        and marked("anything", [], 20, "$accent").plain == "anything"
+    )
 
 
 # --- with one ---
+
 
 def test_all_of_it_by_keyboard(client, home, tmp_path):
     old, new = client.new_chat(title="Tomatoes"), client.new_chat(title="Beans")
@@ -126,7 +208,9 @@ def test_all_of_it_by_keyboard(client, home, tmp_path):
         assert json.loads((home / "folds.json").read_text("utf-8"))["agents"] == {old: False}
         await s.press("right", "r")
         await s.until(lambda: rows(s)[0] == "recent:Today", "the last used")
-        assert s.app.options["chats_view"] == "recent" and 'chats_view = "recent"' in s.app.options.file.read_text("utf-8")
+        assert s.app.options["chats_view"] == "recent" and 'chats_view = "recent"' in s.app.options.file.read_text(
+            "utf-8"
+        )
         # Up through all that is above it, and down again.
         await s.press("home")
         for id in ("side-view", "side-find", "side-place", "side-top"):
@@ -159,7 +243,7 @@ def test_all_of_it_by_keyboard(client, home, tmp_path):
 def test_the_same_by_mouse(client, tmp_path):
     old, new = client.new_chat(title="Tomatoes"), client.new_chat(title="Beans")
     client.send(old, "hello")
-    one, = agents_of(client, tmp_path, old, "Reads the soil")
+    (one,) = agents_of(client, tmp_path, old, "Reads the soil")
 
     async def story(s: Screen):
         await s.shows("Reads the soil")
@@ -245,7 +329,7 @@ def test_menus_of_the_workspace_and_of_a_chat(client):
 def test_the_list_at_the_right(client, tmp_path):
     chat = client.new_chat(title="Tomatoes")
     client.send(chat, "hello")
-    one, = agents_of(client, tmp_path, chat, "Reads the soil")
+    (one,) = agents_of(client, tmp_path, chat, "Reads the soil")
 
     async def story(s: Screen):
         await s.until(lambda: s.app.chat.path, "the chat")
@@ -264,15 +348,23 @@ def test_the_list_at_the_right(client, tmp_path):
         await click(s, "Reads the soil", inside="#right-list")
         await s.until(lambda: s.app.chat_id == one and not s.app.pages, "the sub-agent")
         await s.until(lambda: chat in rows(s, "#right-list"), "the way back")
-        await click(s, "All", inside="#right-list") if "All of them" in s.text() else await click(s, "Nothing runs", inside="#right-list")
+        await click(s, "All", inside="#right-list") if "All of them" in s.text() else await click(
+            s, "Nothing runs", inside="#right-list"
+        )
         await s.until(lambda: s.app.page and s.app.page.title == "Tasks", "the tasks")
         await click(s, "Hide", inside="#right-top")
         await s.until(lambda: not s.app.shown_list(True), "no list")
         await s.pilot.resize_terminal(76, 24)
         await s.press("escape", "alt+b")
-        await s.until(lambda: s.app.main.query_one("#right").has_class("over") and not s.app.main.query_one("#main").display, "all of the window")
+        await s.until(
+            lambda: s.app.main.query_one("#right").has_class("over") and not s.app.main.query_one("#main").display,
+            "all of the window",
+        )
         await s.press("escape")
-        await s.until(lambda: s.app.main.query_one("#main").display and s.app.main.focused is s.app.main.query_one(Box), "the chat")
+        await s.until(
+            lambda: s.app.main.query_one("#main").display and s.app.main.focused is s.app.main.query_one(Box),
+            "the chat",
+        )
 
     play(client, story, chat=chat)
 
@@ -319,7 +411,11 @@ def test_two_users_at_one_terminal(client, home):
         await s.until(lambda: isinstance(s.app.screen, Choose), "the question")
         await s.press("down", "enter")
         await sign_in(s, "second@example.com", "another sesame")
-        assert s.app.me["name"] == "Second" and "Of the first" not in s.text() and [x["id"] for x in s.app.waiting] == [first]
+        assert (
+            s.app.me["name"] == "Second"
+            and "Of the first" not in s.text()
+            and [x["id"] for x in s.app.waiting] == [first]
+        )
         s.app.main.query_one("#list").focus()
         await s.press("u", "1")
         await s.until(lambda: isinstance(s.app.screen, Choose), "the question")
