@@ -674,7 +674,8 @@ Work that is finished but was only tested against stand-ins:
 ## Stretch goals (not soon)
 
 ### 8zr. Encrypted workspaces (asked for on 28 Dec 2026, a stretch goal)
-"Enable encryption" for a workspace, as encrypted shared chats have it (8zg, `server/seal.py`): its data lies encrypted in the database and on the disk, and the browser decrypts it with the password. It costs a lot of speed and work, so first find out whether it is worth it.
+"Enable encryption" for a workspace, as encrypted shared chats have it (8zg, `server/seal.py`): its data lies encrypted in the database and on the disk, and the browser decrypts it with the password. It costs a lot of speed and work, so first find out whether it is worth it. A very complex refactor, so only later.
+- [ ] **All of it is encrypted, not only the messages:** every chat of the workspace in the database, its pictures and other media, and its Library with the files, versions and index. Also what is made from them: thumbnails, summaries, memories, drafts, picture info and undo.
 - [ ] **What it can protect from, to decide first.** The server puts together what the model reads, runs the tools and writes the reply, so it has to see the plain text while a chat is worked in. Two ways:
   - Encrypted where it lies, and the server has the key in memory only while the workspace is open. Protects a copied database, backups and a stolen disk. Nearly everything keeps working.
   - Only the browser has the key. The server sees a text only for the one request that needs it, or never. Much would have to move into the page.
