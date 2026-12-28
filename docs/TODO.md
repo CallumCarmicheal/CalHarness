@@ -567,10 +567,11 @@ Four suggestions of what to do next, made from the user's recent chats while not
 ### 8zm. CalHarness in the terminal (asked for on 27 Dec 2026)
 "An intuitive CLI version of this harness that does its best to retain all the features possible. As much 1:1 feature parity as possible."
 
-Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Step 1, "Talk", is built.
-- [ ] Step 2, "Work": attaching files, `#` and `@` with completion, plan, changes of files as a diff with undo, what the model sees, asking on the side, the drafts of the page, raw data of a message.
+Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 and 2, "Talk" and "Work", are built.
 - [ ] Step 3, "Around it": making and changing folders, moving, settings, models to load, tools and servers, sub-agents, tasks, sharing, import and the other ways to export.
 - [ ] Step 4, "To see": visual replies and plugin cards as text, pictures in terminals that can draw them (Sixel, Kitty), Library, Forge, monitor, admin center.
+- [ ] Drafts of the page in every workspace, not only in those with a password (`guard` in `Composer.tsx`), so that they are the same in both.
+- [ ] A colourful bar in "What the model sees", as on the page: each group with its share of the context, and what is free (asked for on 28 Dec 2026).
 - [ ] A test that compares the commands of the page with those of the terminal, so that a new one is not forgotten here.
 - [ ] Tries by hand: Windows Terminal, SSH, a real model.
 - [ ] Much later: the same terminal app in a tab of the browser, see the end of TUI.md.

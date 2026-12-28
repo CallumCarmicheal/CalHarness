@@ -27,6 +27,7 @@ CHOICES: dict[str, tuple[str, Any, Any, str]] = {
     "mode": ("Colours", "auto", ["auto", "dark", "light"], "Dark or light"),
     "accent": ("Colours", "", "colour", "Accent, such as #d98a4f. Empty: that of the theme"),
     "contrast": ("Colours", "account", ["account", "soft", "normal", "high"], "Contrast"),
+    "edges": ("Colours", True, bool, "The edge of the terminal in the colour of the app too"),
     "chats": ("Layout", "auto", ["auto", "shown", "hidden"], "List of chats. auto: when there is room for it"),
     "chats_side": ("Layout", "left", ["left", "right"], "Side the list of chats is on"),
     "chats_width": ("Layout", 32, (20, 60), "Width of the list of chats"),
@@ -64,6 +65,12 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "editor": (["ctrl+g", "ctrl+x e"], "Write in your own editor"),
     "browser": (["ctrl+x o"], "Open this chat in the browser"),
     "queue": (["ctrl+x u"], "Queued messages"),
+    "message": (["ctrl+x g"], "Choose a message"),
+    "files": (["ctrl+x a"], "Files of your message"),
+    "paste_picture": (["alt+v"], "Attach the picture in the clipboard"),
+    "plan": (["ctrl+x p"], "Fold or unfold the plan and the goal"),
+    "changes": (["ctrl+x d"], "Changed files"),
+    "context": (["ctrl+x c"], "What the model sees"),
     "look": (["ctrl+x t"], "Look and layout"),
     "page_up": (["pageup"], "Scroll up"),
     "page_down": (["pagedown"], "Scroll down"),
@@ -117,6 +124,9 @@ class Options:
                 self.problems.append(f"{self.file.name}: there is no key {name!r}, or not like this")
             else:
                 self.keys[name] = [" ".join(k.lower().split()) for k in given if k.strip()]
+        taken = {k for name in keys for k in self.keys.get(name, [])} if isinstance(keys, dict) else set()
+        for name in self.keys.keys() - set(keys):  # What the user gave a key counts more than what it usually does.
+            self.keys[name] = [k for k in self.keys[name] if k not in taken]
 
     def __getitem__(self, key: str) -> Any:
         return self.values[key]

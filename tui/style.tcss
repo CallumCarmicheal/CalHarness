@@ -28,6 +28,8 @@ Screen { background: $bg; color: $ink; layers: base over; }
 .card .mine { background: $bubble; padding: 1 2; }
 .plain .mine { color: $accent; padding: 0; }
 .user .line, .user .foot { padding: 0 2; }
+.message.chosen { background: $hover; }
+.message.chosen .foot { color: $ink; }
 .step { color: $muted; text-wrap: nowrap; text-overflow: ellipsis; }
 .step:hover { background: $raised; }
 .step.open { background: $raised; text-wrap: wrap; }
@@ -61,6 +63,10 @@ MarkdownTableContent .header { color: $ink; text-style: bold; }
 #box .text-area--placeholder { color: $muted; }
 #status { height: 1; padding: 0 2; color: $muted; text-overflow: ellipsis; text-wrap: nowrap; }
 
+#goal, #plan, #files, #suggest { height: auto; padding: 0 1; color: $muted; }
+#goal, #plan, #suggest { text-wrap: nowrap; text-overflow: ellipsis; }
+#suggest:hover { background: $raised; }
+
 /* A call that waits */
 #ask { height: auto; border: round $accent; padding: 0 1; }
 #ask-about { height: auto; scrollbar-size-vertical: 1; }
@@ -77,6 +83,16 @@ MarkdownTableContent .header { color: $ink; text-style: bold; }
 ModalScreen { align: center middle; background: $bg 60%; }
 .window { width: 80%; max-width: 78; height: auto; max-height: 90%; background: $side; border: round $line; padding: 1 2; }
 .window.tall { height: 80%; max-height: 34; max-width: 96; }
+.window.wide { max-width: 120; width: 90%; }
+.window .buttons { height: 1; margin: 1 0 0 0; }
+.window Button { background: $raised; color: $ink; margin: 0 2 0 0; padding: 0 1; min-width: 6; width: auto; }
+.window Button:focus { background: $accent; color: $bg; text-style: bold; }
+.window Checkbox { border: none; background: transparent; padding: 0; margin: 0 0 1 0; }
+#reading { height: 1fr; scrollbar-size-vertical: 1; }
+#read { height: auto; }
+#writing { height: 1fr; border: none; background: $raised; padding: 0 1; scrollbar-size-vertical: 1; }
+#undo-files { height: auto; max-height: 12; scrollbar-size-vertical: 1; }
+#told { height: auto; }
 .window-title { width: 100%; text-style: bold; margin: 0 0 1 0; }
 .window-text { width: 100%; height: auto; margin: 0 0 1 0; }
 .window .hint { width: 100%; height: auto; color: $muted; margin: 1 0 0 0; }
@@ -95,7 +111,12 @@ ModalScreen { align: center middle; background: $bg 60%; }
 .-low #box { min-height: 1; border: none; }
 .-low #box:focus { border: none; }
 .-low .window, .-low .window.tall { height: 100%; max-height: 100%; padding: 0 1; border: none; }
-.-low .window-title { margin: 0; }
+.-low .window-title, .-low .window .hint, .-low .window .buttons, .-low .window-text { margin: 0; }
 .-low #ask { border: none; }
+UndoFiles.-low .hint { display: none; }
+UndoFiles.-low Button { margin: 0 1 0 0; min-width: 4; }
+.-narrow .window .buttons { overflow: auto hidden; scrollbar-size-horizontal: 0; }
+.-low #undo-files { max-height: 2; }
+.-low .window-title { text-wrap: nowrap; text-overflow: ellipsis; }
 
 Toast { background: $raised; color: $ink; }

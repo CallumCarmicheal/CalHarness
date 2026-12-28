@@ -7,16 +7,17 @@ from typing import Any
 
 from textual import events
 from textual.app import ComposeResult
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label, OptionList
+from textual.widgets import Button, Checkbox, Input, Label, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
 from .chat import clean, one_line
 from .client import Client, Failed
 from .commands import MODES, Command, find, in_mode
 from .options import CHOICES, Options
+from .parts import Prose
 from .themes import THEMES
 
 
@@ -40,8 +41,9 @@ class Rows(OptionList):
 class Palette(Window):
     """Finds anything. The first character says what is searched. Also used for every list to choose from."""
 
-    def __init__(self, commands: list[Command], start: str = "", title: str = "", recent: list[str] | None = None, search: Callable[[str], Awaitable[list[Command]]] | None = None):
+    def __init__(self, commands: list[Command], start: str = "", title: str = "", recent: list[str] | None = None, search: Callable[[str], Awaitable[list[Command]]] | None = None, note: str = "", stay: str = ""):
         super().__init__()
+        self.note, self.stay = note, stay
         self.all, self.start, self.heading, self.recent, self.search = commands, start, title, recent or [], search
         self.rows: list[Command] = []
         self.asked = 0
@@ -50,6 +52,8 @@ class Palette(Window):
         with Vertical(classes="window tall"):
             if self.heading:
                 yield Label(Content(self.heading), classes="window-title")
+            if self.note:
+                yield Label(Content(self.note), classes="window-text")
             yield Input(self.start, placeholder="Find" if self.heading else "Find a chat or command", select_on_focus=False, id="find")
             yield Rows(id="found")
             if not self.heading:
@@ -97,9 +101,11 @@ class Palette(Window):
                 self.rows.append(c)
         rows.clear_options()
         rows.add_options(options or [Option(Content.styled("Nothing matches", "$muted"), disabled=True)])
-        rows.highlighted = next((i for i, o in enumerate(options) if not o.disabled), None)
+        at = next((n for n, c in enumerate(self.rows) if self.stay and c.id == self.stay), 0)
+        rows.highlighted = next((i for i, o in enumerate(options) if o.id == str(at)), None)
 
-    def on_input_changed(self) -> None:
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.stay = self.stay if event.value == self.start else ""
         self.fill()
 
     def on_resize(self) -> None:
@@ -313,3 +319,186 @@ class Look(Window):
             self.app.push_screen(Line(CHOICES[key][3], str(self.options[key]), f"{kind[0]} to {kind[1]}"), lambda t: self._set(key, int(t) if t.isdecimal() else -1) if t is not None else None)
         else:
             self._step(key, 1)
+
+
+READ_MOST = (6000, 600_000)  # Lines and letters that are drawn at once. Copying takes all of it.
+
+
+class Reader(Window):
+    """Something to read. With `live` it is asked for again while it is open."""
+
+    BINDINGS = [("c", "copy", "Copy"), ("q", "leave", "Close")]
+
+    def __init__(self, title: str, get: Callable[[], str | Content], live: bool = False, markdown: bool = False, hint: str = ""):
+        super().__init__()
+        self.heading, self.get, self.live, self.markdown, self.more = title, get, live, markdown, hint
+        self.said: str | Content = ""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="window tall wide"):
+            yield Label(Content(self.heading), classes="window-title")
+            if self.more:
+                yield Label(Content(self.more), classes="window-text")
+            with VerticalScroll(id="reading"):
+                yield Prose("") if self.markdown else Static(id="read")
+            yield Label("↑ ↓ PgUp PgDn move   C copy   Esc close", classes="hint")
+
+    async def on_mount(self) -> None:
+        self.query_one("#reading").focus()
+        await self.fill()
+        if self.live:
+            self.set_interval(0.3, self.fill)
+
+    async def fill(self) -> None:
+        said, box = self.get(), self.query_one("#reading", VerticalScroll)
+        if said == self.said:
+            return
+        self.said, follows = said, self.live and (box.is_vertical_scroll_end or not box.max_scroll_y)
+        if self.markdown:
+            await self.query_one(Prose).show(str(said))
+        else:
+            text = said if isinstance(said, Content) else Content(clean(said))
+            lines, letters = READ_MOST
+            if len(text) > letters:
+                text = text[:letters] + Content.styled("\n… There is more. C copies all of it.", "$muted")
+            if text.plain.count("\n") > lines:
+                text = Content("\n").join([*text.split("\n")[:lines], Content.styled("… There is more. C copies all of it.", "$muted")])
+            self.query_one("#read", Static).update(text)
+        if follows:
+            self.call_after_refresh(box.scroll_end, animate=False)
+
+    def action_copy(self) -> None:
+        self.app.copy(clean(self.said if isinstance(self.said, str) else self.said.plain))  # type: ignore[attr-defined]
+
+
+class Write(Window):
+    """A text to change. Gives the button that was pressed and the text. The first button also has Ctrl+S."""
+
+    def __init__(self, title: str, text: str, buttons: list[tuple[str, str]], hint: str = "", check: Callable[[str], str] | None = None, ending: str = ".md", empty: bool = False):
+        super().__init__()
+        self.heading, self.text, self.given, self.more, self.check, self.ending, self.empty = title, text, buttons, hint, check, ending, empty
+        self.sure = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="window tall wide"):
+            yield Label(Content(self.heading), classes="window-title")
+            if self.more:
+                yield Label(Content(self.more), classes="window-text")
+            yield TextArea(self.text, soft_wrap=True, show_line_numbers=False, highlight_cursor_line=False, tab_behavior="focus", id="writing")
+            yield Label("", classes="problem", id="problem")
+            with Horizontal(classes="buttons"):
+                for id, name in self.given:
+                    yield Button(Content(name), id=f"do-{id}", compact=True)
+                yield Button("Cancel", id="do-", compact=True)
+            yield Label(Content(f"Ctrl+S {self.given[0][1].lower()}   Ctrl+G your own editor   Esc leave"), classes="hint")
+
+    def on_mount(self) -> None:
+        self.query_one("#problem").display = False
+        box = self.query_one(TextArea)
+        box.move_cursor(box.document.end)
+        box.focus()
+
+    def say(self, text: str) -> None:
+        label = self.query_one("#problem", Label)
+        label.update(Content(clean(text)))
+        label.display = bool(text)
+
+    def on_text_area_changed(self) -> None:
+        self.sure = False
+        self.say("")
+
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.Paste):
+            event.text = clean(event.text)
+        await super().on_event(event)
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key in ("ctrl+s", "ctrl+g"):
+            event.stop()
+            event.prevent_default()
+            if event.key == "ctrl+s":
+                self.finish(self.given[0][0])
+            elif (text := self.app.write_outside(self.query_one(TextArea).text, self.ending)) is not None:  # type: ignore[attr-defined]
+                self.query_one(TextArea).text = text.rstrip("\n")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        id = str(event.button.id)[3:]
+        self.finish(id) if id else self.dismiss(None)
+
+    def finish(self, id: str) -> None:
+        text = self.query_one(TextArea).text
+        if not text.strip() and not self.empty:
+            return self.say("There is no text yet.")
+        if problem := self.check(text) if self.check else "":
+            return self.say(problem)
+        self.dismiss((id, text))
+
+    def action_leave(self) -> None:
+        if self.query_one(TextArea).text != self.text and not self.sure:
+            self.sure = True
+            return self.say("Esc once more throws your changes away.")
+        self.dismiss(None)
+
+
+class UndoFiles(Window):
+    """What going back would do to each file, before anything is done. The same as `Ask` in FileChanges.tsx."""
+
+    HOW = {False: {"deleted": "is deleted", "comes back": "comes back", "changed": "is changed back"}, True: {"deleted": "is deleted", "comes back": "is made again", "changed": "is changed again"}}
+
+    def __init__(self, client: Client, message: str, last: bool, again: bool):
+        super().__init__()
+        self.client, self.message, self.last, self.again = client, message, last, again
+        self.asked = 0
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="window"):
+            yield Label("Do these changes again?" if self.again else "Undo changes to files?", classes="window-title")
+            if not self.last:
+                yield Checkbox("Also those of the replies below", id="below")
+            with VerticalScroll(id="undo-files", can_focus=False):
+                yield Static("Looking…", id="told")
+            yield Label("The messages stay. What a command changed is not covered.", classes="hint")
+            yield Label("", classes="problem", id="problem")
+            with Horizontal(classes="buttons"):
+                yield Button("Cancel", id="no", compact=True)
+                yield Button("Do again" if self.again else "Undo", id="yes", compact=True, disabled=True)
+
+    def on_mount(self) -> None:
+        self.query_one("#problem").display = False
+        self.query_one("#no").focus()
+        self.look()
+
+    def on_checkbox_changed(self) -> None:
+        self.look()
+
+    def look(self) -> None:
+        self.query_one("#yes").disabled = True
+        self.run_worker(self._send(True), exclusive=True)
+
+    async def _send(self, look: bool) -> None:
+        box = self.query("#below")
+        try:
+            told = await self.client.call("POST", f"/messages/{self.message}/files", {"below": bool(box) and box.first(Checkbox).value, "again": self.again, "look": look})
+        except Failed as error:
+            label = self.query_one("#problem", Label)
+            label.update(Content(clean(error)))
+            label.display = True
+            return
+        if not look and not told["left"]:
+            return self.dismiss(True)
+        rows = [Content.assemble((clean(f["path"]), "$ink"), ("  " + ("Done" if not look else self.HOW[self.again][f["what"]]), "$muted")) for f in told["files"]]
+        rows += [Content.assemble((clean(f["path"]), "$ink"), (f"  Left as it is: {clean(f['why'])}", "$danger")) for f in told["left"]]
+        self.query_one("#told", Static).update(Content("\n").join(rows) if rows else Content("The files are already like that."))
+        self.query_one("#yes").disabled = not look or not told["files"]
+        if not look:
+            self.query_one("#no", Button).label = "Close"
+            self.query_one("#no").focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "no":
+            self.dismiss(None)
+        else:
+            event.button.disabled = True
+            self.run_worker(self._send(False), exclusive=True)

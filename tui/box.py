@@ -7,7 +7,7 @@ from textual.content import Content
 from textual.message import Message as Event
 from textual.widgets import Static, TextArea
 
-from .chat import clean, one_line
+from .chat import one_line
 from .commands import Command, matching, plain, read_slash
 
 
@@ -37,6 +37,7 @@ class Box(TextArea):
         self.past: list[str] = []
         self.back = 0  # How far back in it.
         self.draft = ""
+        self.begins = 0  # Where the # or @ stands that the items are for.
 
     # --- the list of commands ---
 
@@ -53,6 +54,15 @@ class Box(TextArea):
                 items = [c for c in command.list() if all(w in plain(f"{c.title} {c.words}") for w in words)]
             elif command:
                 items = [command]
+        if not items and self.text != self.closed and not (found and found[1] is None):
+            row, column = self.cursor_location
+            line = self.document.get_line(row)
+            self.begins, items = self.app.completions(line[:column], line[column:])  # type: ignore[attr-defined]
+        elif items and items[0].ask and items[0].files and found and found[1]:
+            row, column = self.cursor_location
+            line = self.document.get_line(row)
+            self.begins, named = self.app.completions(line[:column], line[column:])  # type: ignore[attr-defined]
+            items = named or items
         if [c.id for c in items] != [c.id for c in self.items]:
             self.at = 0
         self.items = items
@@ -63,6 +73,10 @@ class Box(TextArea):
         return next((c for c in known if plain(name) in c.slash), None)
 
     def _choose(self, command: Command, only_name: bool = False) -> None:
+        if command.insert:
+            row, column = self.cursor_location
+            self.replace(self.app.completed(command), (row, self.begins), (row, column))  # type: ignore[attr-defined]
+            return
         name, rest = read_slash(self.text) or ("", None)
         if rest is None and command.slash and (only_name or command.list or command.ask and not command.empty):
             self.put(f"/{command.slash[0]} ")
@@ -70,7 +84,7 @@ class Box(TextArea):
         if command.ask and not (rest or "").strip() and not command.empty:
             return
         self.put("")
-        self.post_message(self.Picked(command, rest))
+        self.post_message(self.Picked(command, "" if rest is None and command.empty and command.group != "Plugins" else rest))
 
     def put(self, text: str) -> None:
         self.load_text(text)
@@ -87,6 +101,8 @@ class Box(TextArea):
             self.screen.query_one(Offers).show(self.items, self.at)
         elif self.items and key == "tab":
             self._choose(self.items[self.at], only_name=True)
+        elif key == "tab" and not self.text and self.app.take_suggestion(0):  # type: ignore[attr-defined]
+            pass
         elif key == "enter" and self.items:
             if not self.items[self.at].off:
                 self._choose(self.items[self.at])
@@ -122,11 +138,12 @@ class Box(TextArea):
     async def _on_paste(self, event: events.Paste) -> None:
         event.stop()
         event.prevent_default()
-        self.replace(clean(event.text), *self.selection)
+        if text := self.app.pasted(event.text):  # type: ignore[attr-defined]
+            self.replace(text, *self.selection)
 
     def send(self) -> None:
         text = self.text
-        if not text.strip():
+        if not text.strip() and not self.app.files:  # type: ignore[attr-defined]
             return
         if found := read_slash(text):
             return void(self.post_message(self.Unknown(found[0])))
@@ -143,6 +160,10 @@ class Box(TextArea):
     def on_text_area_changed(self) -> None:
         if self.text != self.closed:
             self.closed = ""
+        self.refresh_items()
+        self.app.box_changed()  # type: ignore[attr-defined]
+
+    def on_text_area_selection_changed(self) -> None:
         self.refresh_items()
 
 
@@ -166,6 +187,10 @@ class Offers(Static):
         room = max(20, self.screen.query_one("#box").size.width)
         rows = []
         for i, c in enumerate(items[start:start + most], start):
+            if c.insert:
+                line = Content.assemble((c.title, "$accent bold" if i == at else "$ink"), (f"  {one_line(c.hint, 200)}", "$muted"))
+                rows.append(line.truncate(room, ellipsis=True, pad=True).stylize("on $hover" if i == at else ""))
+                continue
             name = f"/{c.slash[0]}" if c.slash else c.title
             about = c.off or (c.title if c.slash else c.hint)
             line = Content.assemble((name.ljust(16), "$accent bold" if i == at else "$ink"), (f" {one_line(about, 200)}", "$muted"), (f"  {c.placeholder}" if c.placeholder and i == at else "", "$muted italic"))

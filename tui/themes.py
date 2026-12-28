@@ -105,7 +105,7 @@ def from_account(look: object) -> dict:
         "theme": theme if valid(theme) else "ember", "dark_theme": s["darkTheme"] if s.get("darkTheme") and valid(s["darkTheme"]) else "",
         "mode": s["mode"] if s.get("mode") in ("light", "dark") else "auto", "accent": s["accent"] if is_colour(s.get("accent")) else "",
         "contrast": s["contrast"] if s.get("contrast") in LEVELS else "normal", "own": s["own"] if isinstance(s.get("own"), dict) else None,
-        "send": "ctrl" if s.get("sendKey") == "ctrl" else "enter",
+        "send": "ctrl" if s.get("sendKey") == "ctrl" else "enter", "paste": int(max(0, min(400_000, s["pasteLimit"]))) if type(s.get("pasteLimit")) in (int, float) else 4000,
     }
 
 

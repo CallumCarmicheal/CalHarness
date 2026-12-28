@@ -1,9 +1,9 @@
 # CalHarness in the terminal
 
-The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Step 1 is built**, see the next section. The rest of this file is the plan, and the tables under "Every feature" say what it should have in the end, not what is there.
+The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Steps 1 and 2 are built**, see the next section. The rest of this file is the plan, and the tables under "Every feature" say what it should have in the end, not what is there.
 Work on it happens in the worktree `.claude/worktrees/tui`, branch `tui`.
 
-## What is built (step 1)
+## What is built (steps 1 and 2)
 Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used last opens. In a script: `calharness ask "…"`, with `--json`, `--save`, `-m`, `--chat`, `-c`, and text from a pipe. `login` and `logout` work without the screen too. `--server https://…` and `--certificate` are for another computer.
 
 | File in `tui/` | What it does |
@@ -15,11 +15,15 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `options.py` | `tui.toml`: every option of the look, and the keys |
 | `parts.py` | Messages and their parts, and the list of them that scrolls |
 | `box.py`, `asking.py`, `windows.py` | The message box, the card of a call that waits, the small windows |
+| `acting.py` | Step 2: a chosen message, files, drafts, plan, goal, changed files, what the model sees |
+| `aside.py` | A question on the side |
+| `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
 | `ask.py` | One question without the screen |
 
 **There**: signing in and the first account, the list of chats with folders and pinned ones, replies as they come, thoughts and tool calls on one line, approval in all its forms with changed arguments and a reason, questions of the model, stop, queue, regenerate, continue, versions, fork, editing the last message, goal, compaction, temporary chats, models, workspaces with their lock, search in all messages, commands of plugins, export as Markdown.
-**Not there yet**: attaching files, `#` and `@` in the message box, plan, diffs with undo, what the model sees, asking on the side, sub-agents, tasks, settings and tools, folders (made or changed), moving, sharing, import, Library, Forge. Pictures, plugin cards and visual replies are one line each, and `Ctrl+X O` opens the chat in the browser. Drafts live as long as the app, and are not those of the page.
+**Since step 2**: `Ctrl+X G`, or Esc twice, chooses a message. Then a letter acts on it (C copy, E edit, R regenerate, P pin, F fork, X delete, V raw data, ← → versions) and Enter shows all of it; the right button of the mouse does the same. `@` finds files of the folder the app was started in, `#` names pictures and things of the Library, `/attach` takes a path, `Alt+V` the picture in the clipboard. `/plan`, `/goal`, `/notes`, `/diff`, `/undo`, `/context` and `/aside` are there, and suggestions with `Alt+1` or Tab.
+**Not there yet**: sub-agents, tasks, settings and tools, folders (made or changed), moving, sharing, import, Library, Forge. Pictures, plugin cards and visual replies are one line each, and `Ctrl+X O` opens the chat in the browser. Drafts live as long as the app, and are not those of the page.
 
 **Choices**
 - **The look** is that of the page as long as the user sets nothing else: theme, accent, dark or light, contrast and the key that sends. `/look` changes it at once and writes `tui.toml` (in `%APPDATA%\CalHarness` or `~/.config/calharness`; `CALHARNESS_TUI_HOME` names another folder). A file with a mistake in it is said and never written over.
@@ -28,13 +32,18 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 - **A question never takes a key that was meant for a message**: the card gets the keys only when the box is empty, and not in its first 0.4 seconds.
 - **`ask` refuses** every tool that would need a yes, and says so on the error output. Nobody is there to allow it.
 - **Text of models and tools** loses its control characters (`clean`), as a terminal would obey them. A link opens only after its address was shown.
+- **An `@` counts only when the file was chosen from the list** or dropped on the window. In a text that was pasted it is a word, so nobody's text can attach a file. A path on another computer (`\\server\…`) is never looked at because of a paste.
+- **Drafts** are kept on the server for every workspace, so they are there after a restart. The page reads them there only in workspaces with a password; in others it keeps its own in the browser. What is typed here counts more than what comes.
+- **Texts are changed inside the app** (`Write`), and `Ctrl+G` takes them to the user's own editor. The plan is one line for each step.
+- **The edge of the terminal** gets the colour of the app (OSC 11) and its own back at the end (OSC 111). `/look` turns that off.
+- **Only the text of messages has a widest line.** The message box takes the whole width.
 - **Drawing** happens at most 25 times a second, and only the newest 24 messages at first. More come when one scrolls up.
 - Textual is fixed to one version in `requirements.txt`. With a new one, look at the pictures again.
 
 **Worth knowing about Textual**: `App.query` looks only at the screen on top, so everything of the chat goes through `self.main`. `on_resize` of the app comes before the new size counts. A single edge such as `margin-top` in the stylesheet does not win over a `margin` that is there, so write all four. There is no `+` between selectors.
 
-**Tried** (28 Dec 2026): `tests/test_tui.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model.
-**Not tried**: a real model, Windows Terminal itself, SSH, macOS, `calharness.sh` setting itself up, starting the server from the app on Windows.
+**Tried** (28 Dec 2026): `tests/test_tui.py` and `tests/test_tui_work.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model.
+**Not tried**: the picture in the clipboard, two terminals writing the same draft at once, a real model, SSH, macOS, `calharness.sh` setting itself up, starting the server from the app on Windows.
 
 ### Testing in Linux from Windows
 WSL has Python but no pip. A copy of `pip` from `.venv-dev`, run with `python3 -m pip install --target /var/tmp/…`, brings the packages without changing the system (add `websockets`, as Ubuntu's own is too old). tmux then is the terminal: `send-keys`, `resize-window`, `capture-pane -p`. Textual makes pictures of itself with `export_screenshot()`.
@@ -118,7 +127,7 @@ Why not something else:
 |---|---|
 | `/commands` with completion, also those of plugins | Same |
 | `#` and `@` with completion | Same |
-| Drafts, the same ones as on the page | Same |
+| Drafts, the same ones as on the page | Same in workspaces with a password. In others the page keeps them in the browser |
 | Attach files | Same: a path, or completion. Dropping a file on the window gives its path |
 | Paste a picture | Same on this computer. Over SSH only by path |
 | How full the context is | Same, in the bottom line |
@@ -192,7 +201,7 @@ Why not something else:
 ## Steps
 Each can be used by itself.
 1. **Talk** (built on 28 Dec 2026): sign in, chats, replies as they come, tools and approval, stop, queue, `/commands`, palette, `ask`.
-2. **Work**: edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
+2. **Work** (built on 28 Dec 2026): edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
 3. **Around it**: folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
 4. **To see**: visual replies as text, pictures, Library, Forge, monitor, admin center.
 

@@ -29,6 +29,8 @@ class Command:
     ask: Callable[[str], Awaitable[Any]] | None = None  # Needs a text first.
     placeholder: str = ""
     empty: bool = False  # Also runs with no text.
+    files: bool = False  # What goes along with a message can go along with it.
+    insert: str = ""  # Not a command: what is written for it after a # or an @.
 
 
 def plain(text: str) -> str:

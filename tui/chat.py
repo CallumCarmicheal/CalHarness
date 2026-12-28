@@ -50,7 +50,7 @@ class Chat:
         self.messages: list[Message] = []
         self.queue: list[dict[str, Any]] = []
         self.running: str | None = None
-        self.compacting: dict[str, Any] | None = None
+        self.compacting: dict[str, Any] | None = None  # The notes that are being written.
         self._by_id: dict[str, Message] = {}
 
     @property
@@ -63,9 +63,23 @@ class Chat:
             self.info, self.messages, self.queue = event["chat"], event["messages"], event["queue"]
             self.running, self.compacting = event["running"], event.get("compacting")
             self._by_id = {m["id"]: m for m in self.messages}
+            for change in event.get("changes") or []:  # Files, at the message that changed them.
+                if message := self._by_id.get(change["message_id"]):
+                    message.setdefault("changes", []).append(change)
+            for message in [m for m in self.path if m.get("compact")][:-1]:
+                message["old_notes"] = True
             return "all", None
         message = self._by_id.get(event.get("message_id", ""))
         if kind == "notes":
+            if notes := self.compacting:
+                what, text = event["kind"], event.get("text") or ""
+                if what == "reading":
+                    notes["reading"] = event.get("reading")
+                elif what == "retag":
+                    notes["thought"], notes["text"] = notes["thought"] + notes["text"], ""
+                else:
+                    notes["phase"] = "writing" if what == "text" else "thinking"
+                    notes["text" if what == "text" else "thought"] += text
             return "around", None
         if not message:
             return kind or "", None
@@ -121,3 +135,69 @@ def duration(seconds: float | None) -> str:
 
 def tokens(count: float) -> str:
     return f"{count:.0f}" if count < 1000 else f"{count / 1000:.1f}K" if count < 10_000 else f"{count / 1000:.0f}K"
+
+
+# --- the plan and the goal ---
+
+STATES = {" ": "todo", ">": "now", "x": "done"}
+_STEP = re.compile(r"\s*(?:[-*]\s+)?(?:\d+[.)]\s+)?(?:\[([ xX>]?)\]\s*)?(.*?)\s*")
+
+
+def plan_of(path: list[Message]) -> tuple[str, list[dict[str, Any]]] | None:
+    """The plan as it stands, with its id: that of the last call that changed it, or what the user made of it since. The same as `planOf` in PlanBar.tsx."""
+    for at in range(len(path) - 1, -1, -1):
+        m = path[at]
+        calls = [p for p in m["parts"] if p.get("type") == "tool" and p.get("server") == "plan" and (p.get("data") or {}).get("steps")]
+        own, last = m.get("plan"), calls[-1]["call_id"] if calls else ""
+        found = (f"user:{own['at']}", own["steps"]) if own and own["after"] == last else (last, calls[-1]["data"]["steps"]) if calls else None
+        if found:
+            # A plan that was finished is over with the next question.
+            over = all(s["state"] == "done" for s in found[1]) and any(x["role"] == "user" for x in path[at + 1:])
+            return None if over else found
+    return None
+
+
+def plan_text(steps: list[dict[str, Any]]) -> str:
+    signs = {v: k for k, v in STATES.items()}
+    return "\n".join(f"[{signs[s['state']]}] {one_line(s['text'], 300)}" for s in steps)
+
+
+def read_plan(text: str, before: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One step for each line. A step keeps its number when its text is the same, or when only the texts of some were changed."""
+    steps: list[dict[str, Any]] = []
+    for line in text.split("\n"):
+        found = _STEP.fullmatch(line)
+        if found and found[2]:
+            steps.append({"id": 0, "text": found[2], "state": STATES.get((found[1] or " ").lower(), "todo")})
+    left = list(before)
+    for s in steps:
+        if same := next((b for b in left if one_line(b["text"], 300) == s["text"]), None):
+            s["id"] = same["id"]
+            left.remove(same)
+    new = [s for s in steps if not s["id"]]
+    if len(new) == len(left):
+        for s, b in zip(new, left):
+            s["id"] = b["id"]
+    return steps
+
+
+_PAUSED = {"user": "Paused", "stopped": "Paused, as you stopped the reply", "error": "Paused, as the last turn failed", "restart": "Paused, as CalHarness was restarted", "stuck": "Paused, as it does not get on"}
+
+
+def goal_state(goal: dict[str, Any], running: bool) -> str:
+    state = goal["state"]
+    if state == "on":
+        return "Checks the goal" if not running else "At the limit, sums up" if goal.get("last") else "Working on it"
+    if state == "paused":
+        return _PAUSED.get(goal.get("why") or "", "Paused")
+    return {"done": "Reached", "blocked": "Needs you"}.get(state, f"Stopped at the limit of {goal.get('said')}")
+
+
+def goes_with(messages: list[Message], message: Message) -> tuple[int, int]:
+    """How many versions a message has, and how many messages there are with them and all below them."""
+    gone = {m["id"] for m in messages if m["parent_id"] == message["parent_id"]}
+    versions, before = len(gone), -1
+    while before != len(gone):
+        before = len(gone)
+        gone |= {m["id"] for m in messages if m["parent_id"] in gone}
+    return versions, len(gone)

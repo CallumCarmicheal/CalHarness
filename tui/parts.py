@@ -69,15 +69,15 @@ class Prose(Markdown):
             await stream.stop()
 
 
-def diff_of(text: str) -> Content:
+def diff_of(text: str, most: int = MOST) -> Content:
     colours = {"+": "$good", "-": "$danger", "@": "$code-f"}
     lines = clean(text).split("\n")
-    return cut([Content.styled(line, colours.get(line[:1], "$muted")) for line in lines])
+    return cut([Content.styled(line, colours.get(line[:1], "$muted")) for line in lines], most)
 
 
-def cut(lines: list[Content]) -> Content:
-    more = len(lines) - MOST
-    return Content("\n").join([*lines[:MOST], *([Content.styled(f"… {more} more lines, in the browser", "$muted italic")] if more > 0 else [])])
+def cut(lines: list[Content], most: int = MOST) -> Content:
+    more = len(lines) - most
+    return Content("\n").join([*lines[:most], *([Content.styled(f"… {more} more lines, in the browser", "$muted italic")] if more > 0 else [])])
 
 
 def pretty(text: str) -> str:
@@ -106,8 +106,8 @@ class Step(Static):
     def on_mount(self) -> None:
         self.draw()
 
-    def on_click(self) -> None:
-        if self.screen.get_selected_text():
+    def on_click(self, event: events.Click) -> None:
+        if event.button != 1 or self.screen.get_selected_text():
             return
         self.fold(not self.open)
 
@@ -164,6 +164,18 @@ class Step(Static):
 
 
 class MessageView(Vertical):
+    class Menu(Event):
+        """The right button of the mouse."""
+
+        def __init__(self, message: Message):
+            super().__init__()
+            self.message = message
+
+    def on_click(self, event: events.Click) -> None:
+        if event.button == 3:
+            event.stop()
+            self.post_message(self.Menu(self.message))
+
     def __init__(self, message: Message, versions: list[str], open: bool | None):
         super().__init__(classes="message " + message["role"])
         self.message, self.versions, self.open = message, versions, open
@@ -194,7 +206,7 @@ class MessageView(Vertical):
     def _make(self, kind: str, part: dict[str, Any], live: bool) -> Widget:
         options = self.app.options  # type: ignore[attr-defined]
         if kind == "prose":
-            return Prose(part["text"])
+            return Prose(self.app.named(part["text"]))  # type: ignore[attr-defined]
         if kind == "step":
             usual = options["thoughts" if part["type"] == "reasoning" else "tools"] == "open"
             return Step(part, live, usual if self.open is None else self.open)
@@ -209,7 +221,7 @@ class MessageView(Vertical):
         if kind == "none":
             return Content("")
         if kind == "mine":
-            return Content(clean(part["text"]).strip())
+            return Content(clean(self.app.named(part["text"])).strip())  # type: ignore[attr-defined]
         of = part.get("type")
         name = one_line(part.get("name") or part.get("tag") or "")
         said = {
@@ -229,7 +241,7 @@ class MessageView(Vertical):
             if at < len(self.pieces) and self.pieces[at][0] == kind:
                 widget = self.pieces[at][1]
                 if isinstance(widget, Prose):
-                    await widget.show(part["text"])
+                    await widget.show(self.app.named(part["text"]))  # type: ignore[attr-defined]
                 elif isinstance(widget, Step):
                     widget.show(part, live)
                 elif kind != "none":
@@ -264,6 +276,17 @@ class MessageView(Vertical):
             out.append(Content.assemble((f"{signs['made']} ", "$accent"), one_line(extra["title"], 80), (f"  {state}" + (f"  #{extra['tag']}" if extra.get("tag") else "") + (f"  {note}" if note else ""), "$muted")))
         if m.get("error"):
             out.append(Content.styled(f"{signs['bad']} {clean(m['error'])}", "$danger"))
+        usage = m.get("usage") or {}
+        if m["role"] == "assistant" and m["status"] == "done":
+            nothing = not any(p.get("type") == "tool" or p.get("type") == "text" and p["text"].strip() for p in m["parts"])
+            said = "This reply reached the token limit, or the context of the model is full." if usage.get("finish_reason") == "length" else "Stopped at the limit for tool steps in one reply. /continue gives it more." if usage.get("finish_reason") == "max_steps" else "The model returned an empty reply." if nothing else ""
+            if said:
+                out.append(Content.styled(said, "$muted"))
+        if usage.get("left_out"):
+            out.append(Content.styled(f"The {usage['left_out']} oldest messages no longer fit and were left out of this request.", "$muted"))
+        for undone, words in ((False, "Changed"), (True, "Put back")):
+            if paths := sorted({c["path"] for c in m.get("changes") or [] if c["undone"] is undone}):
+                out.append(Content.assemble((f"{signs['note']} {words} {len(paths)} file{'' if len(paths) == 1 else 's'}", "$ink"), (f"  {one_line(', '.join(paths), 160)}", "$muted")))
         facts = []
         if m["status"] in ("stopped", "interrupted"):
             facts.append("Stopped" if m["status"] == "stopped" else "Cut off")
@@ -278,7 +301,9 @@ class MessageView(Vertical):
         if facts:
             out.append(Content.styled(f" {signs['sep']} ".join(facts), "$muted"))
         if m.get("compact"):
-            out.append(Content.styled(f"{signs['note']} Compacted: the model gets notes in place of what is above", "$muted italic"))
+            n = m["compact"]
+            size = f"  {tokens(n['before'])} → {tokens(n['after'])} tokens" if n.get("before") else ""
+            out.append(Content.styled(f"{signs['note']} " + ("Older notes" if m.get("old_notes") else "The model has notes on everything above") + size, "$muted italic"))
         self.foot.display = bool(out)
         self.foot.update(Content("\n").join(out))
 

@@ -18,21 +18,23 @@ from typing import Any
 from urllib.parse import urlencode
 
 from textual import events, on, work
-from textual.app import App, ComposeResult
+from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
+from .acting import AGAIN, Acting, Suggest
 from .asking import AskCard
 from .box import Box, Offers
-from .chat import Chat, clean, duration, one_line, text_of, tokens, versions_of
+from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
 from .client import ROOT, Client, Failed
 from .commands import Command
+from .named import hide
 from .options import KEYS, Options, folder
 from .parts import ASCII, UNICODE, Log
 from .themes import colours, from_account, theme_for
-from .windows import Choose, Line, Look, Palette, SignIn
+from .windows import Choose, Line, Look, Palette, SignIn, Write
 
 ROOMY = 100  # From this width the list of chats is shown by itself.
 BESIDE = 72  # Below this it covers the chat.
@@ -40,7 +42,7 @@ PHASES = {"waiting": "Waiting for the model", "thinking": "Thinking", "writing":
 STOPPED = {"user": "you paused it", "stopped": "a reply was stopped", "error": "a reply failed", "restart": "CalHarness was restarted", "made": "pictures are being made"}
 
 
-class Terminal(App[int]):
+class Terminal(Acting):
     CSS_PATH = "style.tcss"
     TITLE = "CalHarness"
     ENABLE_COMMAND_PALETTE = False
@@ -62,7 +64,7 @@ class Terminal(App[int]):
         self.chat_id: str | None = None
         self.chat = Chat()
         self.new: dict[str, Any] = {}  # What the next new chat gets: model, approval, temporary.
-        self.drafts: dict[str | None, str] = {}
+        self.drafts: dict[str | None, tuple[str, list[Any], dict[str, Any]]] = {}  # Text, files, and how much of each.
         self.recent: list[str] = []
         self.side: bool | None = None  # Shown or hidden by hand.
         self.chord = ""
@@ -77,14 +79,17 @@ class Terminal(App[int]):
         self.started = time.monotonic()
         self.frame = 0
         self.shown_rows: list[Any] = []
-        self.live = False
+        self.live = self.edged = False
+        self._begin_work()
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
 
     @property
     def main(self) -> Any:
         """The screen with the chat, also while a window is open above it."""
-        return self.screen_stack[0]
+        if self.screen_stack:
+            self._first = self.screen_stack[0]
+        return self._first  # Also while the app closes, when there is no stack any more.
 
     # --- the look ---
 
@@ -104,6 +109,10 @@ class Terminal(App[int]):
     def send_key(self) -> str:
         return from_account(self.settings.get("appearance"))["send"] if self.options["send"] == "account" else self.options["send"]
 
+    @property
+    def paste_limit(self) -> int:
+        return from_account(self.settings.get("appearance"))["paste"]
+
     def dress(self) -> None:
         """Puts every option on the screen. Also while it runs."""
         o = self.options
@@ -112,6 +121,7 @@ class Terminal(App[int]):
             self._watch_theme("calharness")
         else:
             self.theme = "calharness"
+        self.colour_edges(o["edges"])
         self.animation_level = "full" if o["animation"] else "none"
         body, main, side, box = self.main.query_one("#body"), self.main.query_one("#main"), self.main.query_one("#side"), self.main.query_one(Box)
         side.set_class(o["chats_side"] == "right", "right")
@@ -126,10 +136,19 @@ class Terminal(App[int]):
         self.fit()
         self.say()
 
+    def colour_edges(self, on: bool) -> None:
+        """A terminal leaves a border around the letters, in its own background colour. That one can be changed while the app runs, and is put back after it."""
+        if self._driver and (on or self.edged):
+            self._driver.write(f"\x1b]11;{self.look['bg']}\x1b\\" if on else "\x1b]111\x1b\\")
+            self._driver.flush()
+        self.edged = on
+
     def widths(self) -> None:
         most = self.options["text_width"]
-        for widget in (*self.main.query(Log).first().views, *self.main.query_one("#under").children):
+        for widget in self.main.query(Log).first().views:
             widget.styles.max_width = most
+        for widget in self.main.query_one("#under").children:  # The box takes the whole width, unless it stands in the middle below the chat.
+            widget.styles.max_width = most if self.options["align"] == "centre" else None
 
     def fit(self) -> None:
         """What has room in this size of the window."""
@@ -163,8 +182,12 @@ class Terminal(App[int]):
                 yield Static(id="welcome")
                 yield Log()
                 with Vertical(id="under"):
+                    yield Suggest(id="suggest")
                     yield Static(id="busy")
+                    yield Static(id="goal")
+                    yield Static(id="plan")
                     yield Static(id="waiting")
+                    yield Static(id="files")
                     yield Offers()
                     yield Box()
                 yield Static(id="status")
@@ -320,10 +343,13 @@ class Terminal(App[int]):
 
     def open(self, id: str | None) -> None:
         box = self.main.query_one(Box)
-        if id != self.chat_id:
-            self.drafts[self.chat_id] = box.text
-            box.put(self.drafts.pop(id, ""))
+        self.chosen = None
+        other = id != self.chat_id
+        if other:
+            self.drafts[self.chat_id] = (box.text, self.files, self.marks)
         self.chat_id, self.chat, self.fresh = id, Chat(), True
+        if other:
+            self.put_draft(self.drafts.pop(id, ("", [], {})))
         listed = next((c for c in self.chats if c["id"] == id), None)
         if listed and listed["workspace_id"] != self.workspace_id:
             self.workspace_id = listed["workspace_id"]
@@ -336,6 +362,7 @@ class Terminal(App[int]):
             self.follow(id)
         else:
             self.redraw.set()
+        self.fetch_draft()
         self.say()
         if not isinstance(self.main.focused, OptionList) or self.main.focused.id != "list" or self.size.width < BESIDE:
             box.focus()
@@ -400,6 +427,9 @@ class Terminal(App[int]):
                     for view in log.views:
                         if view.message["id"] in dirty:
                             await view.show(view.message, view.versions)
+                if self.chosen and "all" in dirty and self.chosen not in {m["id"] for m in path}:
+                    self.chosen = None
+                self.mark()
                 await self._show_ask()
             except Exception as error:  # noqa: BLE001 - One message that cannot be drawn must not stop the others.
                 if not self.is_running or not self.main.query(Log):
@@ -422,7 +452,7 @@ class Terminal(App[int]):
                 box.focus()
         if part:
             card = AskCard(part, bool(self.me.get("admin")))
-            card.styles.max_width = self.options["text_width"]
+            card.styles.max_width = self.options["text_width"] if self.options["align"] == "centre" else None
             card.fit(self.size.height)
             await self.main.query_one("#under").mount(card, before=self.main.query_one(Offers))
             if self.main.focused in (None, box) and not box.text.strip():  # Whoever is writing goes on writing.
@@ -479,10 +509,13 @@ class Terminal(App[int]):
             said["model"] += f"{sep}Temporary"
         said["hints"] = sep.join(f"{self.options.key(k)} {what}" for k, what in (("palette", "find"), ("commands", "commands")) if self.options.key(k))
         text: Any = Content.styled(f"{self.signs['bad']} {self.trouble} Trying again…", "$danger") if self.trouble else Content(sep.join(clean(said[k]) for k in o["status"] if said.get(k)))
+        if self.chosen:
+            text = Content.styled("Esc back   ↑ ↓ others   Enter all of it   C copy   E edit   R regenerate   X delete", "$accent")
         if self.chord:
             text = Content.styled(f"{self.chord} …  " + "  ".join(f"{k.split()[1].upper()} {KEYS[name][1].lower()}" for name, keys in o.keys.items() for k in keys if " " in k), "$accent")
         self.main.query_one("#status", Static).update(text)
         self._say_queue()
+        self.say_around()
         self._say_welcome()
         self.tick()
 
@@ -526,7 +559,7 @@ class Terminal(App[int]):
         phase = PHASES.get(m.get("phase") or "waiting", "Working") if self.chat.running else "Making notes, so that there is room again"
         read = m.get("reading") or {}
         if read.get("total") and m.get("phase") == "waiting":
-            phase = f"Reading, {100 * (read.get('done') or 0) / read['total']:.0f} %"
+            phase = f"Reading, {min(99, 100 * (read.get('read') or 0) / read['total']):.0f} %"
         stop = f"  {self.options.key('stop')} stops it" if self.options.key("stop") else ""
         line.update(Content.assemble((f"{sign} ", "$accent"), (f"{phase}  {duration(time.monotonic() - self.started)}{stop}", "$muted")))
 
@@ -597,8 +630,12 @@ class Terminal(App[int]):
                 (self.screen.focus_next if key == "tab" else self.screen.focus_previous)()
                 return True
             return False
+        if self.chosen and self._message_key(key):
+            return True
         if key == "ctrl+c":
             self._ctrl_c()
+            return True
+        if key[:4] == "alt+" and key[4:].isdecimal() and not self.writing.strip() and self.take_suggestion(int(key[4:]) - 1):
             return True
         box = self.main.query_one(Box)
         if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and box.has_focus and box.selected_text):
@@ -664,7 +701,8 @@ class Terminal(App[int]):
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
-            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look,
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files,
+            "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
             "stop": self.stop,
         }
@@ -676,6 +714,17 @@ class Terminal(App[int]):
             self.do("POST", f"/chats/{self.chat_id}/stop")
         elif self.chat.compacting:
             self.do("DELETE", f"/chats/{self.chat_id}/compact")
+        elif not self.writing.strip() and self.chat.path:  # Twice goes back to what was written, as in other programs like this one.
+            if time.monotonic() - self.escaped < AGAIN:
+                self.escaped = 0.0
+                mine = next((m for m in reversed(self.chat.path) if m["role"] == "user"), self.chat.path[-1])
+                self.choose(mine["id"])
+            else:
+                self.escaped = time.monotonic()
+
+    def box_changed(self) -> None:
+        self.say_around()
+        self.keep_draft()
 
     def toggle_side(self) -> None:
         shown = self.main.query_one("#side").has_class("shown")
@@ -726,8 +775,10 @@ class Terminal(App[int]):
             with os.fdopen(handle, "w", encoding="utf-8") as out:
                 out.write(text)
             parts = [p.strip('"') for p in shlex.split(editor, posix=sys.platform != "win32")]
+            self.colour_edges(False)
             with self.suspend():
                 code = subprocess.run([*parts, name], check=False).returncode
+            self.colour_edges(self.options["edges"])
             self.refresh(layout=True)
             if code:
                 self.tell(f"The editor ended with {code}, so nothing was changed.", bad=True)
@@ -782,26 +833,36 @@ class Terminal(App[int]):
             self.send(event.text)
 
     @work
-    async def send(self, text: str, command: dict[str, str] | None = None) -> None:
-        """The text leaves the box only when the server has it."""
+    async def send(self, text: str, command: dict[str, str] | None = None, files: bool = True) -> None:
+        """The text and its files leave the box only when the server has them."""
         try:
-            id, box = self.chat_id or await self.begin(), self.main.query_one(Box)
-            if not id:
-                return
-            answer = await self.ask("POST", f"/chats/{id}/send", {"text": text, "attachments": [], "queue": True, **({"command": command} if command else {})})
-            if self.chat_id is None:
-                self.new = {}
-                if answer is not None:
-                    box.put("" if box.text.strip("\n") == text else box.text)
-                self.open(id)
-                box.put(self.drafts.pop(None, ""))
-            if answer is None:
+            box, given, was = self.main.query_one(Box), list(self.files), self.chat_id
+            along = await self.gather(text) if files else []
+            id = (was or await self.begin()) if along is not None else None
+            answer = id and await self.ask("POST", f"/chats/{id}/send", {"text": hide(text, self.library), "attachments": along, "queue": True, **({"command": command} if command else {})})
+            if not answer:
                 if command and not box.text:
                     box.put(text)
+                if id and self.chat_id is None:  # The chat is there by now, so what was written goes on in it.
+                    kept = (box.text, self.files, self.marks)
+                    self.put_draft(("", [], {}))
+                    self.new = {}
+                    self.open(id)
+                    self.put_draft(kept)
+                return
+            if self.chat_id != was:  # The user went on to another chat meanwhile.
+                self.drafts.pop(was, None)
                 return
             box.past.append(text)
             if box.text.strip("\n") == text:
                 box.put("")
+            if files:
+                self.files, self.marks = [f for f in self.files if f not in given], {}
+            self.files_changed()
+            if was is None:
+                self.new = {}
+                await self.save_draft()
+                self.open(id)
             log = self.main.query_one(Log)
             log.scroll_end(animate=False)
             log.anchor()
@@ -919,6 +980,21 @@ class Terminal(App[int]):
         ]
         if (w := self.workspace) and w["has_password"] and not w["locked"]:
             out.append(Command("lock", group, "Lock this workspace", self.lock, hint=one_line(w["name"], 40), words="password close", quiet=True))
+        out.append(Command("attach", group, "Attach a file", ask=self.attach_path, keys=o.key("files"), words="upload picture document file", placeholder="Its path, or nothing to find one with @", empty=True, slash=["attach", "file"]))
+        out.append(Command("paste-picture", group, "Attach the picture in the clipboard", self.paste_picture, keys=o.key("paste_picture"), words="paste image screenshot", quiet=True, slash=["paste"]))
+        if chat and path:
+            out += [
+                Command("message", this, "Choose a message", self.choose, hint="Edit, pin, delete, raw data", keys=o.key("message"), words="select timeline rewind back older history", slash=["messages", "rewind"]),
+                Command("context", this, "What the model sees", self.show_context, keys=o.key("context"), words="context tokens request prompt", slash=["context"]),
+                *([Command("aside-open", this, "Back to your question on the side", self.open_aside, words="btw")] if id in self.asides else []),
+                Command("aside", this, "Ask something on the side", ask=self.ask_aside, hint="Not part of the chat", words="question btw throwaway quick", placeholder="Your question", files=True, empty=id in self.asides, slash=["aside", "btw"]),
+                Command("plan", this, "Change the plan" if plan_of(path) else "Write a plan", self.edit_plan, words="steps todo list", quiet=True, slash=["plan"]),
+                Command("changes", this, "Changed files", self.changed_files, keys=o.key("changes"), words="diff edits undo", quiet=True, slash=["diff", "changes"]),
+                Command("undo-files", this, "Undo the last changes to files…", self.undo_last, off=wait, words="revert back", quiet=True, slash=["undo"]),
+                *([notes] if (notes := self.notes_command()) else []),
+            ]
+            if self.suggestions:
+                out.append(Command("suggestions", this, "What to say next…", list=lambda: [Command(str(i), "", clean(s), lambda i=i: self.take_suggestion(i)) for i, s in enumerate(self.suggestions)], words="suggested ideas", quiet=True, slash=["suggestions"]))
         if chat:
             answered = last is not None and last["role"] == "assistant"
             out += [
@@ -942,21 +1018,23 @@ class Terminal(App[int]):
 
         async def go(text: str) -> None:
             if c.get("shows"):
-                self.send(f"/{name} {text}".strip(), {"plugin": p["id"], "command": c["id"]})
+                self.send(f"/{name} {text}".strip(), {"plugin": p["id"], "command": c["id"]}, bool(c.get("files")))
             else:
-                await self.ask("POST", f"/chats/{self.chat_id}/command", {"plugin": p["id"], "command": c["id"], "text": text})
+                await self.ask("POST", f"/chats/{self.chat_id}/command", {"plugin": p["id"], "command": c["id"], "text": hide(text, self.library)})
 
         off = wait if c.get("shows") else "Open a chat first" if not self.chat_id else wait or ("" if self.chat.path and self.chat.path[-1]["role"] == "assistant" else "Needs a reply to go below")
-        return Command(f"plugin {p['id']} {c['id']}", "Plugins", clean(c["label"]), hint=one_line(c.get("hint") or p["name"], 60), words=f"{p['name']} {name}", ask=go, placeholder=clean(c.get("placeholder") or "Text"), empty=True, off=off, slash=[name])
+        return Command(f"plugin {p['id']} {c['id']}", "Plugins", clean(c["label"]), hint=one_line(c.get("hint") or p["name"], 60), words=f"{p['name']} {name}", ask=go, placeholder=clean(c.get("placeholder") or "Text"), empty=True, files=True, off=off, slash=[name])
 
     async def goal_menu(self) -> None:
         goal, id = self.chat.info.get("goal") or {}, self.chat_id
         on = goal.get("state") == "on"
         state = {"on": "It works on it.", "paused": "It is paused.", "done": "It is reached.", "blocked": "It cannot go on.", "limit": "It came to its limit."}.get(goal.get("state", ""), "")
-        rows = [("back", "Leave it"), *([("pause", "Pause it")] if on else [("go", "Go on with it")] if goal.get("state") != "done" else []), ("clear", "Take the goal away")]
+        rows = [("back", "Leave it"), ("change", "Set another goal" if goal.get("state") in ("done", "blocked", "limit") else "Change it"), *([("pause", "Pause it")] if on else [("go", "Go on with it")] if goal.get("state") != "done" else []), ("clear", "Take the goal away")]
 
         def answer(picked: str | None) -> None:
-            if picked in ("pause", "go"):
+            if picked == "change":
+                self.push_screen(Write("The goal of this chat", goal.get("text", ""), [("save", "Set it")]), lambda given: self.do("PUT", f"/chats/{id}/goal", {"text": given[1].strip()}) if given else None)
+            elif picked in ("pause", "go"):
                 self.do("PATCH", f"/chats/{id}/goal", {"paused": picked == "pause"})
             elif picked == "clear":
                 self.do("DELETE", f"/chats/{id}/goal")
@@ -975,18 +1053,11 @@ class Terminal(App[int]):
 
     def edit_last(self) -> None:
         mine = next((m for m in reversed(self.chat.path) if m["role"] == "user"), None)
-        if not mine:
-            return self.tell("There is no message of yours yet.")
-        texts = [p["text"] for p in mine["parts"] if p.get("type") == "text"]
-        if len(texts) != 1:
-            return self.tell("This message has several texts. The browser can edit it.")
-        new = self.write_outside(texts[0], ".md")
-        if new is not None and new.strip() and new.rstrip("\n") != texts[0].rstrip("\n"):
-            self.do("PATCH", f"/messages/{mine['id']}", {"texts": [new.rstrip("\n")], "regenerate": True})
+        self.edit_message(mine) if mine else self.tell("There is no message of yours yet.")
 
     @work
-    async def fork(self) -> None:
-        if made := await self.ask("POST", f"/messages/{self.chat.path[-1]['id']}/branch"):
+    async def fork(self, message: str = "") -> None:
+        if made := await self.ask("POST", f"/messages/{message or self.chat.path[-1]['id']}/branch"):
             self.open(made["id"])
 
     def export(self) -> None:
@@ -1080,15 +1151,18 @@ class Terminal(App[int]):
 
     @work
     async def lock(self) -> None:
+        await self.save_draft()
         if (place := self.workspace) and await self.ask("POST", f"/workspaces/{place['id']}/lock") is not None:
             with contextlib.suppress(Failed):
                 self.workspaces, self.chats = (await self.client.call("GET", "/workspaces"))["workspaces"], await self.client.call("GET", "/chats")
             self.workspace_id = next((w["id"] for w in self.workspaces if not w["locked"]), "")
-            self.drafts.clear()
             self.open(None)
+            self.drafts.clear()
+            self.kept_drafts.clear()
 
     @work
     async def sign_out(self) -> None:
+        await self.save_draft()
         try:
             await self.client.sign_out()
         except Failed as error:
@@ -1096,4 +1170,7 @@ class Terminal(App[int]):
         self.exit(0)
 
     async def on_unmount(self) -> None:
+        self.colour_edges(False)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self.save_draft(), 2)
         await self.client.close()
