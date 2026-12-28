@@ -1,0 +1,146 @@
+# Panels: cards of plugins outside the browser
+
+A proposal of 28 Dec 2026, asked for by the user. **Nothing of it is built.** The server side and the Forge plugin are for the chat that works on `main`, drawing it in the terminal for the one that works on `tui`.
+
+## The problem
+What a plugin shows is React in `ui.js`. The terminal cannot run that, and it holds rules nobody else has: which size "wide" gives, what the sets change, what goes along with "Generate". The terminal would have to write each plugin again.
+
+## The idea
+A plugin can describe its card as **data**, in Python: a `Panel` with texts, pictures, fields and buttons. The program that shows it draws them in its own way. It sends back what was changed and which button was pressed, and nothing else, so no rule of a plugin is ever outside the plugin.
+
+- `ui.js` stays as it is. A panel is a second face of the same card, not a new one for the page.
+- **Both faces share what the user changed**: the panel reads and writes the same `form_state` as `useSaved`, under the same names. A prompt changed in the terminal is changed on the page after it loads the chat again.
+- No drawing instructions: no colours, columns or keys in cells. A panel says what a thing is.
+- A plugin without panels loses nothing. The terminal then shows the text of the block and the buttons of `blocks`, through routes that are there.
+
+## In plugin.json
+
+```json
+"panels": { "labels": ["forgeui", "imagegen", "forgeedit"], "components": ["ImagePrompt", "ImageEdit"] }
+```
+
+`labels` are code blocks, also those that a tool or command shows (`data.show`). `components` is for visual replies, see "Later". `describe()` passes `panels` on, so a client knows what there is.
+
+## In plugin.py
+
+```python
+from server.plugins import Action, Element, Field, Panel, Pressed, View
+
+def panel(view: View) -> Panel: ...
+def press(view: View, action: str) -> Pressed: ...   # may be async
+```
+
+**`panel` is a pure function.** It is called when the card is opened and after every change, so it starts nothing, asks no other program and writes nothing. It runs on a thread, with a limit of 2 seconds.
+
+```python
+@dataclass
+class View:
+    label: str                      # Of the block. "" for a component.
+    text: str                       # What stands in it, as the model wrote it.
+    state: dict[str, Any]           # What the user changed, by the names of `useSaved`: {"Fox: seed": "42"}. Check it, it comes from outside.
+    settings: dict[str, Any]        # As they count in this chat.
+    pictures: list[dict[str, Any]]  # Of the chat, as in Wish.pictures.
+    made: list[dict[str, Any]]      # What this card started, oldest first, also what is running (`status`).
+    choices: dict[str, list[str]]   # The last answer of `choices`, or {}. Never waited for.
+    component: str = ""
+    props: dict[str, Any] = field(default_factory=dict)
+    said: str = ""                  # For `press`: what was typed for an action with `asks`.
+    ask: Callable[[str, str], Awaitable[str]] | None = None  # For `press`: the model of the chat, beside the chat. The same as in `think`.
+
+@dataclass
+class Panel:
+    title: str
+    about: str = ""                 # One line that stays when the card is folded: "Portrait, 832 × 1216, Anime".
+    body: list[Element | Field] = field(default_factory=list)
+    actions: list[Action] = field(default_factory=list)
+    problem: str = ""               # Why it cannot be used now, such as "There is no preset yet".
+```
+
+### What a panel is made of
+
+| `Element` | Fields | For |
+|---|---|---|
+| `text` | `text`, `label`, `tone`: `""`, `muted`, `bad`, `good`; `marks` | A paragraph. `marks` are `[start, end, kind]` with `added`, `gone`, `name`, `special`, for what a set changed, a `#name` or `(weight:1.2)`. Positions count characters (code points) |
+| `facts` | `facts: {name: value}` | Size, seed, preset |
+| `pictures` | `pictures: [{tag, label, url}]` | What an edit starts from |
+| `tabs` | `name`, `value`, `options: [{value, label, hint, off}]` | The sets of a card. Choosing one is a change like any other, and the next panel shows that set |
+| `heading` | `text`, `fold` | What follows belongs to it, up to the next one. `fold`: closed at first |
+
+| `Field` | Values | Also |
+|---|---|---|
+| `text`, `long` | text | `rows`, `limit`, `placeholder` |
+| `number` | number, or None when empty | `min`, `max`, `step`, `whole` |
+| `switch` | true or false | |
+| `choice`, `choices` | value, or list of values | `options: [{value, label, hint, group}]`, `other` for something of their own |
+| `picture` | ids of pictures | `most`. The client offers those of the chat |
+
+Each field has `name` (its key in `state`), `label`, `value` (what counts now), `usual` (what counts while it is empty, to show in grey), `hint`, `off` (why it cannot be changed) and `problem` (what is wrong with what was typed). `Control` of `server/asking.py` has the same kinds and names where it has them, so one form in a client can draw both.
+
+```python
+@dataclass
+class Action:
+    id: str
+    label: str
+    hint: str = ""
+    main: bool = False              # The usual one, at most one.
+    more: bool = False              # Only in the menu.
+    danger: bool = False
+    off: str = ""                   # Why it cannot be pressed.
+    asks: str = ""                  # Asks for a line of text first, with this as its label: "Smart" of the sets.
+```
+
+### What a press does
+
+```python
+@dataclass
+class Pressed:
+    start: list[Start] = field(default_factory=list)      # As in Reply. The server starts them with `source` set to that of the card.
+    state: dict[str, Any] = field(default_factory=dict)   # Changes to the card: a set was added, taken out, brought back. None takes a key away.
+    write: str = ""                                       # Goes into the message box: block.compose.
+    send: tuple[str, str] | None = None                   # (text, context): block.send.
+    save: dict[str, Any] = field(default_factory=dict)    # Settings of the plugin, for administrators only: block.save.
+    note: str = ""                                        # Said to the user for a moment.
+```
+
+`press` works out by itself what is made, from `view`. The client cannot send a request for Forge, only "generate was pressed". A `PluginError` is shown as it is written. If the client goes away, `press` is cut off as `think` is.
+
+## Routes
+
+| Route | |
+|---|---|
+| `GET /api/messages/{id}/panels` | `{"panels": [One, …]}`, in the order they stand in the message. `[]` while the reply is written |
+| `PATCH /api/messages/{id}/panels/{panel}` `{"state": {name: value}}` | Saves the changes into `form_state` and gives the new `One`. `null` takes a key away. Only the names given change |
+| `POST /api/messages/{id}/panels/{panel}/press` `{"action", "said"?}` | 202 `{"started": [{extra, tag, attach}], "write", "send", "note", "panel": One}` |
+
+```json
+{ "id": "…", "plugin": "forge", "part": 2, "block": 0, "source": "…", "panel": { "title": "Fox", "body": [], "actions": [] } }
+```
+
+- `id` is the one the page uses for the block (`blockId` in `pluginUi.ts`, or `data.show.id`), or shared changes are lost. `part` is the number of the part of the message, `block` which fence of that text (0 for `data.show`), so that a client can put the panel in the place of the code.
+- `source` is what the extras of this card have as `source`. The client puts their pictures below the card and not below the reply.
+- `form_state` keeps `{"value": …}` around some values. The server takes that off and puts it on, plugins never see it.
+- A plugin that fails in `panel` gives a `One` with `"panel": null, "error": "…"`, and the others are there all the same.
+- The rights of `POST /messages/{id}/plugin` and of `form_state` count, also those of a locked workspace and of a chat one can only read. `panels` is not in shared links. New routes need their entries in `RULES`.
+- `MAX_FORM_STATE` counts after a change too.
+- `said` has the limit of `think`. `send` is given back, not sent: the client sends it, so that the queue and the draft work as they do today.
+
+There is **no new event**. The `state` event comes already when extras or the message change, and the terminal asks again then. A change made on the page shows when the card is opened again, as between two tabs today.
+
+What is there already and stays: progress (`GET /messages/{id}/progress`, with `share`, `note` and `picture`), stop, run again, show to the model, delete, the buttons at a finished picture (`ui.pictures`), `/api/media/{name}` for the pictures, and the forms for settings.
+
+## Forge as the first one
+1. **`ImagePrompt` without sets** (`forgeui`, `imagegen`): prompt, negative prompt and its type, preset, size, quality, hires, seed, batches, variation. Buttons: `generate` (main), `review`, `attach`, `refer`. Names of the state as in `ui.js`: `{title}: prompt`, `: negative`, `: type`, `: preset`, `: size`, `: quality`, `: own size`, `: hires`, `: own hires`, `: seed`, `: batches`, `: batch size`, `: variation`.
+2. **`ImageEdit`** (`forgeedit`): instruction, pictures, preset, quality, size, seed, batches.
+3. **Sets**: `tabs`, with leave out, take out, bring back, add, generate all, saved sets, "Smart" (`asks`).
+
+`press` can use what is in `plugin.py` already (`wished`, `in_quality`, `picked_hires`, `runs_of`, `edits_of`). What only `ui.js` knows, such as the size of a picked preset, moves to Python, with a test that both give the same `data` for the same card, as `tests/forge_today.json` does for calls.
+
+## Tests on the server
+- A small plugin in the tests with one of each element and field, so the shape is checked apart from Forge.
+- `PATCH` changes only the given names, and the page reads the same values.
+- `press` starts the same job as the button of the page for the same card.
+- No panel for another user, a locked workspace, a plugin that is off, or while the reply is written. A `panel` that raises or hangs does not take the others with it.
+
+## Later
+- **Visual replies**: components inside openui-lang. The server has no reader for it. The terminal needs one in any case, and would then send `{component, props, source}` to be described. The fields are in `View` from the start.
+- **The page drawing panels too**, for plugins without a `ui.js`. Then one Python file is enough for a card everywhere.

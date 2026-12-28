@@ -7,9 +7,10 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 
 1. **8zi**: sets, what is left: going on from one, finishing drafts, saved sets.
 2. **8zj**: `/fork-with-edits`, first its window that overflows, then faster, then to watch and talk to.
-3. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
-4. **8zp**: pictures as JPG with their generation info, and **8zo**: the Library tools for administrators. The user gave no order for these two.
-5. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
+3. **8zq**: cards of plugins as data, for the terminal, with Forge first. Then **8zn**: press and hold on a phone.
+4. **8zk**: attachments the model knows of, also after a compaction, and large files worked through part by part.
+5. **8zp**: pictures as JPG with their generation info, and **8zo**: the Library tools for administrators. The user gave no order for these two.
+6. What the user kept for later, below, and then whatever is most useful of the rest. The user said: "continue the TODO, do what ever you think is good next".
 
 Editing pictures is built (8p has what is left). After that come these, which the user kept for later:
 - Small `#` on everything attached, with `#attachment:` (8k). `#img:` is there for pictures.
@@ -442,6 +443,12 @@ every text is read once to look for what is touched and again to be rewritten; e
 - [ ] Accept, leave out and "Differently…" at every level: all, a message, a kind, one text. Failed ones are at the top with "Try again".
 - [ ] By keyboard: next, previous, accept, leave out. What was decided is kept when the panel is closed.
 - [ ] Fast with 300,000 characters and hundreds of tool calls: what is folded is not drawn. On a phone the bar becomes one button.
+
+### 8zq. Panels: cards of plugins outside the browser (asked for on 28 Dec 2026 through the chat that builds the terminal, **after 8zj**)
+The proposal is TUI-PLUGINS.md. Here: `server/`, `plugins/forge`, their tests and PLUGINS.md. The other chat does `tui/` and `tests/test_tui*.py`. The branches stay apart: `tui` is not merged. When a piece is on `main`, the other chat gets its commit.
+- [ ] The routes, `panels` in plugin.json, and a small plugin in the tests with one of each element and field. With it `ImagePrompt` of Forge without sets. That much is enough for the terminal to begin.
+- [ ] `ImageEdit`.
+- [ ] Sets. What only `ui.js` knows moves to Python, with a test that both give the same `data`.
 
 ### 8zn. Press and hold on a phone (asked for on 28 Dec 2026, **after 8zj**, before 8zk)
 What a right click opens cannot be reached on a phone yet.
