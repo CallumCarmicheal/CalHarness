@@ -79,6 +79,19 @@ def test_a_picture_in_a_chat_stays_there(client, tmp_path):
     assert client.http.get(items["mine.png"]["url"]).status_code == 200 and on_disk(tmp_path)[0] == 2
 
 
+def test_nothing_of_a_deleted_file_stays_in_the_database(client, tmp_path):
+    client.call("PATCH", "/api/servers/knowledge", {"enabled": True})
+    id = client.call("POST", "/api/library", {"name": "secret.md", "folder": "Rules", "text": "# Zebra\nThe quagga sleeps."}, expect=201)["id"]
+    client.call("PUT", "/api/library/knowledge", {"path": "Rules"})
+    client.send(client.new_chat(), call("knowledge__search", text="quagga", words="quagga", query="quagga"))
+    c = sqlite3.connect(tmp_path / "chat.db")
+    assert "quagga" in c.execute("SELECT text FROM knowledge_sections WHERE item_id = ?", (id,)).fetchone()[0]
+    client.call("DELETE", f"/api/library/{id}")
+    for table, column in (("library_items", "id"), ("library_versions", "item_id"), ("library_drafts", "item_id"), ("knowledge_indexed", "item_id"), ("knowledge_sections", "item_id")):
+        assert not c.execute(f"SELECT 1 FROM {table} WHERE {column} = ?", (id,)).fetchone(), table
+    c.close()
+
+
 def test_the_disk_against_the_database(client, tmp_path):
     _, _, items = two_chats(client)
     old = time.time() - 7200

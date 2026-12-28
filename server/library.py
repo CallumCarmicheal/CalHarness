@@ -526,6 +526,10 @@ def remove(c: Conn, ids: list[str]) -> list[str]:
         out += [r["id"] for r in c.execute("SELECT id FROM library_versions WHERE item_id = ? AND media IS NULL", (id,))]
         c.execute("DELETE FROM library_items WHERE id = ?", (id,))
         c.execute("DELETE FROM links WHERE kind = 'file' AND target = ?", (id,))
+        for table in ("library_drafts", "knowledge_indexed", "knowledge_sections"):  # What was written about it or taken from it.
+            c.execute(f"DELETE FROM {table} WHERE item_id = ?", (id,))
+    if ids:
+        c.execute("DELETE FROM picture_info WHERE media NOT IN (SELECT media FROM library_versions WHERE media IS NOT NULL)")
     return out
 
 

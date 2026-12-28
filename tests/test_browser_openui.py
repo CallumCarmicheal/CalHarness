@@ -186,6 +186,7 @@ def test_grids_hold_anything(page):
     at = box.evaluate("b => ['North', 'South'].map((name) => [...b.querySelectorAll('*')].find((e) => !e.children.length && e.textContent.trim() === name).getBoundingClientRect()).map((r) => [r.x, r.y])")
     assert abs(at[0][1] - at[1][1]) < 3 and at[0][0] < at[1][0]
     codes = box.locator(".code-block")
+    expect(codes.nth(1)).to_be_visible()  # They are loaded when they are needed.
     tops = codes.evaluate_all("all => all.slice(0, 2).map((e) => e.getBoundingClientRect().y)")
     assert abs(tops[0] - tops[1]) < 3
     expect(codes.nth(1)).to_contain_text("`Hello, ${name}!`")

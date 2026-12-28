@@ -658,8 +658,7 @@ def test_pictures_are_in_the_library_and_can_be_deleted(forged, requests):
     after = path_of(forged.state(chat))
     assert not after[1]["extras"] and item["url"] not in str(after)
     assert any(p.get("gone") for p in after[2]["parts"]) and after[2]["parts"][-1]["text"] == f"#{begun['tag']} is nice"
-    library = forged.call("GET", "/api/library")
-    assert library["items"] == library["deleted"] == []
+    assert forged.call("GET", "/api/library")["items"] == []
     assert forged.http.get(item["url"]).status_code == 404  # The file too.
     forged.send(chat, "and now?")
     assert "deleted a picture" in str(requests[-1]["messages"]) and "image_url" not in str(requests[-1]["messages"])

@@ -70,4 +70,5 @@ def test_naming_files(page, client):
     page.keyboard.press("Enter")
     expect(asked.get_by_role("button", name="July.md, open in the Library")).to_be_visible()
     page.get_by_role("button", name="Delete", exact=True).last.click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete").click()
     expect(asked.locator(".tag-chip.gone")).to_have_text("June.md")
