@@ -75,6 +75,8 @@ def claimed(program, client):
     """Makes the first account, with the code that only the window shows."""
     code = next(line.decode().split(": ")[1].strip() for line in program.stdout if line.startswith(b"If the page asks"))
     client.enter(code)
+    # This program has the settings of a new one, and would ask the model server of whoever runs the tests.
+    client.call("PATCH", "/api/settings", {"lmstudio_url": "http://127.0.0.1:9/v1"})
     return client
 
 

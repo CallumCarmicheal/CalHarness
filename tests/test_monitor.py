@@ -107,8 +107,10 @@ def test_programs_are_counted_with_what_they_started():
             and not table.find(names=["no such program"])
         )
     finally:
-        for pid in found:
-            psutil.Process(pid).kill()
+        # Never by `found`: that is what is tested here, and a mistake in it would end programs of the user.
+        for child in psutil.Process(started.pid).children(recursive=True):
+            child.kill()
+        started.kill()
         started.wait()
 
 

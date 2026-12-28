@@ -13,7 +13,10 @@ from server import users
 from server.app import create_app
 from server.config import Config
 
+from . import guard
 from .fake_lmstudio import create_fake
+
+guard.install()  # Before anything else: what no test may do to this computer.
 
 MAIL, PASSWORD = "me@example.com", "open sesame"
 users.ROUNDS = 4  # Hundreds of accounts are made here.

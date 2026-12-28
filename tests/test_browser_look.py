@@ -251,7 +251,7 @@ def test_thoughts_and_calls_can_be_edited(page, client):
 @pytest.mark.parametrize("width", [1600, 700])
 def test_nothing_is_wider_than_its_box(page, client, width):
     page.set_viewport_size({"width": width, "height": 800})
-    client.call("PATCH", "/api/plugins/forge", {"enabled": True})
+    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": "http://127.0.0.1:9"}})
     page.reload()
     choose_model(page, "fake-good")
     for name in ("Chat settings", "Session", "Appearance"):
@@ -692,7 +692,7 @@ def test_settings_over_the_whole_window(page):
 
 
 def test_what_folds_is_open_for_a_chat(page, client, forge):
-    client.call("PATCH", "/api/plugins/forge", {"enabled": True})
+    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"url": "http://127.0.0.1:9"}})
     chat = client.new_chat()
     client.send(chat, "hello")
     page.goto(f"{client.base}/#/chat/{chat}")
