@@ -128,7 +128,11 @@ class Client:
     async def close(self) -> None:
         await self.http.aclose()
 
-    def _keep(self) -> None:
+    def _keep(self, response: httpx2.Response | None = None) -> None:
+        for said in response.headers.get_list("set-cookie") if response else []:  # One from the file has no host, and would stay beside the new one or after it was taken back.
+            name = said.partition("=")[0].strip()
+            for c in [c for c in self.http.cookies.jar if c.name == name and not c.domain]:
+                self.http.cookies.jar.clear(c.domain, c.path, c.name)
         self.sessions.keep(self.address, {c.name: c.value for c in self.http.cookies.jar if c.value})
 
     @staticmethod
@@ -154,7 +158,7 @@ class Client:
         if response.status_code >= 400:
             raise self._problem(response)
         if "set-cookie" in response.headers:
-            self._keep()
+            self._keep(response)
         try:
             return response.json()
         except ValueError:
@@ -231,6 +235,11 @@ class Client:
         await self.call("POST", "/session", {"login": login, "password": password})
 
     async def sign_out(self) -> None:
-        await self.call("DELETE", "/session")
-        self.http.cookies.clear()
-        self._keep()
+        await self.call("DELETE", "/session")  # Its cookie goes with the answer. Others who are signed in here stay.
+
+    async def park(self) -> None:
+        """Makes room for someone else, and stays signed in."""
+        await self.call("POST", "/session/park")
+
+    async def resume(self, user: str) -> None:
+        await self.call("POST", "/session/resume", {"user": user})

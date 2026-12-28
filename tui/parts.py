@@ -24,8 +24,8 @@ from .fences import with_cards
 from .making import Making, running, titled
 from .pictures import Gallery, Shown, of_extras, of_part
 
-UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "folder": "▸", "open": "▾", "shut": "▸", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
-ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "folder": "+", "open": "-", "shut": "+", "made": "*", "block": "#", "note": ">", "next": ">", "me": ">", "sep": "-", "busy": "|/-\\"}
+UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "folder": "▸", "open": "▾", "shut": "▸", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "robot": "◆", "dots": "┊", "left": "«", "right": "»", "list": "≡", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
+ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "folder": "+", "open": "-", "shut": "+", "made": "*", "block": "#", "note": ">", "next": ">", "me": ">", "sep": "-", "robot": "@", "dots": ":", "left": "<", "right": ">", "list": "=", "busy": "|/-\\"}
 MOST = 200  # Lines of one result. More is seen in the browser.
 
 

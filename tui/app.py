@@ -21,11 +21,9 @@ from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
-from textual.widgets import Markdown, OptionList, Static
-from textual.widgets.option_list import Option
+from textual.widgets import Markdown, Static
 
 from .acting import AGAIN, Suggest, counted
-from .around import Around
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
@@ -36,17 +34,16 @@ from .options import KEYS, Options, folder
 from .parts import ASCII, Log, MessageView, UNICODE
 from .live import Lives
 from .pictures import Pictures
-from .places import place_name, tree
+from .places import place_name
+from .sidebar import BESIDE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
-from .windows import Choices, Choose, Line, Look, Palette, SignIn, Write
+from .windows import Choose, Line, Look, Palette, SignIn, Write
 
-ROOMY = 100  # From this width the list of chats is shown by itself.
-BESIDE = 72  # Below this it covers the chat.
 PHASES = {"waiting": "Waiting for the model", "thinking": "Thinking", "writing": "Writing", "calling": "Preparing a tool call", "approval": "Waiting for your answer", "checking": "Checking a tool call", "tool": "Using a tool", "compacting": "Making room"}
 STOPPED = {"user": "you paused it", "stopped": "a reply was stopped", "error": "a reply failed", "restart": "CalHarness was restarted", "made": "pictures are being made"}
 
 
-class Terminal(Around):
+class Terminal(Siding):
     CSS_PATH = "style.tcss"
     TITLE = "CalHarness"
     ENABLE_COMMAND_PALETTE = False
@@ -70,7 +67,6 @@ class Terminal(Around):
         self.new: dict[str, Any] = {}  # What the next new chat gets: model, approval, temporary.
         self.drafts: dict[str | None, tuple[str, list[Any], dict[str, Any]]] = {}  # Text, files, and how much of each.
         self.recent: list[str] = []
-        self.side: bool | None = None  # Shown or hidden by hand.
         self.chord = ""
         self.leaving = 0.0
         self.trouble = ""  # Why nothing comes from the server.
@@ -82,13 +78,13 @@ class Terminal(Around):
         self.fresh = False
         self.started = time.monotonic()
         self.frame = 0
-        self.shown_rows: list[Any] = []
         self.live = self.edged = False
         self.pictures = Pictures(self)
         self._begin_work()
         self._begin_pages()
         self._begin_cards()
         self._begin_around()
+        self._begin_side()
         self._begin_inside()
         self.lives = Lives(self)
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
@@ -135,6 +131,7 @@ class Terminal(Around):
         self.animation_level = "full" if o["animation"] else "none"
         body, main, side, box = self.main.query_one("#body"), self.main.query_one("#main"), self.main.query_one("#side"), self.main.query_one(Box)
         side.set_class(o["chats_side"] == "right", "right")
+        self.main.query_one(Right).set_class(o["chats_side"] == "right", "left")
         main.set_class(o["align"] == "centre", "centre")
         for name in ("bar", "card", "plain"):
             main.set_class(o["messages"] == name, name)
@@ -160,33 +157,9 @@ class Terminal(Around):
         for widget in self.main.query_one("#under").children:  # The box takes the whole width, unless it stands in the middle below the chat.
             widget.styles.max_width = most if self.options["align"] == "centre" else None
 
-    def fit(self) -> None:
-        """What has room in this size of the window."""
-        side, width = self.main.query_one("#side"), self.size.width
-        usual = {"shown": width >= BESIDE, "hidden": False}.get(self.options["chats"], width >= ROOMY)
-        shown = usual if self.side is None else self.side
-        side.set_class(shown, "shown")
-        over = shown and width < BESIDE
-        side.set_class(over, "over")
-        side.styles.width = "100%" if over else min(self.options["chats_width"], max(20, width // 2))
-        self.main.query_one("#main").display = not over
-        for card in self.main.query(AskCard):
-            card.fit(self.size.height)
-        self.call_after_refresh(self.draw_list)
-
-    def on_resize(self) -> None:
-        self.call_later(self._resized)  # Textual takes over the new size after this.
-
-    def _resized(self) -> None:
-        if self.main.query("#side"):
-            self.fit()
-            self.say()
-
     def compose(self) -> ComposeResult:
         with Horizontal(id="body"):
-            with Vertical(id="side"):
-                yield Static(id="side-title")
-                yield Choices(id="list")
+            yield Side(id="side")
             with Vertical(id="main"):
                 yield Static(id="title")
                 with Vertical(id="talk"):
@@ -203,6 +176,7 @@ class Terminal(Around):
                     yield Offers()
                     yield Box()
                 yield Static(id="status")
+            yield Right(id="right")
 
     def on_mount(self) -> None:
         self.main.query_one(Log).display = False
@@ -214,6 +188,7 @@ class Terminal(Around):
         self.connect()
         self.set_interval(0.1, self.tick)
         self.set_interval(0.5, self.lives.tick)
+        self.set_interval(3, self.look_at_tasks)
 
     def tell(self, text: Any, bad: bool = False) -> None:
         self.notify(clean(text), severity="error" if bad else "information", timeout=8 if bad else 4, markup=False)
@@ -230,13 +205,21 @@ class Terminal(Around):
                     self.trouble = ""
                     self.say()
                     offered = False
+                    if (some := me.get("waiting") or []) and not self.someone:
+                        who = await self.push_screen_wait(Choose("Who goes on?", "They are still signed in here.", [*((w["id"], one_line(w["name"], 60)) for w in some), ("", "Someone else")]))
+                        if who is None:
+                            return self.exit(0)
+                        if who:
+                            await self.client.resume(who)
+                            continue
+                        self.someone = True
                     what = await self.push_screen_wait(SignIn(self.client, bool(me["setup"])))
                     if what == "server":
                         await self.other_server()
                     elif not what:
                         return self.exit(0)
                     continue
-                self.me = me["user"]
+                self.me, self.waiting, self.looking = me["user"], me.get("waiting") or [], bool(me.get("looking"))
                 self.settings, status, places = await asyncio.gather(self.client.call("GET", "/settings"), self.client.call("GET", "/status"), self.client.call("GET", "/workspaces"))
                 self._take_status(status)
                 self.workspaces = places["workspaces"]
@@ -259,7 +242,7 @@ class Terminal(Around):
                     if picked == "start":
                         self._start_server()
                 await asyncio.sleep(1)
-        self.trouble, self.live = "", True
+        self.trouble, self.live, self.someone = "", True, False
         if self.moved:
             self.moved = False
             try:
@@ -307,6 +290,7 @@ class Terminal(Around):
         """Nothing of one server is shown or sent to another."""
         self.live, self.trouble, self.me, self.settings = False, "", {}, {}
         self.back_to(0)
+        self.leave_side()
         self.chats, self.plugins, self.workspaces, self.models, self.recent, self.files, self.library = [], [], [], [], [], [], []
         self.library_of, self.workspace_id, self.wanted, self.last, self.marks, self.new = ("", 0.0), "", None, False, {}, {}
         for kept in (self.drafts, self.kept_drafts, self.asked, self.cards, self.link_passwords, self.asides, self.picked):
@@ -321,7 +305,8 @@ class Terminal(Around):
         self.drafts.clear()
         self.draw_list()
 
-    moved = False
+    moved = someone = looking = False  # Someone: a user who is not signed in here yet is to sign in.
+    waiting: list[dict[str, Any]] = []
 
     @work(exclusive=True, group="connect")
     async def change_server(self) -> None:
@@ -444,7 +429,7 @@ class Terminal(Around):
             self.redraw.set()
         self.fetch_draft()
         self.say()
-        if not isinstance(self.main.focused, OptionList) or self.main.focused.id != "list" or self.size.width < BESIDE:
+        if self.aside_list is None or self.size.width < BESIDE:
             box.focus()
 
     @work(exclusive=True, group="follow")
@@ -496,6 +481,7 @@ class Terminal(Around):
             log = found.first()
             if fresh:
                 self.fresh = False
+                self.draw_list()
             path = self.chat.path
             try:
                 if fresh or "all" in dirty:
@@ -650,52 +636,6 @@ class Terminal(Around):
 
     # --- the list of chats ---
 
-    def rows(self) -> list[tuple[str, Any, int]]:
-        return tree(self.workspace, self.chats, self.folded_places)
-
-    def draw_list(self) -> None:
-        found = self.main.query("#side.shown #list")
-        if not found:
-            return
-        rows, room = found.first(OptionList), max(10, self.main.query_one("#list").size.width - 2)
-        want: list[Any] = [(room, self.theme, self.options["symbols"], tuple(self.look.values()))]
-        options: list[Option] = []
-        for kind, what, deep in self.rows():
-            before = "  " * min(deep, max(0, room // 2 - 8) // 2)  # A deep folder leaves room for its names.
-            left = room - len(before) - 2
-            if kind == "head":
-                want.append(what)
-                options.append(Option(Content.styled(one_line(what, room), "$muted bold"), disabled=True))
-            elif kind == "place":
-                count, sign = str(what["count"] or ""), self.signs["open" if what["open"] else "shut"]
-                name = Content(one_line(what["name"])).truncate(max(1, left - len(count) - 1), ellipsis=True, pad=True).plain
-                want.append((what["id"], name, count, sign, deep))
-                options.append(Option(Content.assemble((f"{before}{sign} ", "$muted"), (name, "$ink bold" if "path" in what else "$ink"), (f" {count}", "$muted")), id=f"place:{what['id']}"))
-            else:
-                c = what
-                sign, colour = (self.signs["ask"], "$accent bold") if c.get("needs_answer") else (self.signs["run"], "$accent") if c.get("running") else (" ", "")
-                title = Content(one_line(c["title"])).truncate(left, ellipsis=True, pad=True).plain
-                want.append((c["id"], title, sign, deep, c["id"] == self.chat_id))
-                options.append(Option(Content.assemble(before, (f"{sign} ", colour), (title, "$accent" if c["id"] == self.chat_id else "$ink")), id=c["id"]))
-        self.main.query_one("#side-title", Static).update(Content(one_line((self.workspace or {}).get("name") or "Chats", room)))
-        if want == self.shown_rows:
-            return
-        self.shown_rows = want
-        old, top = rows.get_option_at_index(rows.highlighted).id if rows.highlighted is not None else None, rows.scroll_y
-        rows.clear_options()
-        rows.add_options(options)
-        stay = old if rows.has_focus else self.chat_id
-        rows.highlighted = next((i for i, x in enumerate(options) if x.id and x.id == stay), None)
-        if rows.has_focus:
-            rows.scroll_to(y=top, animate=False)
-
-    @on(OptionList.OptionSelected, "#list")
-    def _picked(self, event: OptionList.OptionSelected) -> None:
-        if (id := event.option_id or "").startswith("place:"):
-            return self.fold_place(id.removeprefix("place:"))
-        self.open(event.option_id)
-        self.main.query_one(Box).focus()
-
     # --- keys ---
 
     async def on_event(self, event: events.Event) -> None:
@@ -725,6 +665,8 @@ class Terminal(Around):
             return False
         if key == "f2" and not self.live:
             self.change_server()
+            return True
+        if self._side_key(key):
             return True
         if self.pages and self._page_key(key):
             return True
@@ -763,11 +705,8 @@ class Terminal(Around):
             card.query_one("#ask-reason").display = False
             card.query_one("#ask-choices").focus()
             return True
-        if self.side and self.size.width < BESIDE or self.main.focused is not None and self.main.focused.id == "list":
-            if self.size.width < BESIDE:
-                self.side = None
-                self.fit()
-            box.focus()
+        if self.main.query("Side.over, Right.over"):
+            self.leave_side()
             return True
         return False
 
@@ -800,7 +739,7 @@ class Terminal(Around):
             return True
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
-            "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
+            "chats": self.toggle_side, "to_lists": self.go_side, "right": lambda: self.toggle_side(True), "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
             "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures, "library": self.open_library, "made": self.open_made, "cards": self.open_cards, "steps": self.open_steps, "menu": self.open_menu, "inside": self.go_inside,
             "settings": self.open_settings, "tools": lambda: self.run_command("tools"), "tasks": self.open_tasks, "agents": self.open_agents,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
@@ -827,17 +766,8 @@ class Terminal(Around):
         self.say_around()
         self.keep_draft()
 
-    def toggle_side(self) -> None:
-        shown = self.main.query_one("#side").has_class("shown")
-        self.side = not shown
-        self.fit()
-        if self.side:
-            self.main.query_one("#list").focus()
-        else:
-            self.main.query_one(Box).focus()
-
     def beside(self, way: int) -> None:
-        ids = [c["id"] for kind, c, _ in tree(self.workspace, self.chats, set()) if kind == "chat"]  # Also in folders that are folded.
+        ids = [r.id for r in listed(self.workspace, self.chats, self.is_recent, set(), {}, None, time.time() * 1000) if r.kind == "chat"]  # Also in folders that are folded.
         if ids:
             at = ids.index(self.chat_id) + way if self.chat_id in ids else 0 if way > 0 else -1
             self.open(ids[at % len(ids)])
@@ -1083,6 +1013,7 @@ class Terminal(Around):
             Command("look", group, "Look and layout", self.change_look, keys=o.key("look"), words="theme colours colors appearance settings dark light", slash=["look", "theme"]),
             Command("keys", group, "Keys", self.show_keys, words="shortcuts keyboard bindings", slash=["keys"]),
             Command("chat-list", group, "Show or hide the list of chats", self.toggle_side, keys=o.key("chats"), words="sidebar", quiet=True, slash=["chats"]),
+            Command("right-list", group, "Show or hide the list at the right", lambda: self.toggle_side(True), keys=o.key("right"), hint="Library, images, sub-agents, tasks", words="sidebar rail panel", quiet=True, slash=["side"]),
             Command("editor", group, "Write in your own editor", self.edit_outside, keys=o.key("editor"), words="vim nano code", quiet=True, slash=["editor"]),
             *([Command("library", group, "Library", self.open_library, keys=o.key("library"), words="files folders texts knowledge base documents deleted", slash=["library"]), Command("made", group, "Generated images", self.open_made, keys=o.key("made"), words="pictures made plugins forge photos", slash=["generated", "made"])] if self.workspace_id else []),
             *([Command("cards", group, "Cards of plugins", self.open_cards, keys=o.key("cards"), words="forge image generate prompt form panel", slash=["card", "cards"])] if self.card_labels and self.chat_id else []),
@@ -1223,6 +1154,7 @@ class Terminal(Around):
         def change(key: str, value: Any) -> None:
             self.options.set(key, value)
             self.side = None if key == "chats" else self.side
+            self.right = None if key == "right" else self.right
             self.dress()
             if key in ("thoughts", "tools", "show_model", "visuals", "symbols", "pictures", "picture_height", "letter_width", "live", "moving"):
                 self.fresh = True

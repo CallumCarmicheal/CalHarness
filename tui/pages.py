@@ -1083,8 +1083,11 @@ class Paging(Acting):
         chat, o = self.chat.info, self.options
         width = line.content_size.width or self.size.width
         made = any(e.get("images") or e["status"] == "running" for m in self.chat.path for e in m.get("extras") or [])
-        links = [("Library", "library"), *([("Images", "made")] if made or isinstance(self.page, Made) else [])] if o["page_links"] and self.workspace_id and width >= 60 else []
-        right = sum(len(n) + 3 for n, _ in links)
+        side, beside = self.shown_list(), self.shown_list(True)  # A list that is hidden has a button for the mouse here.
+        sign = self.signs["list"]
+        links = [] if beside else [("Library", "library"), *([("Images", "made")] if made or isinstance(self.page, Made) else [])] if o["page_links"] and self.workspace_id and width >= 60 else []
+        right = sum(len(n) + 3 for n, _ in links) + (0 if beside or not self.live else len(sign) + 3)
+        width -= 0 if side or not self.live else len(sign) + 2
         arrow = " > " if o["symbols"] == "ascii" else " › "
         names = [chat["title"] if chat else "New chat" if self.pages else "", *(p.title for p in self.pages)]
         names = path_line(names, max(10, width - right), arrow) if any(names) else names
@@ -1092,10 +1095,13 @@ class Paging(Acting):
         for n, name in enumerate(names):
             last = n == len(names) - 1
             out += Content.styled(name, "$ink" if last and self.pages else "$muted") if last else Content.styled(name, Style.from_meta({"@click": f"app.back_to({n})"})) + Content.styled(arrow, "$muted")
-        if links:
+        if right:
             out += Content(" " * max(1, width - out.cell_length - right + 3))
-        for n, (name, what) in enumerate(links):
-            out += Content("   " if n else "") + Content.styled(name, Style.from_meta({"@click": f"app.open_page('{what}')"}))
+        ends = [(name, f"app.open_page('{what}')") for name, what in links] + ([] if beside or not self.live else [(sign, "app.toggle_list(True)")])
+        for n, (name, what) in enumerate(ends):
+            out += Content("   " if n else "") + Content.styled(name, Style.from_meta({"@click": what}))
+        if not side and self.live:
+            out = Content.styled(sign, Style.from_meta({"@click": "app.toggle_list(False)"})) + Content("  ") + out
         if out != getattr(self, "_path", None):
             self._path = out
             line.update(out)
@@ -1159,7 +1165,7 @@ class Paging(Acting):
 
     def open_menu(self: Any) -> None:
         """The same as the right button, for what is chosen."""
-        if self.main.focused is not None and self.main.focused.id == "list":
+        if self.aside_list is not None:
             self.chat_menu()
         elif self.page:
             self.page_menu()
@@ -1173,12 +1179,12 @@ class Paging(Acting):
     @on(Choices.Menu)
     def _row_menu(self: Any, event: Choices.Menu) -> None:
         event.stop()
-        self.chat_menu(event.at) if event.rows.id == "list" else self.page_menu(event.at)
+        self.chat_menu(event.at) if event.rows.id in ("list", "right-list") else self.page_menu(event.at)
 
     @on(Choices.Tick)
     def _row_tick(self: Any, event: Choices.Tick) -> None:
         event.stop()
-        if self.page and event.rows.id != "list":
+        if self.page and event.rows.id not in ("list", "right-list"):
             self.page.key("space")
 
     def go_to_chat(self: Any, id: str) -> None:
@@ -1187,8 +1193,7 @@ class Paging(Acting):
 
     def chat_menu(self: Any, at: Offset | None = None) -> None:
         """For a row of the list of chats, whichever chat is open."""
-        rows = self.main.query_one("#list", Choices)
-        id = rows.get_option_at_index(rows.highlighted).id if rows.highlighted is not None else None
+        id = self.chosen_in_list()
         if not (c := next((c for c in self.chats if c["id"] == id), None)):
             return
 
@@ -1200,11 +1205,12 @@ class Paging(Acting):
                 self.run_worker(rename(said.strip()))
 
         self.push_screen(Menu([
-            Command("open", "", "Open", lambda: self.open(id), keys="O"),
+            Command("open", "", "Open", lambda: self.pick_row(id), keys="O"),
             Command("rename", "", "Rename…", lambda: self.push_screen(Line("Rename this chat", c["title"]), named), keys="R"),
             Command("pin", "", "Unpin" if c["pinned"] else "Pin", lambda: self.do("PATCH", f"/chats/{id}", {"pinned": not c["pinned"]}), keys="P"),
             Command("move", "", "Move to…", lambda: self.move_chat(c), keys="V"),
             Command("share", "", "Share…", lambda: self.share_chat(c), keys="S", off="" if (c.get("level") or "own") == "own" else "Only its owner can share it."),
+            *self.more_of_chat(c),
             *(self.step_commands("chat", group="") if id == self.chat_id else []),
             Command("browser", "", "Open in the browser", lambda: self.open_url(f"{self.client.address}/#/chat/{id}"), keys="B"),
             Command("delete", "", "Delete…", lambda: self.delete(c), keys="X"),

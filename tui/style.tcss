@@ -4,14 +4,27 @@ Screen { background: $bg; color: $ink; layers: base over; }
 #main { width: 1fr; height: 1fr; }
 
 /* The list of chats */
-#side { width: 32; height: 1fr; background: $side; padding: 0 1; display: none; }
-#side.shown { display: block; }
-#side.over { layer: over; position: absolute; width: 100%; height: 100%; }
+#side, #right { width: 32; height: 1fr; background: $side; padding: 0 1; display: none; }
+#side.shown, #right.shown { display: block; }
+#side.over, #right.over { layer: over; position: absolute; width: 100%; height: 100%; }
 #side.right { dock: right; }
-#side-title { height: 1; margin: 0 0 1 0; padding: 0 1; color: $muted; }
-#list { height: 1fr; background: transparent; border: none; padding: 0; scrollbar-size-vertical: 1; }
-#list > .option-list--option-highlighted, #list:focus > .option-list--option-highlighted { background: $hover; color: $ink; text-style: none; }
-#list > .option-list--option-disabled { color: $muted; }
+#right.left { dock: left; }
+Side > Buttons, Right > Buttons { height: 1; width: 100%; text-wrap: nowrap; }
+#side-place { margin: 1 0 0 0; background: $raised; }
+#side-find { height: 1; margin: 1 0; padding: 0 1; border: none; background: $raised; }
+#side-find:focus { background: $hover; }
+#side-view { margin: 0 0 1 0; }
+.finding #side-view { display: none; }
+#right-top { margin: 0 0 1 0; }
+#side-hint { display: none; height: auto; max-height: 3; padding: 0 1; margin: 1 0 0 0; color: $muted; link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
+#side.keys #side-hint { display: block; }
+#side-foot { margin: 1 0 0 0; }
+.-low #side-view, .-low #side-hint { display: none; }
+.-low #side-place, .-low #side-find, .-low #side-foot { margin: 0; }
+#list, #right-list { height: 1fr; background: transparent; border: none; padding: 0; scrollbar-size-vertical: 1; }
+#list > .option-list--option-highlighted, #list:focus > .option-list--option-highlighted, #right-list:focus > .option-list--option-highlighted { background: $hover; color: $ink; text-style: none; }
+#right-list > .option-list--option-highlighted { background: transparent; text-style: none; }
+#list > .option-list--option-disabled, #right-list > .option-list--option-disabled { color: $muted; }
 
 /* Pages in the place of the chat, and the path to them */
 #title, .page-hint, #made-of { link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }

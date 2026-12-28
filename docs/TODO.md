@@ -568,11 +568,7 @@ Four suggestions of what to do next, made from the user's recent chats while not
 "An intuitive CLI version of this harness that does its best to retain all the features possible. As much 1:1 feature parity as possible."
 
 Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins, visual replies and live HTML. Everything there works by keyboard alone and also by mouse.
-- [ ] **A better list of chats at the left, as on the page** (asked for on 28 Dec 2026). Each part by keyboard alone and by mouse:
-  - Top: the workspace with its menu (the workspaces with how many chats they have, all workspaces, a new one; in this one: new folder, add a mount, mounts and settings, share), a new chat, folding the list away, search, and "Folders / Recent".
-  - Middle: "Today", "Yesterday" and so on, how long ago each chat was at the right, mounts, folders in folders. A chat with agents has their number before its name, and they stand below it on a dotted line, each with its own time.
-  - Bottom: the user with their menu (account, admin center, switch user, add a user, sign out), settings, and whether the model server answers.
-  - A list at the right side too, as the page has one: Library, generated images, agents, tasks.
+- [ ] The list of chats: dragging a chat or a folder into another with the mouse, as on the page. "Move to…" in its menu does it today.
 - [ ] Left of step 3: own texts of plugins and servers.
 - [ ] Compressing a picture from the terminal (`POST /api/media/{name}/compress`): in the menu of a picture and of the Library, and its size there. Saving one gives it the right ending already.
 - [ ] Step 4, "To see": monitor, admin center.

@@ -29,6 +29,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
 | `moving.py` | The frames of pictures that move, each made once |
 | `live.py`, `engine.py` | Live HTML and SVG: when a block runs and what it shows, and the process it runs in |
+| `sidebar.py` | The two lists beside the chat |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
 | `ask.py` | One question without the screen |
 
@@ -40,7 +41,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 **Pages of plugins**: `Ctrl+X Z`, Ctrl+P, `/forge:sets`, the menu of a card or of the open chat. Forge's saved sets are the first: "Chat name › Saved sets › Weathers". Enter goes a step further, and each row has letters for its own buttons, X for the one that takes away, which asks first. What a plugin writes for the user goes below what is in the message box. The page of a workspace has those that belong to it.
 **Menus**: `Shift+F10`, `Ctrl+X X` or the right button of the mouse, on messages, pictures, chats of the list and everything on a page. Each row has the letter that does the same without the menu.
 **Since step 3**, each a page with the same keys as a card, where a slash finds a row:
-- **The list of chats** shows mounts and folders inside each other. Enter or a click folds one, and its menu makes a chat or a folder in it, renames, moves, shares and removes it. `/folder`, `/move`, `/mount`, `/place` for the workspace with its prompt, model, mounts, Library and password.
+- **Folders and mounts**: the menu of one makes a chat or a folder in it, renames, moves, shares and removes it. `/folder`, `/move`, `/mount`, `/place` for the workspace with its prompt, model, mounts, Library and password.
 - **`Ctrl+X S` or `/settings`**: everything the user can set, and on a second tab what this chat does its own way (`/chat-settings`). Z goes back to the general value. A slash finds a setting wherever it stands. Plugins are there with all their settings, also lists such as Forge's presets, whose entries are pages of their own. So are the account and About.
 - **`Ctrl+X W` or `/tools`**: servers on and off, each tool's permission and how long it waits, a new server from a command, an address or JSON, and what LM Studio has. **`/models`** loads and unloads.
 - **`Ctrl+X H` or `/agents`**, **`Ctrl+X J` or `/tasks`**, **`/memories`**: what works beside the chat, with a way to each, and to stop, start or leave it out.
@@ -55,6 +56,12 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 **Pictures in the making** stand below their reply: how far each is, how long it still takes, and its preview, which goes on in the large view and becomes the picture there. "Stop" is a click, or `Ctrl+X G` and S; T makes one that did not work once more. The terminal asks once a second, and only while the line can be seen. Previews stay in memory, the last two of each.
 
 **Another server**: F2 or a click on "Change" while signing in, and also when nobody answers. The address is kept once somebody signed in there, in `server.json` beside the options. `--server`, or a `CALHARNESS_URL` that was changed since, counts more. Nothing of one server is shown on another.
+
+**The list of chats** (`Ctrl+B`) is built as on the page. At the top a new chat, the workspace with its menu, search in this workspace, and "Folders" or "Recent". Then pinned chats, mounts, folders in folders, and the others by day, each with how long ago it was. A chat with sub-agents has their number before its name, and up to three stand below it on a dotted line. At the bottom the user with their menu, the settings, and a dot that says whether the model server answers. `Ctrl+X B` goes into it: ↑ ↓ reach every part, → and ← unfold and fold, Enter opens, and the letters stand at its end (N new, W workspace, / find, R recent, M menu, U you, S settings). What is folded is kept in `folds.json` beside the options.
+
+**The list at the other side** (`Alt+B`, `/side`) has the Library, generated images, what the model sees, cards, the sub-agents of this chat and what runs. By itself it shows from 160 columns; `/look` has both lists. Where one is hidden, a ≡ at that end of the first line shows it. `Ctrl+X B` goes from one list to the other and back to the message.
+
+**Switching users**: the one who leaves is signed out, or stays signed in here and comes back without a password. It asks each time.
 
 **Not there yet**: own texts of plugins and servers, the monitor, the admin center. What stays with the browser: `Ctrl+X O` opens the chat there.
 

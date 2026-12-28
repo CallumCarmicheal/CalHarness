@@ -38,7 +38,7 @@ async def command(s: Screen, text: str) -> None:
 
 
 async def line(s: Screen, text: str) -> None:
-    await s.until(lambda: s.app.screen.query(Input) and not s.app.screen.query("#find"), "the line")
+    await s.until(lambda: len(s.app.screen_stack) > 1 and s.app.screen.query(Input) and not s.app.screen.query("#find"), "the line")
     s.app.screen.query_one(Input).value = text
     await s.press("enter")
 
@@ -120,7 +120,7 @@ def test_folders_by_keyboard(client):
         await told(s, "Moved")
         s.app.main.query_one("#list").focus()
         rows = s.app.main.query_one("#list", Choices)
-        await s.press("home")
+        await s.press("home", "down")  # Below the heading, which folds too.
         await s.until(lambda: rows.get_option_at_index(rows.highlighted).id == f"place:{f['id']}", "the folder")
         await s.press("enter")
         await s.shows("▸ Garden")

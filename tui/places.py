@@ -15,7 +15,7 @@ from .client import Failed
 from .commands import Command
 from .forms import Form
 from .steps import Stepping
-from .windows import Choices, Choose, Line, Menu, Palette
+from .windows import Choose, Line, Menu, Palette
 
 LEVELS = ["read", "interact", "full", "own"]
 FLAGS = [("r", "Read", "List folders, read files and search in them"), ("w", "Write", "Create and change files without asking. You are still asked about deleting, and about files such as .env"),
@@ -318,8 +318,6 @@ class Browse(Form):
 class Placing(Stepping):
     """The part of Terminal that knows where chats are."""
 
-    def _begin_places(self: Any) -> None:
-        self.folded_places: set[str] = set()
 
     async def placed(self: Any, method: str, path: str, body: Any = None, said: str = "") -> Any:
         """A change of workspaces, mounts or folders. What came of it shows in the list."""
@@ -475,10 +473,6 @@ class Placing(Stepping):
 
     # --- the list ---
 
-    def fold_place(self: Any, id: str) -> None:
-        self.folded_places ^= {id}
-        self.draw_list()
-
     def place_menu(self: Any, id: str, at: Offset | None = None) -> None:
         w = self.workspace
         it = next((x for x in [*(w or {}).get("mounts", []), *(w or {}).get("folders", [])] if x["id"] == id), None)
@@ -505,10 +499,6 @@ class Placing(Stepping):
     def show_place(self: Any, w: dict[str, Any], it: dict[str, Any]) -> None:
         self.back_to(0)
         self.open_place(w, it)
-
-    def chosen_in_list(self: Any) -> str:
-        rows = self.main.query_one("#list", Choices)
-        return (rows.get_option_at_index(rows.highlighted).id or "") if rows.highlighted is not None and rows.option_count else ""
 
     def chat_menu(self: Any, at: Offset | None = None) -> None:
         if (id := self.chosen_in_list()).startswith("place:"):

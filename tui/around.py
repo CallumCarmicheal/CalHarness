@@ -118,7 +118,6 @@ class Around(Inside):
     """The part of Terminal that opens these pages."""
 
     def _begin_around(self: Any) -> None:
-        self._begin_places()
         self.shared_options: dict[str, Any] = dict(START)
         self.link_passwords: dict[str, str] = {}  # Of the links made since the start. They are kept nowhere else.
 
@@ -181,7 +180,10 @@ class Around(Inside):
     def open_agents(self: Any) -> None:
         if not self.chat.info:
             return self.tell("Open a chat first.")
-        self.go_only(Agents(self.workspace_id, self.chat.info.get("parent_id") or self.chat_id))
+        self.show_agents(self.chat.info.get("parent_id") or self.chat_id)
+
+    def show_agents(self: Any, chat: str) -> None:
+        self.go_only(Agents(self.workspace_id, chat))
 
     def open_tasks(self: Any) -> None:
         self.go_only(Tasks(self.workspace_id))

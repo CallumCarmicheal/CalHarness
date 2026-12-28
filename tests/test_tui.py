@@ -453,7 +453,8 @@ def test_every_size_of_the_window(client):
             assert s.app.query_one("#status").region.bottom <= height
             assert all(len(row) <= width for row in s.text().split("\n"))
             assert s.app.query_one("#side").has_class("shown") == (width >= 100), width
-            assert box.region.right >= width - 2, (width, box.region)  # It takes all the room there is.
+            assert s.app.query_one("#right").has_class("shown") == (width >= 160), width
+            assert box.region.right >= width - 2 - (34 if width >= 160 else 0), (width, box.region)  # It takes all the room there is.
             for opened in (Look(s.app.options, lambda *_: None), Palette(s.app.commands()), Line("A title", note="A note")):
                 s.app.push_screen(opened)
                 await s.pilot.pause()
