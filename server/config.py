@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import os
+import platform
 import re
+import sys
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 
@@ -44,6 +48,36 @@ def place(path: str) -> Path:
 def env(key: str, default: str) -> str:
     """What was set for this one start counts more than the .env file. Empty is the same as not set."""
     return os.environ.get(key) or read_env(env_file()).get(key) or default
+
+
+def origin(key: str) -> str:
+    """Where a setting comes from, for the start."""
+    here, there = os.environ.get(key), read_env(env_file()).get(key)
+    if here:
+        return "set before the start" + (f", which counts more than {there} in the .env file" if there and there != here else "")
+    return "from the .env file" if there else "the usual one"
+
+
+def about_start(config: Config) -> list[str]:
+    """What this start goes by: its folders, and every setting that is not the usual one. Called before anything is made in the data folder."""
+    file, db = env_file(), config.db_path
+    named = "CALHARNESS_ENV" if os.environ.get("CALHARNESS_ENV", "").strip() else "the usual one"
+    rows = [
+        ("Program", str(ROOT)), ("Python", f"{platform.python_version()}, {sys.executable}"),
+        ("Settings", f"{file} ({named}{'' if file.is_file() else ', not there'})"),
+        ("Data", f"{config.data_dir.resolve()} ({origin('CALHARNESS_DATA')})"),
+    ]
+    if db.is_file():
+        rows.append(("Database", f"{db.name}, {db.stat().st_size / 1e6:,.1f} MB, last changed {datetime.fromtimestamp(db.stat().st_mtime):%d %b %Y %H:%M}"))
+    else:
+        rows.append(("Database", f"There is no {db.name} in that folder, so this starts with a new and empty one."))
+        with contextlib.suppress(OSError):
+            rows += [("", f"There is one in {p.parent}") for p in sorted(config.data_dir.resolve().parent.glob(f"*/{db.name}"))[:5]]
+    # Whom it signs in is nobody's business who sees this text.
+    given = {k: v for k, v in {**read_env(file), **{k: v for k, v in os.environ.items() if v}}.items() if k.startswith("CALHARNESS_") and v and k not in ("CALHARNESS_ENV", "CALHARNESS_DATA")}
+    rows += [(k, f"{'(not shown)' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') else v} ({'set before the start' if k.startswith('CALHARNESS_AUTO_LOGIN_USER') and os.environ.get(k) else origin(k)})") for k, v in sorted(given.items())]
+    wide = max(len(name) for name, _ in rows)
+    return [f"  {name:<{wide}}  {text}" for name, text in rows]
 
 
 def port() -> int:

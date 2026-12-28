@@ -728,7 +728,7 @@ again only when the chat is compacted, moves to another place, or the user asks 
   the same for as long as the chat lives. A copy of a chat keeps `created_at` for that reason. Unknown names stay as they were written.
 
 ## Settings before the start, and releases
-- `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `CALHARNESS_ENV` names another file, which then counts in place of this one, and paths in it start in its folder (`place`), also `data`. `.env.example` is the version for others.
+- `.env` in the main folder: `CALHARNESS_PORT` and `CALHARNESS_DATA`. What the start itself sets counts more. `CALHARNESS_ENV` names another file, which then counts in place of this one, and paths in it start in its folder (`place`), also `data`. `.env.example` is the version for others. The start prints which file, data folder and database it goes by and where each setting comes from (`about_start`), and names other databases beside a data folder that has none.
 - `publish.bat` builds the page and runs `scripts/publish.py`, which packs a fixed list of files into `release/CalHarness-<version>-<commit>.zip`, with its files at
   the top and no folder around them. The version is in `web/package.json`. `-changed` at the end means that files were not committed. The release carries
   `server/release.json`, which the About section shows. Without it `server/version.py` asks git, once at the start. It stops if it finds the builder's name in a path, their mail address, or data. **A new folder that the app needs must be added to its list.**
