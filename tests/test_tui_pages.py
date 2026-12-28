@@ -244,6 +244,10 @@ def test_several_files_at_once(client):
         s.app.open_library()
         await s.shows("old.txt")
         await go_to(s, "old.txt")
+        s.app.page.query_one(Choices).highlighted = 0
+        s.app.page.query_one(Choices).highlighted = [w["path"] if k == "item" else w for k, w in s.app.page.shown].index("old.txt")
+        s.app.page.fill()  # News from the server right after a key.
+        assert s.app.page.chosen[1]["path"] == "old.txt"
         await s.press("space")
         await go_to(s, "todo.txt")
         await s.press("space")

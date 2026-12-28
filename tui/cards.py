@@ -40,6 +40,9 @@ def stepped(f: dict[str, Any], way: int) -> Any:
     """The value one step further, or KEEP."""
     if f["kind"] == "switch":
         return not f["value"]
+    if f["kind"] == "picture":  # The first one counts most, so another becomes the first.
+        have = list(f["value"] or [])
+        return have[way:] + have[:way] if len(have) > 1 else KEEP
     if f["kind"] in ("choice", "tabs"):
         values = [o["value"] for o in f.get("options") or [] if not o.get("off")]
         if not values:
@@ -278,7 +281,7 @@ class Card(Page):
         if e["kind"] == "pictures":
             return Content.styled("   ".join(f"{signs['picture']} {one_line(p['label'] or p['tag'], 60)}" for p in e.get("pictures") or []) or "No pictures", "$muted")
         if e["kind"] == "tabs":
-            return Content("   ").join([Content.styled(one_line(o["label"], 40), "$muted strike" if o.get("off") else "$accent bold underline" if o["value"] == e["value"] else "$muted").stylize(Style.from_meta({"option": o["value"]})) for o in e.get("options") or []])
+            return Content("   ").join([Content.styled(one_line(o["label"], 40), "$muted strike" if o.get("off") else "$accent bold underline" if o["value"] == e["value"] else "$muted").stylize(Style.from_meta({"option": o["value"]})) + Content.styled(f" ({one_line(o['hint'], 40)})" if o.get("hint") else "", "$muted") for o in e.get("options") or []])
         text = Content(e.get("text", ""))  # Marks count the letters as they came, so it is cleaned piece by piece.
         out, last, tone = Content(""), 0, TONES.get(e.get("tone", ""), "$ink")
         for start, end, mark in sorted(e.get("marks") or []):
@@ -305,6 +308,8 @@ class Card(Page):
         elif kind in ("choices", "picture"):
             text = ", ".join(one_line(labels.get(v, str(v)), 80) for v in value or [])
             said = Content.styled(text or "None", grey if text else "$muted")
+            if on and kind == "picture" and len(value or []) > 1 and not f.get("off"):
+                said += Content.styled("  first ›" if self.app.signs["sep"] != "-" else "  first >", "$accent").stylize(Style.from_meta({"way": 1}))  # type: ignore[attr-defined]
         else:
             text = clean(str(value or "")).strip("\n")
             said = Content.styled(text or nothing, grey if text else "$muted")
@@ -333,6 +338,8 @@ class Card(Page):
             words = [("Enter", "press" if kind == "action" else "open" if what["kind"] in ("heading", "pictures") else "turn" if what["kind"] == "switch" else "change", "use")]
             if what["kind"] in ("choice", "number", "tabs"):
                 words.append(("← →", "step", "step"))
+            elif what["kind"] == "picture" and len(what["value"] or []) > 1:
+                words.append(("← →", "another first", "step"))
             if kind == "field" and not what.get("off"):
                 words.append(("Z", "as it was", "reset"))
         main = next(((k.upper(), one_line(a["label"], 30).lower(), f"press {a['id']}") for k, a in self.letters().items() if a.get("main") and not a.get("off")), None)
@@ -365,7 +372,7 @@ class Card(Page):
         if key in ("up", "down", "home", "end"):
             self.step({"up": -1, "down": 1, "home": -9999, "end": 9999}[key])
         elif key in ("left", "right"):
-            if row and row.item[0] != "action" and row.item[1]["kind"] in ("choice", "number", "tabs", "switch"):
+            if row and row.item[0] != "action" and row.item[1]["kind"] in ("choice", "number", "tabs", "switch", "picture"):
                 self.put(row.item[1], lambda f: stepped(f, -1 if key == "left" else 1))
             elif self.chosen_picture():
                 self.step(-1 if key == "left" else 1)
@@ -464,13 +471,20 @@ class Card(Page):
         most = now.get("most") or 0
 
         def turn(value: str) -> None:
-            def change(x: dict[str, Any]) -> list[str]:
+            def change(x: dict[str, Any]) -> Any:
                 old = list(x["value"] or [])
-                return [v for v in old if v != value] if value in old else [*old, value][-most:] if most else [*old, value]
+                if value in old:
+                    return [v for v in old if v != value]
+                if most > 1 and len(old) >= most:
+                    app.tell(f"At most {most}. Take one out first.")
+                    return KEEP
+                return [value] if most == 1 else [*old, value]
 
             self.put(f, change, then=lambda: self.several(f, label) if most != 1 else None)
 
-        rows = [Command(f"o {o['value']}", one_line(o.get("group", ""), 60), one_line(o["label"], 200), lambda v=o["value"]: turn(v), hint=one_line(o.get("hint", ""), 60), on=o["value"] in have, off=o.get("off", "")) for o in options]
+        if f["kind"] == "picture":  # In their order, those that are in it first.
+            options = sorted(options, key=lambda o: have.index(o["value"]) if o["value"] in have else len(have))
+        rows = [Command(f"o {o['value']}", one_line(o.get("group", ""), 60), (f"{have.index(o['value']) + 1}. " if f["kind"] == "picture" and o["value"] in have else "") + one_line(o["label"], 200), lambda v=o["value"]: turn(v), hint=one_line(o.get("hint", ""), 60), on=o["value"] in have, off=o.get("off", "")) for o in options]
         app.push_screen(Palette(rows, title=label, note=f"At most {most}" if most > 1 else ""), lambda c: app.start(c) if c else None)
 
     # --- the buttons ---
@@ -498,13 +512,16 @@ class Card(Page):
         async def go() -> None:
             try:
                 async with self.lock:  # After the changes that are on their way.
-                    got = await app.ask("POST", f"{self.path}/press", {"action": a["id"], **({"said": said} if said is not None else {})})
+                    pass
+                if said:  # A model can be asked for it, which takes a while. The card can be used meanwhile.
+                    app.tell(f"{one_line(a['label'], 60)}: at work")
+                got = await app.ask("POST", f"{self.path}/press", {"action": a["id"], **({"said": said} if said is not None else {})}, wait=900)
             finally:
                 self.pressing = False
             if not got:
                 return
-            if got["panel"] and self.is_attached:
-                await self.take(got["panel"])
+            if self.is_attached:  # Something may have been changed since, so it is asked again.
+                self.load(quiet=True)
             begun = got["started"]
             app.tell(got["note"] or (f"{one_line(a['label'], 60)}: {len(begun)} started" if len(begun) > 1 else f"{one_line(a['label'], 60)}: started" if begun else "Done"))
             if chat != app.chat_id:
@@ -532,6 +549,8 @@ class Card(Page):
             f = row.item[1]
             name = one_line(f["label"], 60)
             out += [Command("use", name, "Change", lambda: self.use(row.item), keys="Enter", off=f.get("off", "")), Command("reset", name, "Back to what it was", lambda: self.put(f, lambda _: None), keys="Z", off=f.get("off", ""))]
+            if f["kind"] == "picture" and len(f["value"] or []) > 1:
+                out.append(Command("turn", name, "Put another one first", lambda: self.put(f, lambda now: stepped(now, 1)), keys="→", off=f.get("off", "")))
             if f.get("empty"):
                 out.append(Command("empty", name, "Empty it", lambda: self.put(f, lambda _: ""), off=f.get("off", "")))
         elif row and row.item[0] == "element":

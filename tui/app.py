@@ -327,10 +327,10 @@ class Terminal(Carding):
                     self.tell(f"{one_line(c['title'], 60)}: {one_line(c.get('waits_text') or 'waits for your answer', 120)}")
         self.asked = set(waiting)
 
-    async def ask(self, method: str, path: str, body: Any = None, said: str = "") -> Any:
+    async def ask(self, method: str, path: str, body: Any = None, said: str = "", wait: float = 30) -> Any:
         """One request. What goes wrong is said, and gives None."""
         try:
-            answer = await self.client.call(method, path, body)
+            answer = await self.client.call(method, path, body, wait)
         except Failed as error:
             if error.code == 423:
                 self.unlock()

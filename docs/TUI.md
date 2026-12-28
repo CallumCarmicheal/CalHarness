@@ -18,6 +18,7 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 | `acting.py` | Step 2: a chosen message, files, drafts, plan, goal, changed files, what the model sees |
 | `aside.py` | A question on the side |
 | `pages.py` | Pages in the place of the chat: generated images, the Library, and the path to them |
+| `cards.py`, `fences.py` | Cards of plugins: the line that stands in a reply for each, and the page where it is filled in |
 | `files.py`, `named.py` | Files of this computer and the clipboard, and what `#` names. The rules of `upload.ts`, `tags.ts` and `named.ts` |
 | `app.py`, `style.tcss` | The app, its keys and commands, and where everything stands |
 | `ask.py` | One question without the screen |
@@ -26,8 +27,9 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 **Since step 2**: `Ctrl+X G`, or Esc twice, chooses a message. Then a letter acts on it (C copy, E edit, R regenerate, P pin, F fork, X delete, V raw data, ← → versions) and Enter shows all of it; the right button of the mouse does the same. `@` finds files of the folder the app was started in, `#` names pictures and things of the Library, `/attach` takes a path, `Alt+V` the picture in the clipboard. `/plan`, `/goal`, `/notes`, `/diff`, `/undo`, `/context` and `/aside` are there, and suggestions with `Alt+1` or Tab.
 **Pictures**: `Ctrl+X I`, `/pictures` or a click opens one as large as the terminal, with all others of the chat beside it: ← → next, + − 0 zoom, arrows move when zoomed, S saves, N names it in the message, O opens the browser. `/look` has how they are drawn, how high they are and the shape of a letter. "What the model sees" has the coloured bar of the page.
 **Pages**: the first line is a path, "Chat name › Library › Notes", and each part goes there with a click; Esc goes one step back. `Ctrl+X K` or `/library` opens the Library, `Ctrl+X V` or `/generated` the generated images of the chat or the workspace, and both stand at the right end of that line. Tab goes between the page and the message box, so a thing of the Library can be named while writing. In the Library: folders, search, reading, changing in the app, older versions, new texts and files, renaming, moving and copying, also to other workspaces, the order, Knowledge Bases, which chats use a file, several files at once (Space, or Ctrl and a click), and cleaning up what no chat uses or what is left on the disk. What is deleted there is gone for good, so it asks first and says where it is still used. Deleting a chat asks whether its files go too. Sharing a file and editing a picture are left to the browser.
+**Cards of plugins**: in a reply a line such as "▦ Fox in the snow" stands where the code of a card was. A click on it, `Ctrl+X F` or `/card` opens it as a page, "Chat name › Fox in the snow". ↑ ↓ go through the fields, the buttons and the pictures it made; Enter changes or presses; ← → step through choices, numbers and tabs; Z puts a field back. Each button shows its letter, and the rest is in the menu. What is being made shows how far it is. Forge's cards for images and for edits work there, also with sets. Everything comes from the plugin as data (TUI-PLUGINS.md), so a card of another plugin with a `panel` works the same way. A plugin without one keeps its code in the reply.
 **Menus**: `Shift+F10`, `Ctrl+X X` or the right button of the mouse, on messages, pictures, chats of the list and everything on a page. Each row has the letter that does the same without the menu.
-**Not there yet**: sub-agents, tasks, settings and tools, folders of chats (made or changed), moving, sharing, import, making pictures with Forge, how far a picture in the making is. Plugin cards show their finished pictures and are otherwise one line, visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
+**Not there yet**: sub-agents, tasks, settings and tools, folders of chats (made or changed), moving, sharing, import, pages of plugins (Forge's saved sets), and in the chat itself how far a picture in the making is. Visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
 
 **Choices**
 - **Everything works by keyboard alone and also by mouse** (the user, 28 Dec 2026). What is new gets a key that is shown on the screen, a click, and a place in the menu. The hints below a page are both: a key and something to click.
@@ -191,7 +193,7 @@ Why not something else:
 | Forms and buttons of visual replies | Same: fields and choices |
 | Pie, radar and scatter charts | A table of their numbers. The drawing: browser |
 | Live HTML and SVG | Browser |
-| Forge: write a prompt, generate, progress, stop, again, attach | Differently: a card as text, with keys |
+| Forge: write a prompt, generate, progress, stop, again, attach | Differently: a card is a page, with keys |
 | Editing a picture with a mask | Browser |
 
 **Only in the browser**: live HTML and SVG, painting on a picture, the drawing of some charts, and how the page itself looks. For these a key opens the page at the right place.
@@ -201,7 +203,7 @@ Why not something else:
 - **Starting**: if no server answers, the terminal offers to start one.
 - **What the page does by itself today**: the path of a chat and its versions, which model answers, colours worked out from a theme, making pictures smaller, words for forms, choosing parts of an import. Small ones are written again in Python with the same cases as the tests of the page. Larger ones are better moved to the server.
 - **Visual replies**: a reader for openui-lang in Python, see TUI-OPENUI.md. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
-- **Plugins**: a way to say how a block looks as text. Until then: its title, text and buttons.
+- **Plugins**: they say what a card holds, as data, and the terminal draws it. See TUI-PLUGINS.md.
 - **Being there**: the terminal reports to `/api/session/here`, or workspaces lock while it is in use.
 - Changes to `server/` stay few and go through the `accounts` branch, as another chat works there.
 

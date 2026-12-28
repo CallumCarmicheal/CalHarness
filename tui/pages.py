@@ -542,6 +542,7 @@ class Folder(Shelf):
             shown: list[tuple[str, Any]] = [("item", {**items[h["id"]], "hit": h}) for h in self.found if h["id"] in items]
         else:
             shown = [("folder", f) for f in self.all["folders"] if same(folder_of(f), self.folder)] + [("item", i) for i in items.values() if same(folder_of(i["path"]), self.folder)]
+        self.keep_choice()  # The event of the last key can still be on its way.
         stay, self.shown = self.chosen_key, shown
         self.marked &= {w["id"] for k, w in shown if k == "item"}
         width = max(20, rows.size.width - 4)
@@ -603,10 +604,13 @@ class Folder(Shelf):
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         event.stop()
-        if event.option_index < len(self.shown):
-            kind, what = self.shown[event.option_index]
-            self.last, self.chosen_key = event.option_index, what if kind == "folder" else what["id"]
-            self.say()
+        self.keep_choice()
+        self.say()
+
+    def keep_choice(self) -> None:
+        if self.chosen:
+            kind, what = self.chosen
+            self.last, self.chosen_key = self.query_one(Choices).highlighted or 0, what if kind == "folder" else what["id"]
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
@@ -644,7 +648,7 @@ class Folder(Shelf):
 
         if answer := await self.ask("GET", f"/search?q={quote(words)}"):
             self.found = answer["found"]
-            self.last = 0
+            self.query_one(Choices).highlighted, self.last, self.chosen_key = None, 0, ""  # The best one is first.
             self.fill()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -1145,6 +1149,8 @@ class Paging(Acting):
             self.page_menu()
         elif id == "search":
             self.page.key("slash")
+        elif id == "step":
+            self.page.key("right")
         elif c := next((c for c in self.page.commands() if c.id == id), None):
             self.start(c)
 

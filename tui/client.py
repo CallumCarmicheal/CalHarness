@@ -120,9 +120,9 @@ class Client:
             return Failed(f"The certificate of {self.address} is not trusted here. Save it from {self.address}/calharness.crt, make sure that it is yours, and name the file with --certificate.")
         return Failed(f"CalHarness does not answer at {self.address}.")
 
-    async def call(self, method: str, path: str, body: Any = None) -> Any:
+    async def call(self, method: str, path: str, body: Any = None, wait: float = 30) -> Any:
         try:
-            response = await self.http.request(method, f"/api{path}", **({} if method == "GET" else {"json": body if body is not None else {}}))
+            response = await self.http.request(method, f"/api{path}", **({} if method == "GET" else {"json": body if body is not None else {}}), timeout=httpx2.Timeout(wait, connect=5))
         except httpx2.HTTPError as error:
             raise self._unreachable(error) from None
         if response.has_redirect_location:
