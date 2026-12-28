@@ -16,6 +16,7 @@ from .test_browser import SHOTS, browser, expect, page  # noqa: F401
 
 from .test_panels import cards, field
 from .test_plugins import ANIMA, KLEIN, PLAIN, forge, forged, reply_with, until  # noqa: F401
+from .test_users import share, visitor
 
 FOX = "<id>Fox snow</id>\n<title>{title}</title>\n<positive>\na red fox, snow\n</positive>"
 FIXED = {**PLAIN, "id": "f", "name": "Fixed", "width": 832, "height": 1216, "hires": True, "hires_width": 1664, "hires_height": 2432, "count": 2, "variation": 0.1, "seed": 7}
@@ -93,7 +94,7 @@ def test_the_fields_of_a_card(deck):
     first = shown[0]
     names = [f["name"].removeprefix("Card 0: ") for f in first["panel"]["body"] if f.get("name")]
     assert names == ["prompt", "negative", "preset", "size", "quality", "hires", "seed", "variation", "batches", "batch size"] and first["panel"]["about"] == "1024 × 1024 → 2048 × 2048, Drawn"
-    assert [(a["id"], a.get("main", False)) for a in first["panel"]["actions"]] == [("generate", True), ("review", False), ("attach", False), ("refer", False)]
+    assert [(a["id"], a.get("main", False)) for a in first["panel"]["actions"]] == [("generate", True), ("review", False), ("attach", False), ("refer", False), ("refine", False), ("several", False)]
     assert field(first, "Card 0: seed")["usual"] == "random" and field(shown[4], "Card 4: seed")["usual"] == 7
     assert [e["text"] for e in shown[6]["panel"]["body"] if e.get("tone") == "muted"] == ["The model asked for the size “9000x9000”, which is not possible here, so this takes that of the preset.", "The model asked for the quality “Splendid”, which is not possible here, so this takes the usual one."]
     put = lambda card, state: client.call("PATCH", f"/api/messages/{message}/panels/{card['id']}", {"state": {f"{card['panel']['title']}: {k}": v for k, v in state.items()}})  # noqa: E731
@@ -118,10 +119,8 @@ def test_the_fields_of_a_card(deck):
 
 def test_other_blocks_and_tools(forged, forge):  # noqa: F811
     forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets": PRESETS, "direct": "Generate"}})
-    sets = '<title>Two</title><positive>a fox</positive><set>{"seed": 1}</set><set>{"seed": 2}</set>'
-    _, message = reply_with(forged, f"```imagegen\na lighthouse\n```\n```forgeui\n{sets}\n```")
-    [card] = cards(forged, message)  # The first is a plain block with the buttons of `blocks`.
-    assert "only in the browser" in card["panel"]["problem"] and card["panel"]["actions"] == []
+    _, message = reply_with(forged, "```imagegen\na lighthouse\n```")
+    assert cards(forged, message) == []  # A plain block with the buttons of `blocks`.
     # The card a tool shows: what it started belongs to it, and the last seed can be kept.
     chat = forged.new_chat()
     message = forged.send(chat, "call plugin_forge__generate_image " + json.dumps({"id": "car", "title": "Car", "positive": "a car"}))
@@ -204,10 +203,10 @@ def test_the_fields_of_an_edit(edits):
     client, _, message = edits
     shown = cards(client, message)[1:]
     put = lambda n, state: client.call("PATCH", f"/api/messages/{message}/panels/{shown[n]['id']}", {"state": {f"Edit {n}: {k}": v for k, v in state.items()}})  # noqa: E731
-    offs = lambda card: {a["off"] if "off" in a else "" for a in card["panel"]["actions"]}  # noqa: E731
+    offs = lambda card: {a["off"] if "off" in a else "" for a in card["panel"]["actions"] if a["id"].startswith("edit")}  # noqa: E731
     first = shown[0]
     assert [f["name"].removeprefix("Edit 0: ") for f in first["panel"]["body"] if f.get("name")] == ["which", "instruction", "preset", "size", "quality", "seed", "batches"]
-    assert [(a["id"], a.get("main", False)) for a in first["panel"]["actions"]][:2] == [("edit", True), ("edit-review", False)] and all(a["id"].startswith("edit") for a in first["panel"]["actions"])
+    assert [(a["id"], a.get("main", False)) for a in first["panel"]["actions"]][:2] == [("edit", True), ("edit-review", False)] and first["panel"]["actions"][-1]["id"] == "several"
     assert [o["label"] for o in field(first, "Edit 0: preset")["options"]] == ["Drawn", "Photo"] and field(first, "Edit 0: preset")["value"] == "k"  # Only those that can.
     assert first["panel"]["body"][0]["pictures"][0]["tag"] == "img:1" and field(first, "Edit 0: quality")["options"][1]["value"] == "auto:source"
     # Which of two pictures is meant has to be said.
@@ -235,3 +234,152 @@ def test_a_photo_that_was_turned(tmp_path):
     Image.new("RGB", (300, 200)).save(tmp_path / "a.jpg", exif=exif)
     (tmp_path / "b.png").write_bytes(b"no picture")
     assert size_of(tmp_path / "a.jpg") == (200, 300) and size_of(tmp_path / "b.png") is None
+
+
+# --- sets ---------------------------------------------------------------------
+
+BIKE = '<set>{}</set>\n<set>{"title": "Bike", "replace": {"blue car": "red bike"}}</set>\n<set>{"title": "Night", "replace": {"morning": "night"}, "size": "3:2", "preset": "Photo"}</set>'
+CAR = "<id>car</id>\n<title>{}</title>\n<positive>\na blue car, morning\n</positive>\n<negative>\nfog\n</negative>\n"
+# A card with sets, and what the user changed. The names in the state are whole here.
+SETS = [
+    ("forgeui", CAR.format("S0") + BIKE, {}),
+    ("forgeui", CAR.format("S1") + BIKE + '\n<set>{"count": 3, "add": "rain"}</set>\n<set>{not one}</set>', {"S1: left out": ["Bike"], "S1: added": [{"title": "Mine", "positive": "a tram", "negative": "", "size": "", "seed": 9}, {"title": "Bike", "replace": {"nothing": "x"}}], "S1, Night: quality": "Draft", "S1, Night: batches": "2"}),
+    ("forgeui", CAR.format("S2") + "<seed>5</seed>" + BIKE, {"S2: taken out": ["As it is", "gone"], "S2, Bike: prompt": "a green bike", "S2, Bike: seed": "", "S2: open": "Night"}),
+    ("forgeui", CAR.format("S3"), {"S3: as sets": {"positive": "two cars", "negative": "", "type": "set", "size": "1280x720", "quality": "preset", "preset": "Photo", "seed": 8}, "S3: added": [{"title": "Snow", "add": "snow"}]}),
+    ("forgeui", CAR.format("S4") + '<set>{"title": "Odd", "replace": {"nothing": "x"}}</set>', {}),  # One set, but not the same as none.
+    ("forgeedit", '<title>S5</title><picture>#img:1</picture><edit>\nMake the car red.\n</edit>\n<set>{}</set><set>{"title": "Green", "replace": {"red": "green"}, "size": "1:1"}</set><set>{"instruction": "Add snow.", "pictures": ["#img:2"], "count": 20}</set>',
+     {"S5, Green: seed": "4", "S5: added": [{"title": "Both", "pictures": ["img:2", "img:1"], "quality": "source"}, {"title": "None", "pictures": []}]}),
+    ("forgeedit", "<title>S6</title><picture>#img:1</picture><edit>\nMake the car red.\n</edit>", {"S6: as sets": {"text": "Make it grey.", "pictures": ["img:2"], "quality": "source"}, "S6: added": [{"title": "Hat", "positive": "Give it a hat."}], "S6, Hat: preset": "a"}),
+]
+
+
+@pytest.fixture
+def many_sets(forged, forge):  # noqa: F811
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS, "default_edit": "k"}})
+    chat = forged.new_chat()
+    photos = [forged.call("POST", "/api/attachments", {"name": f"{n}.png", "data": base64.b64encode(png((200, 30 * n, 30), size)).decode()}) for n, size in enumerate([(300, 200), (200, 500)], 1)]
+    message = forged.send(chat, "look", attachments=photos)
+    forged.call("PATCH", f"/api/messages/{message}", {"texts": {"0": "\n\n".join(f"```{label}\n{text}\n```" for label, text, _ in SETS)}})
+    for label, text, state in SETS:
+        if state:
+            forged.call("PUT", f"/api/messages/{message}/form-state", {"block": block_id(label, text), "state": {k: {"value": v, "componentType": "Saved"} for k, v in state.items()}})
+    return forged, chat, message
+
+
+def test_the_page_and_the_panel_start_the_same_sets(many_sets, page, tmp_path):  # noqa: F811
+    client, chat, message = many_sets
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    began, shown = 0, cards(client, message)
+
+    def alike(found):
+        """Without what is by chance, but with whether it is the same for all of them."""
+        seeds = {}
+        return [(source, {**job, "data": {**{k: v for k, v in job["data"].items() if k not in ("press", "seed")}, "seed": job["data"].get("seed") if job["data"].get("seed", 0) < 100 else seeds.setdefault(job["data"]["seed"], f"chance {len(seeds)}")}},
+                 job["data"].get("press", {}).get("of")) for source, _, job in found]
+
+    def all_done(n):
+        until(lambda: len(there := client.message(chat, message)["extras"] or []) == n and all(e["status"] == "done" for e in there), 20)
+        return n
+
+    for n, card in enumerate(shown):
+        assert not card.get("error"), card
+        label = card["panel"]["actions"][0]["label"]
+        of = int(label.split(" of ")[0].split()[-1]) - (1 if n == 5 else 0)  # “None” has no picture, so it is not made.
+        page.get_by_role("region", name=f"S{n}", exact=True).get_by_role("button", name=label, exact=True).click()
+        began = all_done(began + of)
+        done = client.call("POST", f"/api/messages/{message}/panels/{card['id']}/press", {"action": card["panel"]["actions"][0]["id"]}, expect=202)
+        began = all_done(began + of)
+        found = jobs(tmp_path, message)[-2 * of:]
+        assert alike(found[of:]) == alike(found[:of]), f"card {n}"
+        assert len(done["started"]) == of and ("None" in done["note"]) == (n == 5)
+    assert shown[1]["panel"]["body"][0]["options"][-1]["value"] == "Bike 2"
+
+
+def test_what_can_be_done_with_sets(many_sets, forge, fake, requests):  # noqa: F811
+    client, chat, message = many_sets
+    first = cards(client, message)[0]
+    url = f"/api/messages/{message}/panels/{first['id']}"
+    press = lambda action, expect=202, **more: client.call("POST", f"{url}/press", {"action": action, **more}, expect=expect)  # noqa: E731
+    put = lambda **state: client.call("PATCH", url, {"state": {f"S0: {k.replace('_', ' ')}": v for k, v in state.items()}})  # noqa: E731
+    tabs = lambda card: [o["value"] for o in card["panel"]["body"][0]["options"]]  # noqa: E731
+    open_ = lambda card: card["panel"]["body"][0]["value"]  # noqa: E731
+    ids = lambda card: {a["id"]: a for a in card["panel"]["actions"]}  # noqa: E731
+    assert first["panel"]["about"] == "3 sets, 0 made" and tabs(first) == ["As it is", "Bike", "Night"] and ids(first)["generate"]["label"] == "Generate all 3"
+    card = put(open="Bike")
+    changed = next(e for e in card["panel"]["body"] if e.get("marks"))
+    said = lambda of: " ".join(changed["text"][a:b].strip() for a, b, kind in changed["marks"] if kind == of)  # noqa: E731
+    assert said("gone") == "blue car" and said("added") == "red bike"
+    assert field(card, "S0, Bike: prompt")["value"] == "a red bike, morning"
+    client.call("PATCH", url, {"state": {"S0: open": "nothing"}}, expect=400)
+    # Another one from what stands there, with what was changed by hand.
+    client.call("PATCH", url, {"state": {"S0, Bike: prompt": "a red bike in the rain", "S0, Bike: preset": "p"}})
+    card = press("add")["panel"]
+    assert open_(card) == "Bike, changed" and field(card, "S0, Bike, changed: prompt")["value"] == "a red bike in the rain" and field(card, "S0, Bike, changed: preset")["value"] == "p"
+    # Taken out and back, left out.
+    card = press("take_out")["panel"]
+    assert tabs(card) == ["As it is", "Bike", "Night"] and open_(card) == "Night"
+    card = press("back:Bike, changed")["panel"]
+    assert open_(card) == "Bike, changed" and len(tabs(card)) == 4
+    card = press("alone")["panel"]
+    assert ids(card)["generate"]["label"] == "Generate 1 of 4" and field(card, "S0: left out")["value"] == ["As it is", "Bike", "Night"]
+    card = put(left_out=[], open="Bike")
+    # "Smart": the model writes a new one, beside the chat. What was changed meanwhile stays.
+    done = press("smart", said="Change it to a yellow bike instead")["panel"]
+    assert open_(done) == "Yellow bike" and field(done, "S0, Yellow bike: prompt")["value"] == "a yellow bike in the rain" and tabs(done)[-1] == "Yellow bike"
+    press("smart", 400)
+    assert "Try it again" in press("smart", 400, said="badly")["error"]
+    # Every one of some with every one of others.
+    press("take_out")
+    put(open="Bike, changed")
+    press("take_out")
+    put(open="Bike")
+    card = client.call("PATCH", url, {"state": {"S0, Bike: prompt": None, "S0, Bike: preset": None}})
+    assert field(card, "S0: combine")["value"] == ["Bike"] and field(card, "S0: combine with")["value"] == ["Night"] and ids(card)["combine"]["label"] == "Add 1 combined set"
+    card = press("combine")["panel"]
+    assert open_(card) == "Bike + Night" and field(card, "S0, Bike + Night: prompt")["value"] == "a red bike, night" and field(card, "S0: left out")["value"] == ["Bike", "Night"]
+    # Kept in the settings, and used in another card.
+    note = press("save", said="Times")["note"]
+    assert note == "Saved as “Times”." and press("save", said="Times")["note"] == "Replaced “Times”."
+    [saved] = next(p for p in client.call("GET", "/api/plugins")["plugins"] if p["id"] == "forge")["values"]["saved_sets"]
+    assert [json.loads(x)["title"] for x in saved["sets"].splitlines()] == ["Bike + Night"] and saved["for"] == "Prompts"
+    other = cards(client, message)[3]
+    done = client.call("POST", f"/api/messages/{message}/panels/{other['id']}/press", {"action": f"saved:{saved['id']}"}, expect=202)["panel"]
+    assert open_(done) == "Bike + Night" and any("do not stand in the prompt" in e.get("text", "") for e in done["panel"]["body"])
+    assert all(not a["id"].startswith("saved:") for a in cards(client, message)[5]["panel"]["actions"])  # That one is an edit.
+    # Only one, and only what failed.
+    put(left_out=[], open="Night")
+    client.call("PATCH", url, {"state": {"S0, Night: prompt": "refuse"}})
+    press("this")
+    ended = lambda n: until(lambda: len(there := client.message(chat, message)["extras"]) == n and all(e["status"] != "running" for e in there))  # noqa: E731
+    ended(1)
+    card = cards(client, message)[0]
+    assert "failed" in ids(card) and card["panel"]["body"][0]["options"][2]["hint"] == "failed"
+    assert len(press("failed")["started"]) == 1
+    # Asked for in the chat: the client sends it.
+    send = press("refine", said="more snow")["send"]
+    assert send[0] == "Change the image prompt “S0, Night” (car): more snow." and send[1].startswith("I changed this prompt myself.") and "Kept out of the image:\nfog" in send[1]
+
+
+def test_one_card_becomes_several(many_sets):
+    client, _, message = many_sets
+    client.call("PATCH", f"/api/messages/{message}", {"texts": {"0": "```forgeui\n<title>Fox</title><positive>a fox</positive><ideas>snow | night</ideas>\n```\n```forgeedit\n<title>Coat</title><picture>#img:1</picture><edit>Make it red.</edit>\n```"}})
+    fox, coat = cards(client, message)
+    assert "snow, night" in next(a for a in fox["panel"]["actions"] if a["id"] == "refine")["hint"]
+    for card, name in ((fox, "Fox"), (coat, "Coat")):
+        url = f"/api/messages/{message}/panels/{card['id']}"
+        client.call("PATCH", url, {"state": {f"{name}: seed": 7}})
+        done = client.call("POST", f"{url}/press", {"action": "several"}, expect=202)["panel"]["panel"]
+        assert done["about"] == "One set" and next(f["value"] for f in done["body"] if f.get("name") == f"{name}, As it is: seed") == 7
+        assert "Back to one" in next(a for a in done["actions"] if a["id"] == "one")["label"]
+        done = client.call("POST", f"{url}/press", {"action": "one"}, expect=202)["panel"]["panel"]
+        assert field({"panel": done}, f"{name}: seed")["value"] == 7
+
+
+def test_who_may_save_sets(many_sets):
+    client, chat, message = many_sets
+    bob = visitor(client, "Bob", computer=True)
+    share(client, "chat", chat, bob, "interact")
+    card = cards(bob, message)[0]
+    assert "save" not in [a["id"] for a in card["panel"]["actions"]] and "save" in [a["id"] for a in cards(client, message)[0]["panel"]["actions"]]
+    bob.call("POST", f"/api/messages/{message}/panels/{card['id']}/press", {"action": "save", "said": "x"}, expect=400)

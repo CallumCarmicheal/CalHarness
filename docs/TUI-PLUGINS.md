@@ -1,6 +1,6 @@
 # Panels: cards of plugins outside the browser
 
-A proposal of 28 Dec 2026, asked for by the user. **Built so far: panels on messages, with `ImagePrompt` and `ImageEdit` of Forge without sets** (`server/panels.py`, `server/cards.py`). Not built: sets, visual replies (`components`), pages and `rows`. The server side and the Forge plugin are for the chat that works on `main`, drawing it in the terminal for the one that works on `tui`.
+A proposal of 28 Dec 2026, asked for by the user. **Built so far: panels on messages, with `ImagePrompt` and `ImageEdit` of Forge, also with sets** (`server/panels.py`, `server/cards.py`). Not built: visual replies (`components`), pages and `rows`. The server side and the Forge plugin are for the chat that works on `main`, drawing it in the terminal for the one that works on `tui`.
 
 ## The problem
 What a plugin shows is React in `ui.js`. The terminal cannot run that, and it holds rules nobody else has: which size "wide" gives, what the sets change, what goes along with "Generate". The terminal would have to write each plugin again.
@@ -21,7 +21,10 @@ A plugin can describe its card as **data**, in Python: a `Panel` with texts, pic
 - A number outside `min` and `max` is brought inside. Every other wrong value is a 400 with the reason, and then nothing of that change is kept.
 - `panel` may return `None`: then this block is no card, and stands there as code. Forge does that with a block without tags, which has the buttons of `blocks`.
 - `press` can start only some of several jobs. Those go on, and `note` says how many were started and why not the rest.
-- A Forge card with sets has `problem` and no buttons until sets are built.
+- **Sets**: the first element is `tabs`, whose options have `hint` ("made", "failed", "left out"). The field `Fox: left out` has the sets that are not made with the others. Then comes everything of the open set, whose names start with `Fox, Red bike:`. A folded heading "Combine sets" has two lists, and the button `combine`.
+- Ids of buttons can hold a name: `back:Red bike`, `saved:s1`. They come and go with the state, so take them from the last answer.
+- `Pressed.state` can be a function of the state as it is by then, for a `press` that took long ("Smart"). `View.may_save` says whether `save` would be allowed, so the button is not even there for others.
+- `refine` ("Change something…") gives `send`, which the client sends as the message of the user.
 - At most 40 cards of one message.
 - `View.pictures` have two more things, `run` (the id of the result a picture belongs to) and `data` (its facts), and `view.measure(tag)` gives width and height. The size of an edit depends on its picture.
 - **An edit** (`forgeedit`) has the field `picture` called `Edit: which`: the ids in their order, the first is changed. A client needs a way to change the order. When an id means several pictures there is a `choice` called `Edit: pictures` with that id as its `part`.

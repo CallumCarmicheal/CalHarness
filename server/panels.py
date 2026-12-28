@@ -36,6 +36,7 @@ class View:
     component: str = ""
     props: dict[str, Any] = field(default_factory=dict)
     measure: Callable[[str], tuple[int, int] | None] = lambda tag: None  # Width and height of one of `pictures`, as it is shown.
+    may_save: bool = False  # Whether `Pressed.save` would be allowed, so that no button is offered that is refused.
     said: str = ""  # For `press`: what was typed for an action with `asks`.
     ask: Callable[[str, str], Awaitable[str]] | None = None  # For `press`: the model of the chat, beside the chat. The same as in `think`.
 
@@ -110,7 +111,7 @@ class Pressed:
     """What comes of a button."""
 
     start: list[Any] = field(default_factory=list)  # `Start`s, as in Reply. The server starts them as the page does.
-    state: dict[str, Any] = field(default_factory=dict)  # Changes to the card. None takes a key away.
+    state: dict[str, Any] | Callable[[dict[str, Any]], dict[str, Any]] = field(default_factory=dict)  # Changes to the card. None takes a key away. A function gets the state as it is by then: for a `press` that took long, and what was changed meanwhile must stay.
     write: str = ""  # Goes into the message box.
     send: tuple[str, str] | None = None  # (text, context): the client sends it as a message.
     save: dict[str, Any] = field(default_factory=dict)  # Settings of the plugin, for administrators only.
