@@ -499,10 +499,11 @@ The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed
 "So that our images are not massive": a picture from Forge is 2 to 3.5 MB as PNG.
 - [x] (28 Dec 2026) **Off unless it is switched on in the settings** (the user, later on 28 Dec 2026: "have it disabled in settings and allow me to click it per image"). While it is off, nothing is compressed by itself.
 - [x] (28 Dec 2026) **"Compress" at each picture**, in its menu and in the viewer, also while the setting is off. It is done at once, without the wait of a day, and says how much smaller the picture became. One that is compressed says so.
-- [x] (28 Dec 2026) When it is switched on: a new picture stays as it was made for about a day, so that the user sees it uncompressed. After that it is compressed in the background, while nobody looks at it: not while a page shows it, a reply runs or it is being edited. How long it waits is a setting.
-- [x] (28 Dec 2026) A good trade between quality and size. Compare a few qualities on real pictures side by side, and set the default from that.
+- [x] (28 Dec 2026) When it is switched on: a new picture stays as it was made for about a day, so that the user sees it uncompressed. After that it is compressed in the background, while no reply runs and nobody did anything for two minutes. Whether a page shows it is not checked: its address stays, and the PNG goes 10 seconds later. How long it waits is a setting.
+- [ ] A good trade between quality and size. 92 is the default, from measuring five qualities on **drawn** pictures (NOTES.md). Still to be compared on real ones, side by side, by the user.
 - [x] (28 Dec 2026) **The PNG info stays**: what Forge and others write in the file (prompt, seed, model) goes into the JPG, as Forge does it itself (EXIF `UserComment`), so that `picture_info.py` and other programs can read it from a downloaded file. Test: read it before and after, and it is the same. Text hidden in the pixels (`stealth_pnginfo`) does not survive JPG, so it has to be read first and written into the EXIF too.
-- [x] (28 Dec 2026) Not where it would do harm: a picture with transparency, small ones and drawings that are smaller as PNG, and what is sent on to an edit or a hires pass if that shows in the result.
+- [x] (28 Dec 2026) Not where it would do harm: a picture with transparency, small ones and drawings that are smaller as PNG.
+- [ ] Whether an edit or a hires pass from a compressed picture looks different on the real Forge. Until that is known, they get the JPG.
 - [x] (28 Dec 2026) Those that are there already: a button that does them all, with the space it saves.
 - [x] (28 Dec 2026) **What points to the PNG must still work** (the user: "we need to figure out how to handle mapping"). To find out by testing, before anything is compressed. The name of a file is the hash of its content with its ending, `/api/media/<hash>.png`, and it stands in messages, their undo and extras, the queue, versions in the Library, `picture_info`, shared links, open pages, and texts that the model or the user wrote.
   - To try first: the address stays as it is for good, and only the server knows that a JPG is behind it now, with the type of the real file in the answer. Then no message is rewritten. Against it: rewriting every place, which misses copies, exports and open pages.
@@ -511,7 +512,6 @@ The Library has it since 28 Dec 2026: "Clean up unused files", "Clean up removed
   - The same PNG brought again finds the one that is there. The browser keeps pictures for a year (`immutable`), which is fine while the address stays.
   - Stopping halfway loses nothing: write the JPG, note it, and only then delete the PNG.
   - Tests: one picture used in a message, an edit, the Library, a shared link and an export, each opened before and after. Then the same on a copy of a database with many pictures.
-- [ ] Left: the user looks at the quality on their own pictures. Tried only with drawn pictures and the fake Forge. An edit that starts from a compressed picture gets the JPG, and whether that shows in the result was not tried on the real Forge.
 
 ### 8zk. Attachments and compaction: large files part by part (asked for on 27 Dec 2026, **the next investigation after 8zj**)
 What happened: the user pasted a JSONL file of 390,495 characters and asked to read all of it and work out the running total. The message said: attached as "Pasted text.txt" with id d90c4242ee16, "Read the necessary parts using search_items and view_item with that id, or with read_attachment."
