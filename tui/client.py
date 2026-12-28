@@ -16,6 +16,7 @@ import httpx2
 from .options import folder
 
 ROOT = Path(__file__).resolve().parent.parent
+PICTURE_MOST = 40 * 1024 * 1024
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -134,6 +135,22 @@ class Client:
             return response.json()
         except ValueError:
             raise Failed(f"What answers at {self.address} is not CalHarness.") from None
+
+    async def picture(self, url: str) -> bytes:
+        """A picture of the server, never one from elsewhere."""
+        try:
+            async with self.http.stream("GET", url) as response:
+                if response.status_code != 200:
+                    await response.aread()
+                    raise self._problem(response)
+                data = bytearray()
+                async for more in response.aiter_bytes():
+                    data += more
+                    if len(data) > PICTURE_MOST:
+                        raise Failed("It is too large to show here.", 413)
+                return bytes(data)
+        except httpx2.HTTPError as error:
+            raise self._unreachable(error) from None
 
     async def events(self, path: str) -> AsyncIterator[dict[str, Any]]:
         """Server-sent events. Split by hand, since a chat can contain characters that other splitters take for the end of a line."""

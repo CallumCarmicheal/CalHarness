@@ -48,6 +48,15 @@ MarkdownTable, MarkdownTableContent { background: transparent; }
 MarkdownTableContent { keyline: thin $line; }
 MarkdownTableContent .header { color: $ink; text-style: bold; }
 
+.message > .gallery { height: auto; width: 100%; margin: 1 0 0 0; }
+.user > .gallery { padding: 0 2; }
+.picture { width: 1; height: 1; }  /* The gallery gives them their real size. */
+#viewer .picture { width: 1fr; height: 1fr; }
+Viewer { align: center middle; background: $bg; }
+#viewer { width: 100%; height: 100%; padding: 0 1; }
+#viewer-title, #viewer-hint { width: 100%; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
+#viewer-hint { color: $muted; }
+
 /* Below the chat */
 #under { height: auto; padding: 0 1; }
 #busy { height: 1; padding: 0 1; color: $muted; text-overflow: ellipsis; text-wrap: nowrap; }
@@ -90,6 +99,7 @@ ModalScreen { align: center middle; background: $bg 60%; }
 .window Button { background: $raised; color: $ink; margin: 0 2 0 0; padding: 0 1; min-width: 6; width: auto; }
 .window Button:focus { background: $accent; color: $bg; text-style: bold; }
 .window Checkbox { border: none; background: transparent; padding: 0; margin: 0 0 1 0; }
+.bar-of-all { height: auto; width: 100%; margin: 0 0 1 0; }
 #reading { height: 1fr; scrollbar-size-vertical: 1; }
 #read { height: auto; }
 #writing { height: 1fr; border: none; background: $raised; padding: 0 1; scrollbar-size-vertical: 1; }

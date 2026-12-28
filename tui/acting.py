@@ -26,7 +26,10 @@ from .chat import Message, brief, clean, goal_state, goes_with, one_line, plan_o
 from .client import Failed
 from .commands import Command
 from .parts import Log, MessageView, diff_of
-from .windows import Choose, Palette, Reader, UndoFiles, Write
+from .pictures import Picture, Shown, of_message
+from .themes import mix, tone
+from .viewer import Viewer
+from .windows import Bar, Choose, Line, Palette, Reader, UndoFiles, Write
 
 START = 4000  # Characters of a long text that go along, as in server/attachments.py.
 AGAIN = 0.6  # Seconds in which a second Esc counts as one of two.
@@ -209,6 +212,7 @@ class Acting(App[int]):
             *([Command("undo-files", "", f"Undo the changes to {counted(len(done), 'file')}…", lambda: self.undo_files(m, False), keys="U", off=busy)] if done else []),
             *([Command("redo-files", "", f"Do the changes to {counted(len(undone), 'file')} again…", lambda: self.undo_files(m, True), keys="Y", off=busy)] if undone else []),
             *([Command("diff", "", "What changed in the files", lambda: self.show_diffs([m]), keys="D")] if any((p.get("data") or {}).get("diff") for p in m["parts"]) else []),
+            *([Command("pictures", "", "Pictures, large", lambda: self.show_pictures(message=m["id"]), keys="I")] if of_message(m) else []),
             *([Command("files", "", "Attached files…", list=lambda: self.sent_files(m), keys="A")] if any(p.get("type") == "file" for p in m["parts"]) else []),
             *([Command("notes", "", "Read the notes made here", lambda: self.read_notes(m), keys="N"), Command("edit-notes", "", "Edit the notes made here", lambda: self.edit_notes(m), off=busy or ("Newer notes are used in place of these" if m.get("old_notes") else "")),
                Command("drop-notes", "", "Remove these notes" if m.get("old_notes") else "Send the messages again in place of the notes", lambda: self.run_worker(self.drop_notes(m)), off=busy)] if m.get("compact") else []),
@@ -773,15 +777,69 @@ class Acting(App[int]):
         groups: dict[str, int] = {}
         for p in pieces:
             groups[p["group"]] = groups.get(p["group"], 0) + p["tokens"]
-        note = [f"{total:,} tokens" + (f" of {most:,}, {tokens(max(0, most - total - (seen.get('room') or 0)))} free" if most else "") + (f", {tokens(seen['room'])} kept for the reply" if seen.get("room") else ""),
-                "   ".join(f"{name} {share(n, total)}" for name, n in sorted(groups.items(), key=lambda g: -g[1]))]
+        note = [f"{total:,} tokens" + (f" of {most:,}, {tokens(max(0, most - total - (seen.get('room') or 0)))} free" if most else "") + (f", {tokens(seen['room'])} kept for the reply" if seen.get("room") else "")]
+        back, room = self.look["bg"], seen.get("room") or 0
+        parts = [(name, n, tone(name, self.look)) for name, n in sorted(groups.items(), key=lambda g: -g[1])]
+        if most:
+            parts += [("Free", max(0, most - total - room), mix(back, self.look["text"], 0.12)), ("Kept for the reply", room, mix(back, self.look["text"], 0.3))]
+        parts = [p for p in parts if p[1] > 0]
         if seen.get("left_out"):
             note.append(f"The {seen['left_out']} oldest messages no longer fit and are left out.")
-        rows = [Command(str(i), "", f"{p['name']}: {one_line(p['preview'], 200)}", hint=f"{p['group']}  {tokens(p['tokens']).rjust(5)}  {share(p['tokens'], total).rjust(5)}", words=p["text"][:20_000]) for i, p in enumerate(pieces)]
+        rows = [Command(str(i), "", f"{p['name']}: {one_line(p['preview'], 200)}", hint=f"{p['group']}  {tokens(p['tokens']).rjust(5)}  {share(p['tokens'], total).rjust(5)}", words=p["text"][:20_000], mark=tone(p["group"], self.look)) for i, p in enumerate(pieces)]
         stay = str(len(rows) - 1)  # The newest message is what most people look for.
-        while picked := await self.push_screen_wait(Palette(rows, title="What the model sees", note="\n".join(note), stay=stay)):
+        while picked := await self.push_screen_wait(Palette(rows, title="What the model sees", note="\n".join(note), stay=stay, above=Bar(parts))):
             stay, p = picked.id, pieces[int(picked.id)]
             await self.push_screen_wait(Reader(f"{p['name']}, {p['tokens']:,} tokens", lambda p=p: p["text"]))
+
+    # --- pictures ---
+
+    def show_pictures(self: Any, shown: Shown | None = None, message: str = "") -> None:
+        """One of them large, or else the last, with all the others of the chat beside it."""
+        all = [s for m in self.chat.path for s in of_message(m)]
+        if shown and shown not in all:  # From a question on the side.
+            all = [shown]
+        if not all:
+            return self.tell("There are no pictures in this chat.")
+        at = all.index(shown) if shown else next((i for i, s in enumerate(all) if s.message == message), len(all) - 1)
+
+        def end(what: tuple[str, Shown] | None) -> None:
+            if what:
+                box = self.main.query_one(Box)
+                box.focus()
+                box.insert(f"#{what[1].tag} ")
+
+        self.push_screen(Viewer(all, at), end)
+
+    @on(Picture.Opened)
+    def _picture(self: Any, event: Picture.Opened) -> None:
+        event.stop()
+        self.show_pictures(event.shown)
+
+    def with_picture(self: Any, what: str, shown: Shown) -> None:
+        if what == "o":
+            return self.open_url(self.client.address + shown.url)
+        self.save_picture(shown)
+
+    @work(exclusive=True, group="save-picture")
+    async def save_picture(self: Any, shown: Shown) -> None:
+        name = re.sub(r"[^\w.-]+", "-", shown.tag.partition(":")[2] or shown.name).strip("-.")[:80] or "picture"
+        ending, note = "." + shown.url.rpartition(".")[2], ""
+        said = str(Path.cwd() / (name if name.lower().endswith(ending) else name + ending))
+        while said := await self.push_screen_wait(Line("Save the picture as", said, note=note)):
+            file = local.full(said)
+            try:
+                data = await self.pictures.file(shown.url)
+
+                def write(file: Path = file, data: bytes = data) -> None:
+                    with file.open("xb") as out:  # Never over something that is there.
+                        out.write(data)
+
+                await asyncio.to_thread(write)
+                return self.tell(f"Saved as {file}")
+            except FileExistsError:
+                note = "There is a file with this name already."
+            except (OSError, Failed) as error:
+                note = f"It could not be saved: {getattr(error, 'strerror', None) or error}"
 
     # --- a question on the side ---
 

@@ -10,6 +10,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import Button, Checkbox, Input, Label, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
@@ -41,9 +42,9 @@ class Rows(OptionList):
 class Palette(Window):
     """Finds anything. The first character says what is searched. Also used for every list to choose from."""
 
-    def __init__(self, commands: list[Command], start: str = "", title: str = "", recent: list[str] | None = None, search: Callable[[str], Awaitable[list[Command]]] | None = None, note: str = "", stay: str = ""):
+    def __init__(self, commands: list[Command], start: str = "", title: str = "", recent: list[str] | None = None, search: Callable[[str], Awaitable[list[Command]]] | None = None, note: str = "", stay: str = "", above: Widget | None = None):
         super().__init__()
-        self.note, self.stay = note, stay
+        self.note, self.stay, self.above = note, stay, above
         self.all, self.start, self.heading, self.recent, self.search = commands, start, title, recent or [], search
         self.rows: list[Command] = []
         self.asked = 0
@@ -54,6 +55,8 @@ class Palette(Window):
                 yield Label(Content(self.heading), classes="window-title")
             if self.note:
                 yield Label(Content(self.note), classes="window-text")
+            if self.above:
+                yield self.above
             yield Input(self.start, placeholder="Find" if self.heading else "Find a chat or command", select_on_focus=False, id="find")
             yield Rows(id="found")
             if not self.heading:
@@ -95,9 +98,9 @@ class Palette(Window):
                 state = "" if not c.switch else "on" if c.on else "off"
                 right = "  ".join(t for t in (one_line(c.off or c.hint, 60), state, c.keys) if t)
                 left = Content(one_line(c.title, 300))
-                space = room - Content(right).cell_length - 2
+                space = room - Content(right).cell_length - 2 - 2 * bool(c.mark)
                 line = left.truncate(max(12, space), ellipsis=True, pad=space > 12)
-                options.append(Option(Content.assemble((line.plain, "$muted" if c.off else "$accent" if c.on else "$ink"), ("  " + right, "$muted")), id=str(len(self.rows))))
+                options.append(Option(Content.assemble(("■ " if c.mark else "", c.mark or "$ink"), (line.plain, "$muted" if c.off else "$accent" if c.on else "$ink"), ("  " + right, "$muted")), id=str(len(self.rows))))
                 self.rows.append(c)
         rows.clear_options()
         rows.add_options(options or [Option(Content.styled("Nothing matches", "$muted"), disabled=True)])
@@ -138,6 +141,38 @@ class Palette(Window):
             box.cursor_position = len(box.value)
             return
         self.dismiss(c)
+
+
+def split(parts: list[float], width: int) -> list[int]:
+    """Shares a line among them. Whatever there is gets at least one letter, as long as there are enough."""
+    total = sum(parts) or 1
+    out = [max(1, int(p * width / total)) for p in parts]
+    while sum(out) > width and max(out) > 1:
+        out[max(range(len(out)), key=lambda i: out[i])] -= 1
+    while out and sum(out) < width:
+        out[max(range(len(out)), key=lambda i: parts[i] * width / total - out[i])] += 1
+    return out
+
+
+class Bar(Static):
+    """What fills the context, each group in its colour, and below it what the colours mean."""
+
+    def __init__(self, parts: list[tuple[str, int, str]]):
+        super().__init__(classes="bar-of-all")
+        self.parts = parts
+
+    def on_resize(self) -> None:
+        width, total = self.size.width, sum(n for _, n, _ in self.parts) or 1
+        cells = split([n for _, n, _ in self.parts], width)
+        line = Content.assemble(*((" " * n, f"on {colour}") for n, (_, _, colour) in zip(cells, self.parts)))
+        rows, row = [line, line] if self.app.size.height >= 30 else [line], Content("")
+        for name, n, colour in self.parts:
+            percent = 100 * n / total
+            one = Content.assemble(("■ ", colour), name, (f" {percent:.1f}%" if percent >= 0.1 else " <0.1%", "$muted"))
+            if row.cell_length and row.cell_length + 3 + one.cell_length > width:
+                rows, row = [*rows, row], Content("")
+            row = row + Content("   ") + one if row.cell_length else one
+        self.update(Content("\n").join([*rows, row]))
 
 
 class Line(Window):

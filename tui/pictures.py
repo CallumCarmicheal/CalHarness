@@ -1,0 +1,481 @@
+"""Pictures in the chat. Real ones where the terminal can draw them (Sixel, kitty), coloured blocks elsewhere, also wherever something covers a part of one."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import math
+import os
+import random
+import re
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+from rich.segment import ControlType, Segment
+from rich.style import Style
+from textual import events, work
+from textual.app import ComposeResult
+from textual.content import Content
+from textual.geometry import Offset, Region, Size, Spacing
+from textual.layout import Layout, WidgetPlacement
+from textual.message import Message as Event
+from textual.strip import Strip
+from textual.widget import Widget
+
+from . import sixel
+from .chat import Message, one_line
+from .client import Failed
+
+OURS = re.compile(r"/api/media/[0-9a-f]{32}\.[a-z]+")  # Nothing else is ever loaded, whatever a message says.
+DOTS = 60_000_000  # Of a file that is opened. Small files can hold huge pictures.
+KINDS = ("PNG", "JPEG", "WEBP", "GIF", "BMP", "AVIF")
+KEEP_BYTES, KEEP_DRAWN = 96 * 1024 * 1024, 96
+_CONTROL = [(ControlType.CURSOR_FORWARD, 0)]
+_HOLD, _BACK = "\x1b7", "\x1b8"
+# The marks with which kitty counts lines and columns, in the order of its protocol.
+_MARKS = [chr(n) for part in """305 30d-30e 310 312 33d-33f 346 34a-34c 350-352 357 35b 363-36f 483-487 592-595 597-599 59c-5a1 5a8-5a9 5ab-5ac 5af 5c4 610-617 657-65b 65d-65e 6d6-6dc 6df-6e2 6e4 6e7-6e8 6eb-6ec 730 732-733 735-736 73a 73d 73f-741 743 745 747 749-74a 7eb-7f1 7f3 816-819 81b-823 825-827 829-82d 951 953-954 f82-f83 f86-f87 135d-135f 17dd 193a 1a17 1a75-1a7c 1b6b 1b6d-1b73 1cd0-1cd2 1cda-1cdb 1ce0 1dc0-1dc1 1dc3-1dc9 1dcb-1dcc 1dd1-1de6 1dfe 20d0-20d1 20d4-20d7 20db-20dc 20e1 20e7 20e9 20f0 2cef-2cf1 2de0-2dff a66f a67c-a67d a6f0-a6f1 a8e0-a8f1 aab0 aab2-aab3 aab7-aab8 aabe-aabf aac1 fe20-fe26 10a0f 10a38 1d185-1d189 1d1aa-1d1ad 1d242-1d244""".split() for a, _, b in [part.partition("-")] for n in range(int(a, 16), int(b or a, 16) + 1)]
+
+
+@dataclass(frozen=True)
+class Look:
+    """Which part of a picture is shown, and how."""
+
+    cols: int
+    rows: int
+    grow: float = 1.0  # How many times larger than it is it may get.
+    zoom: float = 1.0
+    x: float = 0.5  # The middle of what is shown.
+    y: float = 0.5
+
+
+@dataclass
+class Drawn:
+    plain: list[Strip]
+    fine: list[Strip]
+
+
+class Piece(Strip):
+    """One line of a real picture. It can only be shown whole, so any part of it is taken from the coloured blocks."""
+
+    __slots__ = ("plain", "cut")
+
+    def __init__(self, segments: Iterable[Segment], width: int, plain: Strip, cut: Callable[[], None] | None = None):
+        super().__init__(segments, width)
+        self.plain, self.cut = plain, cut
+
+    def crop(self, start: int, end: int | None = None) -> Strip:
+        if start <= 0 and (end is None or end >= self.cell_length):
+            return self
+        if self.cut:
+            self.cut()
+        return self.plain.crop(start, end)
+
+    def divide(self, cuts: Iterable[int]) -> Sequence[Strip]:
+        cuts = list(cuts)
+        return [self] if [c for c in cuts if c <= self.cell_length] == [self.cell_length] else self.plain.divide(cuts)
+
+    def crop_extend(self, start: int, end: int, style: Style | None) -> Strip:
+        return self if start <= 0 and end == self.cell_length else self.plain.crop_extend(start, end, style)
+
+    def adjust_cell_length(self, cell_length: int, style: Style | None = None) -> Strip:
+        return self if cell_length == self.cell_length else self.plain.adjust_cell_length(cell_length, style)
+
+    def apply_style(self, style: Style) -> Strip:
+        return self.plain.apply_style(style)
+
+
+def shape(size: tuple[int, int], cell: tuple[int, int], cols: int, rows: int, grow: float = 1.0, wider: float = 1.0) -> tuple[int, int]:
+    """The letters and lines a picture takes when it has at most so many."""
+    w, h = max(1.0, size[0] * wider), max(1, size[1])
+    scale = min(cols * cell[0] / w, rows * cell[1] / h, grow)
+    return max(1, min(cols, math.ceil(w * scale / cell[0] - 0.05))), max(1, min(rows, math.ceil(h * scale / cell[1] - 0.05)))
+
+
+def opened(data: bytes) -> Image.Image:
+    try:
+        picture = Image.open(io.BytesIO(data), formats=KINDS)
+        if picture.width * picture.height > DOTS:
+            raise Failed("It is too large to show here.")
+        picture = ImageOps.exif_transpose(picture)
+        return picture.convert("RGBA" if "A" in picture.getbands() or "transparency" in picture.info else "RGB")
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise Failed("It cannot be shown here.") from None
+
+
+def framed(picture: Image.Image, look: Look, cell: tuple[int, int], ground: str, wider: float = 1.0) -> Image.Image:
+    """What is seen, in the middle of all the room there is. `wider` makes up for a terminal that squeezes it."""
+    room = (look.cols * cell[0], look.rows * cell[1])
+    scale = min(room[0] / picture.width / wider, room[1] / picture.height, look.grow) * look.zoom
+    wide, high = min(picture.width, room[0] / scale / wider), min(picture.height, room[1] / scale)
+    left = min(max(0.0, look.x * picture.width - wide / 2), picture.width - wide)
+    top = min(max(0.0, look.y * picture.height - high / 2), picture.height - high)
+    size = max(1, min(room[0], round(wide * scale * wider))), max(1, min(room[1], round(high * scale)))
+    small = picture.resize(size, Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.BICUBIC, (left, top, left + wide, top + high), reducing_gap=3.0)
+    out = Image.new("RGB", room, ground)
+    out.paste(small, ((room[0] - size[0]) // 2, (room[1] - size[1]) // 2), small if small.mode == "RGBA" else None)
+    return out
+
+
+def blocks(seen: Image.Image, cols: int, rows: int) -> list[Strip]:
+    """Two dots for each letter, one above the other."""
+    dots, out, known = seen.resize((cols, rows * 2), Image.Resampling.BOX).tobytes(), [], {}
+    for y in range(rows):
+        line: list[Segment] = []
+        above, below, last, run = y * 2 * cols * 3, (y * 2 + 1) * cols * 3, None, 0
+        for x in range(cols * 3 + 1)[::3]:
+            here = dots[above + x:above + x + 3] + dots[below + x:below + x + 3] if x < cols * 3 else None
+            if here == last:
+                run += 1
+                continue
+            if last is not None:
+                if last not in known:
+                    known[last] = Style(color=f"#{last[:3].hex()}", bgcolor=f"#{last[3:].hex()}")
+                line.append(Segment("▀" * run, known[last]))
+            last, run = here, 1
+        out.append(Strip(line, cols))
+    return out
+
+
+def with_sixel(seen: Image.Image, plain: list[Strip], cell: tuple[int, int], ground: str, cut: Callable[[], None] | None = None) -> list[Strip]:
+    """Each line first wipes its place, or letters from before would stay below the picture. The cursor goes back by itself afterwards, as terminals leave it in different places."""
+    wide, wipe = plain[0].cell_length, Segment(" " * plain[0].cell_length, Style(bgcolor=ground))
+    return [Piece([Segment(_HOLD, None, _CONTROL), wipe, Segment(f"{_BACK}{line}{_BACK}\x1b[{wide}C", None, _CONTROL)], wide, below, cut)  # type: ignore[list-item]
+            for line, below in zip(sixel.lines(seen, cell[1]), plain, strict=True)]
+
+
+def for_kitty(seen: Image.Image, id: int, cols: int, rows: int) -> str:
+    """Sends a picture, to stand wherever its marks are."""
+    out = io.BytesIO()
+    seen.save(out, "PNG", compress_level=3)
+    said = base64.b64encode(out.getvalue()).decode()
+    parts = [said[i:i + 4096] for i in range(0, len(said), 4096)]
+    head = f"a=T,U=1,q=2,f=100,i={id},c={cols},r={rows},"
+    return "".join(f"\x1b_G{head if n == 0 else 'q=2,'}m={int(n < len(parts) - 1)};{part}\x1b\\" for n, part in enumerate(parts))
+
+
+def with_kitty(id: int, plain: list[Strip], cut: Callable[[], None] | None = None) -> list[Strip]:
+    style, wide = Style(color=f"#{id:06x}"), plain[0].cell_length
+    return [Piece([Segment("".join(f"\U0010eeee{_MARKS[y]}{_MARKS[x]}" for x in range(wide)), style)], wide, below, cut) for y, below in enumerate(plain)]
+
+
+class Pictures:
+    """Loads and draws them, each only once. Everything stays in memory and nothing goes into a file."""
+
+    def __init__(self, app: Any):
+        self.app = app
+        self.can, self.cell = "blocks", (10, 20)  # What the terminal said, see terminal.py.
+        self.sizes: dict[str, tuple[int, int]] = {}
+        self.failed: dict[str, str] = {}
+        self.files: OrderedDict[str, bytes] = OrderedDict()
+        self.drawn: OrderedDict[tuple[Any, ...], Drawn] = OrderedDict()
+        self.large: tuple[str, Image.Image] | None = None  # The last one that was opened, for zooming.
+        self.sent: dict[tuple[Any, ...], int] = {}
+        self.next = random.randrange(1 << 16, 1 << 23)  # Others can have pictures in this terminal too.
+        self.few, self.loading = asyncio.Semaphore(3), {}  # type: ignore[var-annotated]
+        self.time = 0  # Goes up when all is forgotten, so that nothing late comes back.
+
+    @property
+    def way(self) -> str:
+        wanted = self.app.options["pictures"]
+        way = self.can if wanted == "auto" else wanted
+        return "names" if way == "blocks" and self.app.options["symbols"] == "ascii" else way
+
+    @property
+    def on(self) -> bool:
+        return self.way != "names"
+
+    @property
+    def wider(self) -> float:
+        """Windows Terminal says that a letter is 10 to 20 dots, and then fits them to its own letters, which mostly are narrower."""
+        true = self.app.options["letter_width"] or (46 if "WT_SESSION" in os.environ and self.cell == (10, 20) else 0)
+        return 100 * self.cell[0] / self.cell[1] / true if true else 1.0
+
+    def key(self, url: str, look: Look) -> tuple[Any, ...]:
+        return url, look, self.way, self.app.look["bg"], self.cell, self.wider
+
+    async def file(self, url: str) -> bytes:
+        if url in self.files:
+            self.files.move_to_end(url)
+            return self.files[url]
+        if url not in self.loading:
+            self.loading[url] = asyncio.ensure_future(self._load(url))
+        return await asyncio.shield(self.loading[url])
+
+    async def _load(self, url: str) -> bytes:
+        time = self.time
+        try:
+            async with self.few:
+                data = await self.app.client.picture(url)
+            if time == self.time:
+                self.files[url] = data
+                while len(self.files) > 1 and sum(map(len, self.files.values())) > KEEP_BYTES:
+                    self.files.popitem(last=False)
+            return data
+        finally:
+            self.loading.pop(url, None)
+
+    async def draw(self, url: str, look: Look, first: bool = False) -> Drawn | None:
+        """None if it cannot be shown. Then `failed` says why. `first`: it only has to be known if its size is not."""
+        key, time = self.key(url, look), self.time
+        if found := self.drawn.get(key):
+            self.drawn.move_to_end(key)
+            return found
+        way, ground, cell, wider = key[2:]
+        try:
+            data = await self.file(url)
+            picture = self.large[1] if self.large and self.large[0] == url else await asyncio.to_thread(opened, data)
+            if time == self.time and url not in self.sizes:
+                self.sizes[url], self.large = picture.size, (url, picture)
+                if first:
+                    return None  # Now that its shape is known, it gets another place.
+            id = 0
+            if way == "kitty":
+                self.next = id = (self.next + 1) % (1 << 24) or 1
+
+            def work_() -> tuple[Drawn, str]:
+                seen = framed(picture, look, cell, ground, wider)
+                plain = blocks(seen, look.cols, look.rows)
+                if way == "sixel":
+                    return Drawn(plain, with_sixel(seen, plain, cell, ground)), ""
+                if way == "kitty" and look.cols <= len(_MARKS) and look.rows <= len(_MARKS):
+                    return Drawn(plain, with_kitty(id, plain)), for_kitty(seen, id, look.cols, look.rows)
+                return Drawn(plain, plain), ""
+
+            made, send = await asyncio.to_thread(work_)
+        except Failed as error:
+            if time == self.time and (error.code or url in self.files):  # Without a connection it is tried again.
+                self.failed[url] = "It is not there any more." if error.code == 404 else str(error)
+            return None
+        if time != self.time:
+            return None
+        self.sizes[url], self.large, self.drawn[key] = picture.size, (url, picture), made
+        if send:
+            self._write(send)
+            self.sent[key] = id
+        while len(self.drawn) > KEEP_DRAWN:
+            self._drop(self.drawn.popitem(last=False)[0])
+        return made
+
+    def _drop(self, key: tuple[Any, ...]) -> None:
+        if id := self.sent.pop(key, 0):
+            self._write(f"\x1b_Ga=d,d=I,i={id},q=2\x1b\\")
+
+    def _write(self, said: str) -> None:
+        if driver := self.app._driver:
+            for at in range(0, len(said), 8000):  # Python on Windows cannot write much at once.
+                driver.write(said[at:at + 8000])
+            driver.flush()
+
+    def forget(self) -> None:
+        """When a workspace is locked, when the user leaves, and at the end."""
+        self.time += 1
+        for key in list(self.sent):
+            self._drop(key)
+        for kept in (self.sizes, self.failed, self.files, self.drawn):
+            kept.clear()
+        self.large = None
+
+
+@dataclass
+class Shown:
+    """A picture of the chat."""
+
+    url: str
+    name: str = ""
+    tag: str = ""
+    about: str = ""
+    message: str = ""
+
+    @property
+    def caption(self) -> str:
+        return f"#{self.tag}" if self.tag else self.name
+
+
+def of_extras(m: Message) -> list[Shown]:
+    out = []
+    for e in m.get("extras") or []:
+        urls = [u for u in e.get("images") or [] if isinstance(u, str)] or [e["preview"]] if e.get("preview") else e.get("images") or []
+        numbers = e.get("numbers") or range(1, len(urls) + 1)
+        many = len(urls) > 1 or bool(e.get("numbers"))
+        facts = ", ".join(f"{k} {v}" for k, v in (e.get("data") or {}).items() if isinstance(v, (str, int, float)))
+        for n, url in zip(numbers, urls):
+            tag = (f"{e['tag']}.{n}" if many else e["tag"]) if e.get("tag") else ""
+            out.append(Shown(url, one_line(e.get("label") or e.get("title") or "", 80), one_line(tag, 90), one_line(("Not finished. " if e.get("partial") or not e.get("images") else "") + facts, 300), m["id"]))
+    return [s for s in out if isinstance(s.url, str) and OURS.fullmatch(s.url)]
+
+
+def of_part(part: dict[str, Any], message: str) -> list[Shown]:
+    urls = [part.get("url")] if part.get("type") == "image" else part.get("images") or []
+    name = one_line(part.get("name") or part.get("tool") or "Picture", 80)
+    return [Shown(u, name, one_line(part.get("tag") or "", 90) if part.get("type") == "image" else "", "", message) for u in urls if isinstance(u, str) and OURS.fullmatch(u)]
+
+
+def of_message(m: Message) -> list[Shown]:
+    return [s for p in m["parts"] for s in of_part(p, m["id"])] + of_extras(m)
+
+
+class Picture(Widget):
+    """One picture. It is loaded the first time it would be seen."""
+
+    ALLOW_SELECT = False
+    can_focus = False
+
+    class Opened(Event):
+        def __init__(self, shown: Shown):
+            super().__init__()
+            self.shown = shown
+
+    def __init__(self, shown: Shown, whole: bool = False):
+        super().__init__(classes="picture")
+        self.shown, self.whole = shown, whole  # `whole`: it takes all the room there is.
+        self.view = Look(1, 1, 3.0)  # Only zoom and place of it count.
+        self.wanted: tuple[Any, ...] | None = None
+        self.last: Drawn | None = None  # Shown until the new one is there.
+        self.waits = self.healing = False
+
+    @property
+    def store(self) -> Pictures:
+        return self.app.pictures  # type: ignore[attr-defined,no-any-return]
+
+    def room(self, width: int) -> tuple[int, int]:
+        """Its letters and lines in a chat of this width, with the line below it."""
+        store, most = self.store, self.app.options["picture_height"]  # type: ignore[attr-defined]
+        most = max(3, min(most, self.app.size.height * 2 // 3))
+        size = store.sizes.get(self.shown.url)
+        if self.shown.url in store.failed:
+            return min(width, 30), 2
+        cols, rows = shape(size, store.cell, width, most, wider=store.wider) if size else (min(width, most * store.cell[1] // store.cell[0]), most)
+        return cols, rows + 1
+
+    def look(self) -> Look:
+        if self.whole:
+            return Look(max(1, self.size.width), max(1, self.size.height), self.view.grow, self.view.zoom, self.view.x, self.view.y)
+        return Look(max(1, self.size.width), max(1, self.size.height - 1))
+
+    def render_lines(self, crop: Region) -> list[Strip]:
+        width, height = self.size
+        look, store = self.look(), self.store
+        found = store.drawn.get(store.key(self.shown.url, look))
+        if found:
+            self.last = found
+        elif self.shown.url not in store.failed and not self.waits and self.size.area:
+            self.waits = True
+            self.fetch()
+        ground = Style(bgcolor=self.app.look["bg"])  # type: ignore[attr-defined]
+        shown, whole = found or (self.last if self.last and len(self.last.plain) == look.rows and self.last.plain[0].cell_length == width else None), self.app.screen is self.screen
+        if shown:
+            lines = list(shown.fine if whole and found else shown.plain)
+            if whole and found and shown.fine is not shown.plain:
+                for line in lines:
+                    line.cut = self.heal  # type: ignore[attr-defined]
+        else:
+            said = store.failed.get(self.shown.url) or f"{self.app.signs['picture']} …"  # type: ignore[attr-defined]
+            lines = [Strip.blank(width, ground) for _ in range(look.rows)]
+            lines[look.rows // 2 if self.shown.url not in store.failed else 0] = self._words(said, width, not store.failed.get(self.shown.url))
+        if not self.whole:
+            lines.append(self._words(self.shown.caption, width))
+        lines = (lines + [Strip.blank(width, ground)] * height)[crop.y:crop.bottom]
+        return [line if crop.x <= 0 and crop.right >= width else line.crop(crop.x, crop.right) for line in lines]
+
+    def _words(self, text: str, width: int, middle: bool = False) -> Strip:
+        look = self.app.look  # type: ignore[attr-defined]
+        said = Content(text).truncate(width, ellipsis=True)
+        left = (width - said.cell_length) // 2 if middle else 0
+        return Strip([Segment(" " * left + said.plain + " " * (width - left - said.cell_length), Style(color=look["accent" if self.mouse_hover else "muted"], bgcolor=look["bg"]))], width)
+
+    def heal(self) -> None:
+        """A part of it was drawn anew, as something beside it changed, or was taken away from above it."""
+        if not self.healing:
+            self.healing = True
+
+            def again() -> None:
+                self.healing = False
+                self.refresh()
+
+            self.set_timer(0.1, again)
+
+    @work(exclusive=True)
+    async def fetch(self) -> None:
+        try:
+            while self.is_attached:
+                look = self.look()
+                known = self.shown.url in self.store.sizes, self.shown.url in self.store.failed
+                made = await self.store.draw(self.shown.url, look, not self.whole)
+                if known != (self.shown.url in self.store.sizes, self.shown.url in self.store.failed) and not self.whole:
+                    self.refresh(layout=True)
+                    if self.parent:
+                        self.parent.refresh(layout=True)  # type: ignore[attr-defined]
+                    return
+                if made is None and self.shown.url not in self.store.failed:
+                    await asyncio.sleep(3)
+                elif look == self.look():  # Otherwise the size or the place changed meanwhile.
+                    return
+        finally:
+            self.waits = False
+            if self.is_attached:
+                self.refresh()
+
+    def watch_mouse_hover(self, value: bool) -> None:
+        if not self.whole:
+            self.refresh(Region(0, max(0, self.size.height - 1), self.size.width, 1))
+
+    def on_click(self, event: events.Click) -> None:
+        if not self.whole and event.button == 1:
+            event.stop()
+            self.post_message(self.Opened(self.shown))
+
+
+class Flow(Layout):
+    """One beside the other, as many as fit, and then the next line."""
+
+    name = "flow"
+
+    def arrange(self, parent: Widget, children: list[Widget], size: Size, greedy: bool = True) -> list[WidgetPlacement]:
+        out, x, y, high = [], 0, 0, 0
+        for n, child in enumerate(children):
+            wide, tall = child.room(size.width) if isinstance(child, Picture) else (size.width, 1)
+            if x and x + wide > size.width:
+                x, y, high = 0, y + high + 1, 0
+            out.append(WidgetPlacement(Region(x, y, wide, tall), Offset(), Spacing(), child, n))
+            x, high = x + wide + 2, max(high, tall)
+        return out
+
+
+class Gallery(Widget):
+    """The pictures of a part or of all cards below a message."""
+
+    def __init__(self, shown: list[Shown]):
+        super().__init__(classes="gallery")
+        self.shown = shown
+
+    @property
+    def layout(self) -> Layout:
+        return _FLOW
+
+    def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
+        # Measured anew each time: the one of Textual keeps the height from before the pictures were loaded.
+        return max((p.region.bottom for p in _FLOW.arrange(self, list(self.children), Size(width, 0))), default=0)
+
+    def compose(self) -> ComposeResult:
+        for one in self.shown:
+            yield Picture(one)
+
+    async def show(self, shown: list[Shown]) -> None:
+        if shown == self.shown:
+            return
+        old, self.shown = {(p.shown.url, p.shown.tag): p for p in self.query(Picture)}, shown
+        for n, one in enumerate(shown):
+            if there := old.pop((one.url, one.tag), None):
+                there.shown = one
+            else:
+                await self.mount(Picture(one), before=n if n < len(self.children) else None)
+        for gone in old.values():
+            await gone.remove()
+        self.refresh(layout=True)
+
+
+_FLOW = Flow()

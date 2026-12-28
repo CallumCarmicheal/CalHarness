@@ -67,6 +67,10 @@ def main() -> int:
         from .app import Terminal
 
         app = Terminal(Client(getattr(args, "server", ""), getattr(args, "certificate", "")), chat=args.chat, last=args.last)
+        if app.options["pictures"] in ("auto", "sixel"):
+            from .terminal import ask
+
+            app.pictures.can, app.pictures.cell = ask()
         app.run(mouse=app.options["mouse"])
         return app.return_code or 0
     except Failed as error:

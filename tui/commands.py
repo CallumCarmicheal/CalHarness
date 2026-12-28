@@ -30,6 +30,7 @@ class Command:
     placeholder: str = ""
     empty: bool = False  # Also runs with no text.
     files: bool = False  # What goes along with a message can go along with it.
+    mark: str = ""  # A colour in front of it.
     insert: str = ""  # Not a command: what is written for it after a # or an @.
 
 

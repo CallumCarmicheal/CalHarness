@@ -76,7 +76,7 @@ class Screen:
     def text(self) -> str:
         """What stands on the screen, as letters."""
         rows = self.app.screen._compositor.render_strips()
-        return "\n".join(re.sub(r"[\u2500-\u259f]", " ", "".join(s.text for s in row)) for row in rows)
+        return "\n".join(re.sub(r"[\u2500-\u259f]", " ", "".join(s.text for s in row if not s.control)) for row in rows)
 
     async def shows(self, text: str, most: float = 15) -> None:
         await self.until(lambda: text in self.text(), repr(text), most)

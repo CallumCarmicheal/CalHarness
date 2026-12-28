@@ -96,6 +96,17 @@ def colours(id: str, dark: bool, level: str = "normal", accent: str = "", own: d
     }
 
 
+# The groups of what the model gets, in the order of ContextBreakdown.tsx, so that each has the same colour in both.
+GROUPS = ["Your messages", "Replies", "Tool calls and results", "Tools", "Files", "Images", "Visual instructions", "Your system prompt", "App instructions", "Plugins", "Notes from tool servers", "Draft", "", "Thoughts", "Pinned messages", "Whole files"]
+
+
+def tone(group: str, c: dict[str, str]) -> str:
+    if own := {"Compaction": "#d6409f", "System": "#7c8a9e"}.get(group):
+        return own
+    at = GROUPS.index(group) if group in GROUPS else 0
+    return mix(c["bg"], c[("accent", "f", "n", "t", "s", "k")[at % 6]], (1, 0.55, 0.3)[at // 6])
+
+
 def from_account(look: object) -> dict:
     """What the page saved, as far as a terminal can show it. It can be from another version, so everything is checked."""
     s = look if isinstance(look, dict) else {}

@@ -23,7 +23,8 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 
 **There**: signing in and the first account, the list of chats with folders and pinned ones, replies as they come, thoughts and tool calls on one line, approval in all its forms with changed arguments and a reason, questions of the model, stop, queue, regenerate, continue, versions, fork, editing the last message, goal, compaction, temporary chats, models, workspaces with their lock, search in all messages, commands of plugins, export as Markdown.
 **Since step 2**: `Ctrl+X G`, or Esc twice, chooses a message. Then a letter acts on it (C copy, E edit, R regenerate, P pin, F fork, X delete, V raw data, ← → versions) and Enter shows all of it; the right button of the mouse does the same. `@` finds files of the folder the app was started in, `#` names pictures and things of the Library, `/attach` takes a path, `Alt+V` the picture in the clipboard. `/plan`, `/goal`, `/notes`, `/diff`, `/undo`, `/context` and `/aside` are there, and suggestions with `Alt+1` or Tab.
-**Not there yet**: sub-agents, tasks, settings and tools, folders (made or changed), moving, sharing, import, Library, Forge. Pictures, plugin cards and visual replies are one line each, and `Ctrl+X O` opens the chat in the browser. Drafts live as long as the app, and are not those of the page.
+**Pictures**: `Ctrl+X I`, `/pictures` or a click opens one as large as the terminal, with all others of the chat beside it: ← → next, + − 0 zoom, arrows move when zoomed, S saves, N names it in the message, O opens the browser. `/look` has how they are drawn, how high they are and the shape of a letter. "What the model sees" has the coloured bar of the page.
+**Not there yet**: sub-agents, tasks, settings and tools, folders (made or changed), moving, sharing, import, Library, making pictures with Forge, how far a picture in the making is. Plugin cards show their finished pictures and are otherwise one line, visual replies are one line each, and `Ctrl+X O` opens the chat in the browser.
 
 **Choices**
 - **The look** is that of the page as long as the user sets nothing else: theme, accent, dark or light, contrast and the key that sends. `/look` changes it at once and writes `tui.toml` (in `%APPDATA%\CalHarness` or `~/.config/calharness`; `CALHARNESS_TUI_HOME` names another folder). A file with a mistake in it is said and never written over.
@@ -37,13 +38,14 @@ Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used
 - **Texts are changed inside the app** (`Write`), and `Ctrl+G` takes them to the user's own editor. The plan is one line for each step.
 - **The edge of the terminal** gets the colour of the app (OSC 11) and its own back at the end (OSC 111). `/look` turns that off.
 - **Only the text of messages has a widest line.** The message box takes the whole width.
+- **Pictures** (`pictures.py`, `sixel.py`, `terminal.py`, `viewer.py`): the terminal is asked before the app starts. Real pictures come by Sixel (Windows Terminal from 1.22, WezTerm, iTerm2, tmux with it) or kitty's way (kitty, Ghostty), half blocks in true colour anywhere else, names with `symbols = "ascii"`. Sixel is sent one piece for each line of the screen, with up to 255 colours for each, so that pictures scroll and get covered like text. A line that is not shown whole is drawn as blocks, and so is everything below an open window. Windows Terminal counts 10 × 20 dots for a letter whatever its font, and stretches them, so pictures are as fine as that and `letter_width` puts the shape right (46 % is assumed there). It has no way to show the untouched file. Only `/api/media/…` of the server is ever loaded, 40 MB and 60 million dots at most. All stays in memory, 96 MB at most, and goes when a workspace is locked or the user signs out.
 - **Drawing** happens at most 25 times a second, and only the newest 24 messages at first. More come when one scrolls up.
 - Textual is fixed to one version in `requirements.txt`. With a new one, look at the pictures again.
 
-**Worth knowing about Textual**: `App.query` looks only at the screen on top, so everything of the chat goes through `self.main`. `on_resize` of the app comes before the new size counts. A single edge such as `margin-top` in the stylesheet does not win over a `margin` that is there, so write all four. There is no `+` between selectors.
+**Worth knowing about Textual**: `App.query` looks only at the screen on top, so everything of the chat goes through `self.main`. `on_resize` of the app comes before the new size counts. A single edge such as `margin-top` in the stylesheet does not win over a `margin` that is there, so write all four. A box whose children all want "all the room there is" (`1fr`) does not get the height it asked for. A chat that follows its end and gets shorter than the screen is moved below its top (`Log.scroll_offset` puts it right). There is no `+` between selectors.
 
-**Tried** (28 Dec 2026): `tests/test_tui.py` and `tests/test_tui_work.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model.
-**Not tried**: the picture in the clipboard, two terminals writing the same draft at once, a real model, SSH, macOS, `calharness.sh` setting itself up, starting the server from the app on Windows.
+**Tried** (28 Dec 2026): `tests/test_tui*.py` on Windows and in Ubuntu 24.04 (WSL), and the real app by keyboard in a Windows pseudo-terminal and in tmux: signing in, writing, five sizes of the window during a reply, stop, a question, leaving. In Ubuntu also starting the server from the app, up to the first account. Always with the fake model. Pictures by Sixel in Windows Terminal 1.25 itself, with samples drawn for it: in the chat, half scrolled out, below a window, large and zoomed.
+**Not tried**: kitty's way of pictures in a real kitty or Ghostty, Sixel in other terminals, the picture in the clipboard, two terminals writing the same draft at once, a real model, SSH, macOS, `calharness.sh` setting itself up, starting the server from the app on Windows.
 
 ### Testing in Linux from Windows
 WSL has Python but no pip. A copy of `pip` from `.venv-dev`, run with `python3 -m pip install --target /var/tmp/…`, brings the packages without changing the system (add `websockets`, as Ubuntu's own is too old). tmux then is the terminal: `send-keys`, `resize-window`, `capture-pane -p`. Textual makes pictures of itself with `export_screenshot()`.
@@ -96,7 +98,7 @@ A throwaway client of about 60 lines, outside the project, against a temporary s
 | Tool call until the question shows | 56 ms |
 | Key until the answer shows | 31 ms |
 
-One run each on one computer, so they show the size and not more. **Not tried**: a real model, how it looks in Windows Terminal itself, SSH, tmux, scrolling back through a long chat, pictures.
+One run each on one computer, so they show the size and not more. **Not tried**: a real model, SSH, tmux, scrolling back through a long chat.
 
 Why not something else:
 - **prompt_toolkit**: good for a line of input, but lists, panels, folding and streamed markdown would all be ours to write.
@@ -178,7 +180,7 @@ Why not something else:
 ### Pictures and visual replies
 | Feature | In the terminal |
 |---|---|
-| Pictures | Drawn where the terminal can. Otherwise name and size, and a key opens them |
+| Pictures | Same where the terminal can draw them. Otherwise as coloured blocks, and a key opens the browser |
 | Tables, lists, steps, tabs, callouts, code of visual replies | Differently: as text |
 | Bar and line charts | Differently: drawn with characters, or as a table |
 | Forms and buttons of visual replies | Same: fields and choices |
@@ -202,8 +204,9 @@ Why not something else:
 Each can be used by itself.
 1. **Talk** (built on 28 Dec 2026): sign in, chats, replies as they come, tools and approval, stop, queue, `/commands`, palette, `ask`.
 2. **Work** (built on 28 Dec 2026): edit, versions, fork, diffs and undo, attachments, `#` and `@`, plan, goal, context, compaction.
+   Pictures and the coloured bar of the context came right after it.
 3. **Around it**: folders, workspaces, search, settings, models, tools, sub-agents, tasks, alerts, sharing, import and export.
-4. **To see**: visual replies as text, pictures, Library, Forge, monitor, admin center.
+4. **To see**: visual replies as text, Library, Forge, monitor, admin center.
 
 ## Tests
 - Textual's own way to press keys without a terminal, against the server and the fake model that are there.

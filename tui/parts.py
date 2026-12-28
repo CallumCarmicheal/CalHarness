@@ -11,12 +11,14 @@ from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.content import Content
 from textual.highlight import HighlightTheme, highlight
+from textual.geometry import Offset
 from textual.message import Message as Event
 from textual.widget import Widget
 from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
 
 from .chat import Message, brief, clean, duration, one_line, tokens
+from .pictures import Gallery, Shown, of_extras, of_part
 
 UNICODE = {"run": "●", "done": "✓", "bad": "✗", "ask": "?", "wait": "○", "think": "✻", "file": "▤", "picture": "▣", "made": "✦", "block": "▦", "note": "↳", "next": "↪", "me": "›", "sep": "·", "busy": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"}
 ASCII = {"run": "*", "done": "+", "bad": "x", "ask": "?", "wait": "o", "think": "~", "file": "=", "picture": "#", "made": "*", "block": "#", "note": ">", "next": ">", "me": ">", "sep": "-", "busy": "|/-\\"}
@@ -158,7 +160,7 @@ class Step(Static):
             out.append(arguments(input) if isinstance(input, dict) else Content(clean(input)))
         if part.get("result"):
             out += [Content.styled("Result", "$muted bold"), cut([Content.styled(t, "$muted") for t in clean(pretty(part["result"])).split("\n")])]
-        if part.get("images"):
+        if part.get("images") and not self.app.pictures.on:  # type: ignore[attr-defined]
             out.append(Content.styled(f"{signs['picture']} {len(part['images'])} pictures, in the browser", "$muted"))
         return Content("\n").join([out[0], *(Content("\n").join([Content("  ") + row for row in block.split("\n")]) for block in out[1:])])
 
@@ -181,6 +183,7 @@ class MessageView(Vertical):
         self.message, self.versions, self.open = message, versions, open
         self.pieces: list[tuple[str, Widget]] = []
         self.foot = Static(classes="foot")
+        self.seen: dict[int, Gallery] = {}  # Pictures below a part, by its number. Those of all cards have -1.
 
     def compose(self) -> ComposeResult:
         yield self.foot
@@ -195,6 +198,8 @@ class MessageView(Vertical):
             kind = part.get("type")
             if kind in ("text", "reasoning") and not part.get("text", "").strip() or kind == "context" and (part.get("quiet") or not (part.get("title") or part.get("about") or part.get("goal"))):
                 out.append(("none", part))  # Keeps the numbers of the parts.
+            elif kind == "image" and self.app.pictures.on and of_part(part, ""):  # type: ignore[attr-defined]
+                out.append(("none", part))  # It is there itself.
             elif kind == "text":
                 out.append(("mine" if self.message["role"] == "user" else "prose", part))
             elif kind == "reasoning" and self.app.options["thoughts"] == "hidden":  # type: ignore[attr-defined]
@@ -266,11 +271,39 @@ class MessageView(Vertical):
             for _, widget in self.pieces:
                 if isinstance(widget, Prose):
                     await widget.settle()
+        await self._show_pictures()
         self.draw_foot()
+
+    async def _show_pictures(self) -> None:
+        """Pictures that follow one another stand side by side, below the first of them."""
+        wanted: dict[int, list[Shown]] = {}
+        if self.app.pictures.on:  # type: ignore[attr-defined]
+            first = -1
+            for at, part in enumerate(self.message["parts"]):
+                mine = of_part(part, self.message["id"])
+                if part.get("type") != "image":
+                    first = -1
+                    if part.get("type") == "tool" and mine:
+                        wanted[at] = mine
+                elif mine:
+                    first = at if first < 0 else first
+                    wanted.setdefault(first, []).extend(mine)
+            if cards := of_extras(self.message):
+                wanted[-1] = cards
+        for at in [at for at in self.seen if at not in wanted or not self.seen[at].is_attached]:
+            await self.seen.pop(at).remove()
+        for at, shown in wanted.items():
+            if at in self.seen:
+                await self.seen[at].show(shown)
+            else:
+                self.seen[at] = Gallery(shown)
+                await self.mount(self.seen[at], **({"before": self.foot} if at < 0 else {"after": self.pieces[at][1]}))  # type: ignore[arg-type]
 
     def draw_foot(self) -> None:
         signs, m, out = self.app.signs, self.message, []  # type: ignore[attr-defined]
         for extra in m.get("extras") or []:
+            if self.app.pictures.on and extra["images"] and extra["status"] != "running" and not extra.get("note"):  # type: ignore[attr-defined]
+                continue  # They are there themselves, with their names.
             state = {"running": "being made", "error": "did not work"}.get(extra["status"], f"{len(extra['images'])} pictures" if len(extra["images"]) != 1 else "1 picture")
             note = one_line(extra.get("note") or "", 120)
             out.append(Content.assemble((f"{signs['made']} ", "$accent"), one_line(extra["title"], 80), (f"  {state}" + (f"  #{extra['tag']}" if extra.get("tag") else "") + (f"  {note}" if note else ""), "$muted")))
@@ -339,6 +372,11 @@ class Log(VerticalScroll):
 
     def on_mount(self) -> None:
         self.anchor()
+
+    @property
+    def scroll_offset(self) -> Offset:
+        # Textual goes above the start when a chat that follows its end gets shorter than the screen, as with a picture that is smaller than was thought.
+        return Offset(max(0, super().scroll_offset.x), max(0, super().scroll_offset.y))
 
     @property
     def follows(self) -> bool:

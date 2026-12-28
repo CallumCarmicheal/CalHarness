@@ -33,6 +33,7 @@ from .commands import Command
 from .named import hide
 from .options import KEYS, Options, folder
 from .parts import ASCII, UNICODE, Log
+from .pictures import Pictures
 from .themes import colours, from_account, theme_for
 from .windows import Choose, Line, Look, Palette, SignIn, Write
 
@@ -80,6 +81,7 @@ class Terminal(Acting):
         self.frame = 0
         self.shown_rows: list[Any] = []
         self.live = self.edged = False
+        self.pictures = Pictures(self)
         self._begin_work()
         self.register_theme(theme_for(self.look))  # The stylesheet needs its names from the start.
         self.theme = "calharness"
@@ -701,7 +703,7 @@ class Terminal(Acting):
         done: dict[str, Callable[[], Any]] = {
             "palette": lambda: self.palette(), "commands": lambda: self.palette(">"), "find_chat": lambda: self.palette("@"), "quit": lambda: self.exit(0), "new": lambda: self.open_new(),
             "chats": self.toggle_side, "next_chat": lambda: self.beside(1), "previous_chat": lambda: self.beside(-1), "retry": lambda: self.run_command("regenerate"), "model": lambda: self.run_command("model"),
-            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files,
+            "details": log.fold_all, "copy_reply": self.copy_reply, "editor": self.edit_outside, "browser": self.browse, "queue": self.change_queue, "look": self.change_look, "message": self.choose, "files": self.change_files, "pictures": self.show_pictures,
             "paste_picture": self.paste_picture, "plan": self.fold_around, "changes": self.changed_files, "context": lambda: self.run_command("context"),
             "page_up": lambda: log.page(-1), "page_down": lambda: log.page(1), "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)), "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
             "stop": self.stop,
@@ -985,6 +987,7 @@ class Terminal(Acting):
         if chat and path:
             out += [
                 Command("message", this, "Choose a message", self.choose, hint="Edit, pin, delete, raw data", keys=o.key("message"), words="select timeline rewind back older history", slash=["messages", "rewind"]),
+                Command("pictures", this, "Pictures, large", self.show_pictures, keys=o.key("pictures"), words="images photos view gallery zoom", slash=["pictures", "images"]),
                 Command("context", this, "What the model sees", self.show_context, keys=o.key("context"), words="context tokens request prompt", slash=["context"]),
                 *([Command("aside-open", this, "Back to your question on the side", self.open_aside, words="btw")] if id in self.asides else []),
                 Command("aside", this, "Ask something on the side", ask=self.ask_aside, hint="Not part of the chat", words="question btw throwaway quick", placeholder="Your question", files=True, empty=id in self.asides, slash=["aside", "btw"]),
@@ -1113,7 +1116,7 @@ class Terminal(Acting):
             self.options.set(key, value)
             self.side = None if key == "chats" else self.side
             self.dress()
-            if key in ("thoughts", "tools", "show_model", "symbols"):
+            if key in ("thoughts", "tools", "show_model", "symbols", "pictures", "picture_height", "letter_width"):
                 self.fresh = True
                 self.redraw.set()
 
@@ -1159,6 +1162,7 @@ class Terminal(Acting):
             self.open(None)
             self.drafts.clear()
             self.kept_drafts.clear()
+            self.pictures.forget()
 
     @work
     async def sign_out(self) -> None:
@@ -1167,9 +1171,11 @@ class Terminal(Acting):
             await self.client.sign_out()
         except Failed as error:
             return self.tell(error, bad=True)
+        self.pictures.forget()
         self.exit(0)
 
     async def on_unmount(self) -> None:
+        self.pictures.forget()
         self.colour_edges(False)
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self.save_draft(), 2)
