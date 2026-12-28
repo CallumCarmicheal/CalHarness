@@ -409,14 +409,16 @@ class Siding(Around):
             self._draw_around()
             self.fill("#list", self.rows())
         if self.main.query("#right.shown") and self.main.query_one("#right-list").size.width:
-            self.main.query_one("#right-top", Buttons).put(("hide", Content.styled(f"Hide {self.signs['right']}", "$muted"), True))
+            self.main.query_one("#right-top", Buttons).put(("hide", Content.styled(f"{self.options.key('right')}  Hide {self.signs['right']}".strip(), "$muted"), True))
             self.fill("#right-list", self.right_rows())
 
     def _draw_around(self: Any) -> None:
         """What is above and below the list."""
         put = lambda id, *items: self.main.query_one(id, Buttons).put(*items)  # noqa: E731
         room, signs, w = max(8, self.main.query_one("#list").size.width - 2), self.signs, self.workspace
-        put("#side-top", ("new", Content.styled("+ New chat", "$ink"), False), ("hide", Content.styled(f"{signs['left']} Hide", "$muted"), True))
+        key = self.options.key("chats")
+        key = f"  {key}" if key and len(key) + 20 <= room else ""
+        put("#side-top", ("new", Content.styled("+ New chat", "$ink"), False), ("hide", Content.styled(f"{signs['left']} Hide{key}", "$muted"), True))
         name = Content(one_line((w or {}).get("name") or "Workspaces")).truncate(max(1, room - 2), ellipsis=True)
         put("#side-place", ("place", Content.assemble((name.plain, "$ink"), (f" {signs['open']}", "$muted")), False))
         put("#side-view", *((id, Content.styled(name, "$accent bold" if (id == "recent") == self.is_recent else "$muted"), False) for id, name in (("folders", "Folders"), ("recent", "Recent"))))

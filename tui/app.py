@@ -605,7 +605,7 @@ class Terminal(Siding):
         if self.chat_id:
             return label.update(Content.styled("This chat is still empty" if self.chat.info else "Opening…", "$muted"))
         o, low = self.options, self.size.height < 20
-        rows = [("palette", "find a chat or a command"), ("commands", "all commands"), ("chats", "the list of chats"), ("look", "colours and layout")]
+        rows = [("palette", "find a chat or a command"), ("commands", "all commands"), ("chats", "the list of chats, shown or hidden"), ("right", "the list at the right"), ("look", "colours and layout")]
         head = Content.styled("CalHarness", "bold $accent")
         if self.new.get("temporary"):
             head = Content.assemble(head, ("\nThis chat will not be saved", "$muted"))
@@ -650,7 +650,7 @@ class Terminal(Siding):
     def _take_key(self, key: str) -> bool:
         keys = {k: name for name, given in self.options.keys.items() for k in given}
         if self.chord:
-            pressed, self.chord = f"{self.chord_key} {key}", ""
+            pressed, self.chord = f"{self.chord_key} { {'left_square_bracket': '[', 'right_square_bracket': ']'}.get(key, key)}", ""
             self.say()
             if pressed in keys:
                 self.press(keys[pressed])

@@ -51,7 +51,8 @@ class Aside(Window):
         self.drawing()
 
     def tick(self) -> None:
-        self.query_one("#aside-busy", Static).update(Content.styled(f"Working on it  {duration(time.monotonic() - self.since)}" if self.chat.running else "", "$muted"))
+        for line in self.query("#aside-busy").results(Static):  # None while it closes.
+            line.update(Content.styled(f"Working on it  {duration(time.monotonic() - self.since)}" if self.chat.running else "", "$muted"))
 
     @work(exclusive=True, group="aside")
     async def follow(self) -> None:

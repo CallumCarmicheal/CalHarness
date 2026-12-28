@@ -194,6 +194,29 @@ def test_the_same_by_mouse(client, tmp_path):
     play(client, story, chat=old)
 
 
+def test_the_keys_that_hide_them(client, home):  # noqa: F811
+    home.mkdir(parents=True)
+    (home / "tui.toml").write_text('[keys]\nchats = ["ctrl+b", "ctrl+x b"]\n', "utf-8")  # As an older version wrote it.
+    chat = client.new_chat(title="Tomatoes")
+
+    async def story(s: Screen):
+        await s.shows("« Hide  Ctrl+B")
+        for key in (["ctrl+b"], ["ctrl+x", "left_square_bracket"]):
+            await s.press(*key)
+            await s.until(lambda: not s.app.shown_list(), "no list")
+            await s.press(*key)
+            await s.shows("« Hide  Ctrl+B")
+        for key in (["alt+b"], ["ctrl+x", "right_square_bracket"]):
+            await s.press(*key)
+            await s.shows("Alt+B  Hide »")
+            await s.press(*key)
+            await s.until(lambda: not s.app.shown_list(True), "no list")
+        await s.press("ctrl+x", "b")
+        assert at(s) == chat
+
+    play(client, story, chat=chat)
+
+
 def test_menus_of_the_workspace_and_of_a_chat(client):
     chat = client.new_chat(title="Tomatoes")
     client.send(chat, "hello")
