@@ -6,7 +6,7 @@ A chat app for the models that run on your own computer, in the browser and in t
 
 <img src="docs/media/chat.png" alt="A chat about a project. The reply is a dashboard with a list, a warning and three charts, and one slice of the pie chart has its menu open. The settings of the chat are on the right.">
 
-CalHarness sits between you and a model server such as [LM Studio](https://lmstudio.ai). It keeps your chats, decides what goes into the context and runs tools for the model, and it asks you before a tool does something you might regret. There is no cloud part and no telemetry.
+CalHarness sits between you and a model server such as [LM Studio](https://lmstudio.ai) or Strata. It keeps your chats, decides what goes into the context and runs tools for the model, and it asks you before a tool does something you might regret. There is no cloud part and no telemetry.
 
 It started as a chat window that showed exactly what the model gets to read. A lot has been added since, but I try to keep it small. You need neither Docker nor PyTorch. Further down there is a [comparison with other apps](#compared-with-other-apps), and a list of what CalHarness cannot do yet.
 
