@@ -57,6 +57,7 @@ const paths = {
     chip: "M7 7h10v10H7zM10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3",
     popOut: "M14 4h6v6M20 4l-8 8M18 14v6H4V6h6",
     up: "M6 15l6-6 6 6",
+    sort: "M8 5v14M4 15l4 4 4-4M16 19V5M12 9l4-4 4 4",
     queue: "M4 6h16M4 12h10M4 18h10M17 13v6M14.500 16.500L17 19l2.500-2.500",
     pause: "M8 5v14M16 5v14",
     play: "M7 5l11 7-11 7z",

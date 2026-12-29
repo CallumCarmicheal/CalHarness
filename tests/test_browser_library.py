@@ -159,6 +159,48 @@ def test_a_folder_becomes_a_knowledge_base(lib, client):
     expect(panel.get_by_role("button", name="house 1 item · Knowledge Base")).to_be_visible()
 
 
+def test_sorted_by_date(lib, client):
+    page = lib
+    # In the order of the names it would be a, b, c.
+    for name, folder in (("b.md", ""), ("old.md", "attic"), ("c.md", ""), ("new.md", "zoo"), ("a.md", "")):
+        client.call("POST", "/api/library", {"name": name, "folder": folder, "text": "Hello."})
+        page.wait_for_timeout(5)
+    client.call("POST", "/api/library/folders", {"path": "empty"})
+    page.get_by_role("button", name="Library", exact=True).click()
+    panel = page.get_by_role("complementary", name="Library")
+    files, folders = panel.locator(".library-list li:not(.folder) b"), panel.locator(".library-list li.folder b")
+    expect(files).to_have_text(["a.md", "b.md", "c.md"])
+
+    panel.get_by_role("button", name="Sort: My order").click()
+    page.screenshot(path=SHOTS / "library-sort.png")
+    page.get_by_role("menuitemradio", name="Newest first").click()
+    expect(files).to_have_text(["a.md", "c.md", "b.md"])
+    expect(folders).to_have_text(["All workspaces", "zoo", "attic", "empty"])
+    # An own order has no place here, but a file can still go into a folder.
+    panel.get_by_role("button", name="More for c.md").click()
+    expect(page.get_by_role("menuitem", name="Move up")).to_have_count(0)
+    page.keyboard.press("Escape")
+    page.screenshot(path=SHOTS / "library-newest.png")
+    rows = panel.locator(".library-list li:not(.folder)")
+    rows.nth(2).drag_to(rows.nth(0), target_position={"x": 60, "y": 4})
+    expect(files).to_have_text(["a.md", "c.md", "b.md"])
+
+    panel.get_by_role("button", name="Sort: Newest first").click()
+    page.get_by_role("menuitemradio", name="Oldest first").click()
+    expect(files).to_have_text(["b.md", "c.md", "a.md"])
+    expect(folders).to_have_text(["All workspaces", "attic", "zoo", "empty"])
+    # It is kept in this browser.
+    page.reload()
+    expect(files).to_have_text(["b.md", "c.md", "a.md"])
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.emulate_media(color_scheme="dark")
+    view(page, "Library")
+    expect(panel.get_by_role("button", name="Sort: Oldest first")).to_be_in_viewport(ratio=1)
+    expect(panel.get_by_role("button", name="Clean up")).to_be_in_viewport(ratio=1)
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "library-sort-phone.png")
+
+
 def test_order_summaries_and_the_text_of_a_knowledge_base(lib, client):
     page = lib
     for name in ("a.md", "b.md", "c.md"):

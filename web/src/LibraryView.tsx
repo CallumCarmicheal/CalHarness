@@ -61,6 +61,16 @@ export interface LibraryItem {
     } | null;
 }
 
+const SORTS = {
+    own: { label: "My order", icon: "grip" },
+    newest: { label: "Newest first", icon: "down" },
+    oldest: { label: "Oldest first", icon: "up" }
+} as const;
+
+type Sort = keyof typeof SORTS;
+
+const SORT = "library-sort"; // In this browser.
+
 type Shown = LibraryItem & {
     text: string | null;
     history: { id: string; size: number; by: "user" | "model"; created_at: number }[];
@@ -197,6 +207,13 @@ export function LibraryView({
         return () => window.removeEventListener(FOLDER, take);
     }, []);
 
+    const [sort, setSort] = useState<Sort>(() => {
+        const kept = localStorage.getItem(SORT);
+
+        return kept && kept in SORTS ? (kept as Sort) : "own";
+    });
+
+    const byDate = sort !== "own";
     const [query, setQuery] = useState("");
     const [searching, setSearching] = useState(false);
 
@@ -542,13 +559,22 @@ export function LibraryView({
         words
             ? []
             : [
-                  { label: "Move up", icon: "up", disabled: among[0] === path, onSelect: () => shift(path, -1, among) },
-                  {
-                      label: "Move down",
-                      icon: "down",
-                      disabled: among.at(-1) === path,
-                      onSelect: () => shift(path, 1, among)
-                  },
+                  ...(byDate
+                      ? []
+                      : [
+                            {
+                                label: "Move up",
+                                icon: "up" as const,
+                                disabled: among[0] === path,
+                                onSelect: () => shift(path, -1, among)
+                            },
+                            {
+                                label: "Move down",
+                                icon: "down" as const,
+                                disabled: among.at(-1) === path,
+                                onSelect: () => shift(path, 1, among)
+                            }
+                        ]),
                   ...(folderOf(path)
                       ? [
                             {
@@ -635,9 +661,9 @@ export function LibraryView({
 
                       // Folders stay above files, so only those of a kind have an order among them.
                       const where =
-                          folder && (!held.folder || (at > 0.25 && at < 0.75))
+                          folder && (!held.folder || byDate || (at > 0.25 && at < 0.75))
                               ? "in"
-                              : held.folder !== folder
+                              : held.folder !== folder || byDate
                                 ? null
                                 : at < 0.5
                                   ? "before"
@@ -814,7 +840,19 @@ export function LibraryView({
 
     // A folder that is gone meanwhile leads back to the one above it.
     const here = !folder || all.folders.some((f) => f.toLowerCase() === folder.toLowerCase()) ? folder : "";
+    const way = sort === "newest" ? -1 : 1;
+
     const inside = all.folders.filter((f) => folderOf(f).toLowerCase() === here.toLowerCase());
+
+    if (byDate) {
+        // A folder is as new as what is in it. What all workspaces share stays at the top, and an empty one comes last.
+        const newest = (f: string) =>
+            Math.max(0, ...all.items.filter((i) => below(i.path, f)).map((i) => i.updated_at)) || way * Infinity;
+
+        const dates = new Map(inside.map((f) => [f, f === ROOT ? way * -Infinity : newest(f)]));
+
+        inside.sort((a, b) => (dates.get(a) === dates.get(b) ? 0 : way * (dates.get(a)! < dates.get(b)! ? -1 : 1)));
+    }
 
     const items = words
         ? (found?.hits ?? []).flatMap((h) => {
@@ -823,6 +861,10 @@ export function LibraryView({
               return i ? [{ i, h }] : [];
           })
         : all.items.filter((i) => folderOf(i.path).toLowerCase() === here.toLowerCase()).map((i) => ({ i, h: null }));
+
+    if (byDate && !words) {
+        items.sort((a, b) => way * (a.i.updated_at - b.i.updated_at));
+    }
 
     order.current = items.map((x) => x.i.id);
     const picked = items.filter((x) => chosen.has(x.i.id)).map((x) => x.i);
@@ -899,6 +941,19 @@ export function LibraryView({
                             <span>Folder</span>
                         </button>
                     </div>
+                    <Menu
+                        icon="sort"
+                        size={16}
+                        label={`Sort: ${SORTS[sort].label}`}
+                        items={(Object.keys(SORTS) as Sort[]).map((to) => ({
+                            ...SORTS[to],
+                            checked: to === sort,
+                            onSelect: () => {
+                                localStorage.setItem(SORT, to);
+                                setSort(to);
+                            }
+                        }))}
+                    />
                     <IconButton
                         icon="picture"
                         size={16}
@@ -1287,10 +1342,17 @@ export function LibraryView({
                 ))}
             {!words && !!(inside.filter((f) => f !== ROOT).length + items.length > 1) && (
                 <p className="hint">
-                    Drag to change the order, onto a folder to move something there, or into the message to name it.{" "}
-                    <button type="button" className="link" onClick={() => arrange(here, [])}>
-                        Sort by name
-                    </button>
+                    {byDate ? (
+                        "Sorted by when something was last changed. Drag onto a folder to move something there, or into the message to name it."
+                    ) : (
+                        <>
+                            Drag to change the order, onto a folder to move something there, or into the message to name
+                            it.{" "}
+                            <button type="button" className="link" onClick={() => arrange(here, [])}>
+                                Sort by name
+                            </button>
+                        </>
+                    )}
                 </p>
             )}
             {words && found?.more && <p className="hint">There may be more. Type more to narrow it down.</p>}

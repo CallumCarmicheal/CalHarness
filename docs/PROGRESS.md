@@ -296,3 +296,4 @@
 - [x] SECURITY.md: how to report a security hole, what counts as one and what is known. The README links to it and it is in the zip (29 Dec 2026).
 - [x] `calharness start`, `serve` and `stop`, and a server without a window (29 Dec 2026). The terminal starts one by itself, which ends soon after the last terminal and page. `start.bat` is now `start-web.bat`, and `start-terminal.bat` is new. Each sets up what is missing.
 - [x] An icon in the tray with Open in the browser, Open the terminal and Exit (29 Dec 2026). Tried on Windows. On Linux only against a stand-in for the desktop over a real D-Bus, not yet on KDE.
+- [x] The Library can be sorted by date, newest or oldest first (29 Dec 2026). Folders go by the newest file in them. The own order stays as it was. The choice is kept in the browser. Not in the terminal yet.
