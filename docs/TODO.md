@@ -252,6 +252,11 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 ### Tries with the real Forge
 - [ ] `scripts/dev/try_forge.py` uses the helpers of the tests, whose guard now keeps it from the real Forge. Start the app without them, as `readme_live.py` does. The guard stays as it is.
 
+### Videos for models that can watch them (asked for on 29 Dec 2026)
+- [ ] MP4 files can be attached when the model takes videos, as Qwen4 does. The model server says so: `/v1/models` has `"video"` in `architecture.input_modalities` of the model. `server/providers/base.py` already reads `"image"` from there for `vision`.
+- [ ] With a model that does not take them, or a server that does not tell, say so plainly when one is attached, as with pictures.
+- [ ] To look into first: in what form each server wants a video in a message, how much of the context one takes, and how large it may be.
+
 ### Licences in the app (asked for on 29 Dec 2026)
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
 
