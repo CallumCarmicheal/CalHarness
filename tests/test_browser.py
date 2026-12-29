@@ -288,6 +288,14 @@ def test_errors_and_settings(page, client):
     page.keyboard.press("Escape")  # Closing saves what was typed.
     expect(page.locator(".banner")).to_contain_text("not reachable")
     page.screenshot(path=SHOTS / "disconnected.png")
+    # The words of the status crush neither the user nor the gear, however long they are.
+    foot = page.locator(".sidebar > footer")
+    expect(foot).to_contain_text("Not connected")
+    foot.locator(".connection > span").evaluate("e => (e.textContent = 'The model server is not connected at all')")
+    user, gear, status = (foot.locator(s).first.bounding_box() for s in (".user-button", ".icon-button", ".connection"))
+    assert user["width"] >= 100 and user["x"] + user["width"] <= gear["x"] and gear["x"] + gear["width"] <= status["x"]
+    assert status["height"] < 45
+    foot.screenshot(path=SHOTS / "sidebar-foot.png")
 
 
 def test_the_message_box_fits_when_the_window_gets_wider(page, client):
