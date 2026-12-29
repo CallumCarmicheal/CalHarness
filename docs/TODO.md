@@ -271,6 +271,30 @@ To build:
 - [ ] To decide: where ffmpeg comes from. The app does not bring it, so without it only clips within the limits would work, and with their sound.
 - [ ] To look into: how other servers than Strata want a video, and how much of the context one takes.
 
+### Starting, stopping and an icon in the tray (talked through on 29 Dec 2026, waits for the user's go)
+There stays one server for everything, and it also hands out the page. Page and terminals only connect to it, so there can be several terminals. Who starts first does not matter.
+
+What the user wants:
+- Starting the terminal never opens the browser. The browser opens only with "Open web".
+- A server that the terminal started runs in the background until the user stops it.
+- `calharness stop` ends it, and works without a desktop too. `calharness` alone opens the terminal, as today.
+- With a desktop (Windows, KDE and others) there is an icon in the tray. Its menu: "Connected: X" and "Chats: X" in grey, then Open web, Open TUI, Open status, Exit.
+- "Open status" opens a window with the live status (8zs). Closing it leaves the server running in the tray.
+
+How:
+- [ ] The status window only looks: a program of its own that asks the server. Then closing it cannot end anything, and no console window has to be hidden.
+- [ ] 8zs comes with it. Both show the same numbers, counted in one place, without names or titles.
+- [ ] The icon is a small program beside the server. Without a tray (a server without a desktop, SSH, GNOME without its extension) everything else works the same.
+- [ ] Exit and `calharness stop` ask first when a reply, an agent or a goal is running, or a shared link is open. `stop --force` does not ask.
+- [ ] Stopping goes through something only this user of the computer can reach, and is no open door over HTTP. `starter.py` already ends the server through a pipe. It never ends a program by its name or its port.
+- [ ] `start.bat` while a server runs only opens the browser, as today. Decide whether `start.bat` keeps its window or goes to the tray too.
+- [ ] Two starts at the same moment: one server wins, the other one connects to it.
+- [ ] The code for the first account and the reason of a failed start stand in the window of the server today. The terminal has to show them.
+- [ ] `calharness.bat` and `calharness.sh` set everything up by themselves, also when `start.bat` never ran. From source they build the page.
+- [ ] `calharness ask` without a server: start one, or say so as today. To decide.
+- [ ] To look into: which package draws the icon, its licence, and what it needs on Linux.
+- [ ] `tui/` belongs to the other session. Decide who builds that part.
+
 ### Licences in the app (asked for on 29 Dec 2026)
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
 
