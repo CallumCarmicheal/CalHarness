@@ -44,7 +44,12 @@ Kept for later by the user: a small `#` on everything attached, with `#attachmen
 - [ ] **At the top of the list of chats, above the mounts.** Today they are below them. The same in the terminal.
 - [ ] **"All" in the gallery**: the pictures of the temporary chat together with those of the workspace and the Library. Today "Chat" shows the former and "Workspace" and "Library" the latter, never both.
 - [ ] **After a crash** the pictures of a temporary chat can stay in `data/media` without a chat. Check that the next start or the clean-up takes them, and add a test with a picture that a plugin made. Deleting one was looked up on 29 Dec 2026 and works: the chat is only in memory, and its attachments and pictures go from the disk too, unless another chat uses them (`test_a_temporary_chat_leaves_nothing`).
-      What Forge keeps in its own output folder is Forge's business. CalHarness never looks there or deletes there.
+- [ ] **Forge does not keep the pictures of a temporary chat**: a checkbox in the settings of Forge. With it, Forge is not asked to save them (today `save_images` is always on). Check that the picture still arrives, for hires and edits too. What Forge has in its output folder is otherwise its own business: CalHarness does not look or delete there.
+
+### The dialog that deletes a chat (asked for on 29 Dec 2026)
+- [ ] It says how many pictures go and how many of those were made in Forge: "12 images will be deleted, 8 of them made in Forge".
+- [ ] A button "Advanced" opens the list of its media, to choose what is kept. What is kept stays in the Library. Today it is all or nothing ("Delete related media if not used elsewhere").
+- [ ] **To look at later, not decided:** a checkbox "Delete images in Forge too", only here. It would be the one place where CalHarness deletes in Forge's output folder, so talk about it first: how it knows for certain which file is the one, what happens to files the user moved or changed, and it is off unless ticked.
 
 ### 7. Mounts, permissions, auto-approve, users (asked for on 26 Dec 2026)
 Mounts, permissions, auto-approve, users, sharing, the admin center and the ways in from outside are built, see ARCHITECTURE.md and AUTO-APPROVE.md.
