@@ -46,7 +46,7 @@ def keyboard() -> Iterator[Callable[[], str] | None]:
 
 
 def install() -> bool:
-    """What start.bat does at the start: installs the requirements if they are others than last time."""
+    """What start-web.bat does at the start: installs the requirements if they are others than last time."""
     wanted, known = ROOT / "requirements.txt", ROOT / ".venv" / "installed.txt"
     if (
         Path(sys.prefix) != ROOT / ".venv"

@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-import httpx2
 import uvicorn
 from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
@@ -58,6 +57,7 @@ from . import (
     project,
     public,
     rewriting,
+    running,
     seen,
     store,
     tags,
@@ -2644,7 +2644,7 @@ class Api:
         page = self.config.web_dir / "index.html"
         if not page.exists():
             return HTMLResponse(
-                "<h1>The web build is missing</h1><p>Close CalHarness and run start.bat or start.sh, which build it.</p>",
+                "<h1>The web build is missing</h1><p>Close CalHarness and run start-web.bat or start-web.sh, which build it.</p>",
                 500,
             )
         who = users.current()
@@ -3007,11 +3007,19 @@ def secured(config: Config) -> certificate.Used:
     return certificate.ready(config.https_dir, certificate.names("127.0.0.1", addresses, config.https_names))
 
 
-def already_running(url: str) -> bool:
-    try:
-        return httpx2.get(f"{url}/api/me", timeout=2, trust_env=False).status_code == 200
-    except httpx2.HTTPError:
-        return False
+def at_work(api: Api, config: Config) -> list[str]:
+    """What would be lost or cut off if the server ended now, in words for the user."""
+    tasks = [*api.agent.background.tasks.values(), *api.rewriter.tasks.values()]
+    counted = {
+        "reply under way": len(api.agent.runs),
+        "picture in the making": len(api.plugins.jobs),
+        "task in the background": sum(not t.done() for t in tasks),
+    }
+    many = {"reply under way": "replies under way", "picture in the making": "pictures in the making"}
+    said = [f"{n} {name if n == 1 else many.get(name, 'tasks in the background')}" for name, n in counted.items() if n]
+    if api.public.process or config.share_port:
+        said.append("shared links open to the internet")
+    return said
 
 
 class Beside(uvicorn.Server):
@@ -3031,6 +3039,8 @@ class Server(uvicorn.Server):
 
     https: uvicorn.Server | None = None
     _https: asyncio.Task | None = None
+    life: running.Life | None = None
+    _watch: asyncio.Task | None = None
 
     async def startup(self, sockets=None) -> None:
         await super().startup(sockets)
@@ -3038,8 +3048,15 @@ class Server(uvicorn.Server):
             self._https = asyncio.create_task(self.https.serve())
         if self.started:
             self.welcome()
+        if self.started and self.life:
+            self._watch = asyncio.create_task(self.life.watch(self.end))
+
+    def end(self) -> None:
+        self.should_exit = True
 
     async def shutdown(self, sockets=None) -> None:
+        if self._watch:
+            self._watch.cancel()
         if self._https and self.https:
             self.https.should_exit = True
             await asyncio.gather(self._https, return_exceptions=True)
@@ -3098,8 +3115,8 @@ def main() -> None:
             return probe.connect_ex(("127.0.0.1", port)) == 0
 
     if taken(config.port):
-        if already_running(url):
-            print(f"CalHarness is already running at {url}")
+        if running.answers(url):
+            running.start(config, ends=False, page=False)  # Whoever starts it here wants it to stay.
             if open_browser:
                 webbrowser.open(url)
             return
@@ -3130,7 +3147,23 @@ def main() -> None:
         f"\nClose this window or press Ctrl+C to stop{', Ctrl+R to restart' if '--keys' in sys.argv else ''}.",
         flush=True,
     )
-    app = create_app(config)
+    # Two that were started at the same moment both find the port free.
+    if not (held := running.lock(config.data_dir)):
+        for _ in range(60):
+            if running.answers(url):
+                print(f"CalHarness is already running at {url}")
+                return
+            time.sleep(0.5)
+        sys.exit(f"Another CalHarness uses the folder {config.data_dir}.")
+    inner = create_app(config)
+    api = inner.state.api
+    app = running.Life(
+        inner,
+        config.data_dir,
+        url,
+        lambda: at_work(api, config),
+        lambda: api.users.code if api.users.unclaimed else "",
+    )
     server = Server(
         uvicorn.Config(
             ToHttps(app, config.https_port) if config.https else app,
@@ -3142,9 +3175,9 @@ def main() -> None:
             server_header=False,
         )
     )
-    server.url, server.users = url, app.state.api.users
+    server.url, server.users, server.life = url, api.users, app
     if config.https:
-        used = app.state.api.secured = secured(config)
+        used = api.secured = secured(config)
         server.https = Beside(
             uvicorn.Config(
                 app,
@@ -3190,10 +3223,12 @@ def main() -> None:
         def restart() -> None:
             server.again = server.should_exit = True
 
-        app.state.restart = restart
+        inner.state.restart = restart
         until_closed(server)
     try:
         server.run()
     except KeyboardInterrupt:
         pass
+    app.over(server.again)
+    held.close()
     sys.exit(AGAIN if server.again else 0 if server.started else 1)

@@ -294,3 +294,5 @@
 - [x] Pictures of a plugin stay in their card when a chat is exported and imported (29 Dec 2026). Before, they came out below it. Four versions of one prompt stand two by two.
 - [x] When the model server is not connected, a line above the user says so (29 Dec 2026). For administrators it opens the settings of the model server. Nobody else learns its address, not from errors in chats either.
 - [x] SECURITY.md: how to report a security hole, what counts as one and what is known. The README links to it and it is in the zip (29 Dec 2026).
+- [x] `calharness start`, `serve` and `stop`, and a server without a window (29 Dec 2026). The terminal starts one by itself, which ends soon after the last terminal and page. `start.bat` is now `start-web.bat`, and `start-terminal.bat` is new. Each sets up what is missing.
+- [x] An icon in the tray with Open in the browser, Open the terminal and Exit (29 Dec 2026). Tried on Windows. On Linux only against a stand-in for the desktop over a real D-Bus, not yet on KDE.

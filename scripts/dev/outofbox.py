@@ -1,4 +1,4 @@
-"""Unpacks the release into an empty folder and starts it with start.bat, without opening a browser. Stops only what it started.
+"""Unpacks the release into an empty folder and starts it with start-web.bat, without opening a browser. Stops only what it started.
 
 Call: python scripts/dev/outofbox.py <folder with the release zips>. It must say 'new': True, and 401 for each route."""
 
@@ -29,7 +29,7 @@ env = {k: v for k, v in os.environ.items() if not k.startswith(("CALHARNESS", "V
 env["BROWSER"] = "cmd.exe /c rem %s"
 t = time.time()
 p = subprocess.Popen(
-    ["cmd.exe", "/c", str(app / "start.bat")],
+    ["cmd.exe", "/c", str(app / "start-web.bat")],
     cwd=d,
     env=env,
     stdin=subprocess.DEVNULL,
@@ -49,7 +49,7 @@ try:
             break
         except OSError:
             time.sleep(0.5)
-        assert p.poll() is None, (d / "out.txt").read_text()
+        assert not p.poll(), (d / "out.txt").read_text()
     print(f"answers after {time.time() - t:.0f} s on port {port}; page {len(page)} bytes")
     print("me:", json.loads(get("/api/me")))
     for path in ("/api/settings", "/api/chats", "/api/plugins", "/api/about"):
@@ -62,7 +62,17 @@ try:
     print(js, len(get(js)))
     print("made:", sorted(x.name for x in app.iterdir()), "| data:", sorted(x.name for x in (app / "data").iterdir()))
 finally:
-    for c in psutil.Process(p.pid).children(recursive=True):
-        c.kill()
-    p.kill()
+    # It goes on without a window, so this also tries the command that ends it.
+    done = subprocess.run(
+        ["cmd.exe", "/c", str(app / "calharness.bat"), "stop"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    print("stop:", done.stdout.strip(), done.stderr.strip())
+    if p.poll() is None:
+        for c in psutil.Process(p.pid).children(recursive=True):
+            c.kill()
+        p.kill()
     print((d / "out.txt").read_text()[:600])

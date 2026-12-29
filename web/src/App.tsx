@@ -586,7 +586,18 @@ export function App() {
 
     useEffect(() => {
         loadStatus();
-        const timer = setInterval(() => !document.hidden && loadStatus(), status?.connected ? 15000 : 5000);
+        let last = Date.now();
+
+        const timer = setInterval(
+            () => {
+                // Out of sight, once a minute tells the server that somebody still has it open, see running.py.
+                if (!document.hidden || Date.now() - last > 55_000) {
+                    last = Date.now();
+                    loadStatus();
+                }
+            },
+            status?.connected ? 15000 : 5000
+        );
 
         return () => clearInterval(timer);
     }, [loadStatus, status?.connected]);

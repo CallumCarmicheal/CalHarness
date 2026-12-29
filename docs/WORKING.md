@@ -5,7 +5,7 @@ Keep all of them current: when something is built it leaves TODO.md, gets a line
 
 ## What it is
 A slim chat for local models on one Windows computer, with visual replies (OpenUI by Thesys), tools, image making with Forge, a library, workspaces and several users.
-Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and TypeScript in `web/`, plugins in `plugins/`. `web/dist` is built and not in git: `start.bat` and `start.sh` build it (`scripts/build_page.py`), and so does `pnpm build` in `web`. Browser tests need it.
+Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and TypeScript in `web/`, plugins in `plugins/`. `web/dist` is built and not in git: `start-web.bat` and `start-web.sh` build it (`scripts/build_page.py`), and so does `pnpm build` in `web`. Browser tests need it.
 
 ## Where to work
 - What is true only for one computer (addresses, folders, models, branches in use) stands in `docs/private/SETUP.md` of the main checkout, if it is there. `docs/private/` is not in git. New things of that kind are written there too, never into a tracked file: see AGENTS.md.

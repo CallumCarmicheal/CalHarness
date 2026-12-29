@@ -383,9 +383,9 @@ class Choose(Window):
 class SignIn(Window):
     """The same sign-in as on the page, or the first account of a new CalHarness. The password is sent and then forgotten."""
 
-    def __init__(self, client: Client, new: bool, name: str = "CalHarness"):
+    def __init__(self, client: Client, new: bool, name: str = "CalHarness", code: str = ""):
         super().__init__()
-        self.client, self.new, self.called = client, new, name
+        self.client, self.new, self.called, self.code = client, new, name, code
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
@@ -400,7 +400,7 @@ class SignIn(Window):
                     "This address has no HTTPS: others in the network could read the password.", classes="problem"
                 )
             if self.new:
-                yield Input(placeholder="Code, from the window of CalHarness", id="code")
+                yield Input(self.code, placeholder="Code, from the window of CalHarness", id="code")
                 yield Input(placeholder="Your name", id="name")
             yield Input(placeholder="Email" if self.new else "Email or name", id="login")
             yield Input(placeholder="Password", password=True, id="password")
@@ -418,7 +418,8 @@ class SignIn(Window):
 
     def on_mount(self) -> None:
         self.query_one("#problem").display = False
-        self.query(Input).first().focus()
+        boxes = list(self.query(Input))
+        next((b for b in boxes if not b.value), boxes[-1]).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         boxes = list(self.query(Input))

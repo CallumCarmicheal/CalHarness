@@ -298,7 +298,7 @@ def test_a_release_has_no_data_and_notices_personal_things():
     assert (
         "server/asking.py" in names
         and "web/dist/index.html" in names
-        and "start.bat" in names
+        and "start-web.bat" in names
         and "THIRD-PARTY-NOTICES.md" in names
     )
     assert publish.notices.current(), "The packages changed: run scripts/notices.py"

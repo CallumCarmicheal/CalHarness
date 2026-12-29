@@ -81,7 +81,7 @@ def claimed(program, client):
 
 
 def test_a_real_restart(tmp_path):
-    """`python -m server` as start.bat runs it: the page asks, the same address answers with a new start, and closing the starter's server works."""
+    """`python -m server` as start-web.bat runs it: the page asks, the same address answers with a new start, and closing the starter's server works."""
     port = free_port()
     env = {**os.environ, "CALHARNESS_PORT": str(port), "CALHARNESS_DATA": str(tmp_path / "data")}
     program = subprocess.Popen(

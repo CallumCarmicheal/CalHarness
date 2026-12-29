@@ -100,7 +100,11 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
 **Where it stands** (for whoever goes on):
 - [ ] Try it with the user's real model: whether it searches at the right time, opens pages, and names its sources as links. Only the fake model was used. Real were one search with Exa and three pages (`scripts/dev/try_web.py`).
 - [ ] A SearXNG of the user's own was only tried with a stand-in.
-- [ ] Tell the user when DuckDuckGo keeps refusing, and offer Exa or SearXNG right there. Today it is in the result of the call.
+- [ ] **Better search, and better options and settings for it** (asked for on 29 Dec 2026). The user tried it and got: "Error: The search gave no results. DuckDuckGo wants to know whether a person is searching. The user can choose others in the settings under Web search."
+  - The next engine takes over when one refuses, but only among those that are switched on, and that is DuckDuckGo alone by default. So the first search of a new user can fail like this. Suggest to the user which others to switch on, as each one gets to read what is searched for.
+  - When all refuse, the card of the call offers the choice right there: switch another engine on and search again, or set up SearXNG. Today it is only a text for the model.
+  - In the settings, for each engine: what it is good for, who gets the words, the order, a button "Try it", and whether it refused lately and until when it is left alone.
+  - Look at engines with a key of the user's own (such as Brave, Tavily, Kagi), which refuse less, and at a simple way to get SearXNG running.
 - [ ] A log across chats of what was asked where, easy to clear. Today each call stands in its chat.
 - [ ] A proxy of its own (also SOCKS, for Tor), and "only when the VPN is on", tied to the network adapter.
 - [ ] Saving a page to the Library, when the user wants it. Sources with numbers in the reply.
@@ -271,29 +275,34 @@ To build:
 - [ ] To decide: where ffmpeg comes from. The app does not bring it, so without it only clips within the limits would work, and with their sound.
 - [ ] To look into: how other servers than Strata want a video, and how much of the context one takes.
 
-### Starting, stopping and an icon in the tray (talked through on 29 Dec 2026, waits for the user's go)
-There stays one server for everything, and it also hands out the page. Page and terminals only connect to it, so there can be several terminals. Who starts first does not matter.
+### Left of starting, stopping and the icon in the tray (built on 29 Dec 2026, see "Starting and stopping" in ARCHITECTURE.md)
+- [ ] "Connected: X" and "Chats: X" in grey in the menu of the icon, and "Open status": a window that only looks, so closing it ends nothing. Goes with 8zs, the numbers counted in one place, without names or titles.
+- [ ] Try the icon on a real KDE, and on GNOME with its extension.
+- [ ] macOS has no icon.
+- [ ] The icon does not start with Windows by itself. To ask the user.
+- [ ] Exit on Linux needs kdialog or zenity to ask while something is worked on. Without them only `calharness stop` can.
 
-What the user wants:
-- Starting the terminal never opens the browser. The browser opens only with "Open web".
-- A server that the terminal started runs in the background until the user stops it.
-- `calharness stop` ends it, and works without a desktop too. `calharness` alone opens the terminal, as today.
-- With a desktop (Windows, KDE and others) there is an icon in the tray. Its menu: "Connected: X" and "Chats: X" in grey, then Open web, Open TUI, Open status, Exit.
-- "Open status" opens a window with the live status (8zs). Closing it leaves the server running in the tray.
+### More commands for the terminal (asked for on 29 Dec 2026)
+- [ ] `calharness status`: whether the server runs and where, which model is loaded, who is connected and what is worked on.
+- [ ] `calharness stats`: what the monitor writes down anyway, for a day or a time span: tokens, speed, electricity and cost. Both with `--json`.
+- [ ] Look at which commands other harnesses have (Claude Code, Codex, OpenCode, Gemini CLI, Aider), and suggest to the user which of them are worth having here.
 
-How:
-- [ ] The status window only looks: a program of its own that asks the server. Then closing it cannot end anything, and no console window has to be hidden.
-- [ ] 8zs comes with it. Both show the same numbers, counted in one place, without names or titles.
-- [ ] The icon is a small program beside the server. Without a tray (a server without a desktop, SSH, GNOME without its extension) everything else works the same.
-- [ ] Exit and `calharness stop` ask first when a reply, an agent or a goal is running, or a shared link is open. `stop --force` does not ask.
-- [ ] Stopping goes through something only this user of the computer can reach, and is no open door over HTTP. `starter.py` already ends the server through a pipe. It never ends a program by its name or its port.
-- [ ] `start.bat` while a server runs only opens the browser, as today. Decide whether `start.bat` keeps its window or goes to the tray too.
-- [ ] Two starts at the same moment: one server wins, the other one connects to it.
-- [ ] The code for the first account and the reason of a failed start stand in the window of the server today. The terminal has to show them.
-- [ ] `calharness.bat` and `calharness.sh` set everything up by themselves, also when `start.bat` never ran. From source they build the page.
-- [ ] `calharness ask` without a server: start one, or say so as today. To decide.
-- [ ] To look into: which package draws the icon, its licence, and what it needs on Linux.
-- [ ] `tui/` belongs to the other session. Decide who builds that part.
+### Forge: the picture in the making, in the colours of the theme (asked for on 29 Dec 2026)
+- [ ] "The model can see this image" is a plain checkbox while the picture is made. It should look like the rest: the accent of the theme, and in line with the buttons above it.
+- [ ] The empty part of the progress bar below it is white in a dark theme.
+- [ ] Look at it light and dark, wide and on a phone.
+
+### "User instruction" for a workspace, a mount and a chat (asked for on 29 Dec 2026)
+A short text of the user's own that goes into the context before the chat, such as "Answer in British English" or "The tests here run with pnpm test". How is left to us.
+It is not the system prompt, which mounts, folders, workspaces and chats have already: of those only the nearest one counts, so one in a chat replaces that of its workspace. Instructions add up.
+- [ ] A field "User instruction" in the settings of a workspace, of a mount and of a chat. Empty by default.
+- [ ] All that apply are sent together: workspace first, then mount, then chat. The text says that the later one counts when two disagree.
+- [ ] Where: a section of its own in `SECTIONS` of `server/context.py`, just before "Your system prompt". The start of the prompt then stays the same from message to message, and the prompt cache with it.
+- [ ] A change counts from the next message on. Say in the field that the model then reads the chat again once.
+- [ ] "What the model is told" shows them with where each comes from, and the context counts their tokens.
+- [ ] An agent gets those of its workspace and mount. Whether that of the chat too is to decide.
+- [ ] Sharing, exporting and copying a chat treat them like the system prompt, which is never in a shared copy.
+- [ ] Who may change it: the same rights as for the system prompt there. A new column each, so a migration.
 
 ### Licences in the app (asked for on 29 Dec 2026)
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.

@@ -24,16 +24,17 @@ from textual.content import Content
 from textual.style import Style
 from textual.widgets import Markdown, Static
 
+from . import server
 from .acting import AGAIN, Suggest, counted
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
 from .chords import Chords, as_shown, as_written
-from .client import ROOT, Client, Failed, remember_address, tidy_address
+from .client import Client, Failed, remember_address, tidy_address
 from .commands import Command
 from .live import Lives
 from .named import hide
-from .options import KEYS, Options, folder
+from .options import KEYS, Options
 from .parts import ASCII, UNICODE, Log
 from .pictures import Pictures
 from .places import place_name
@@ -258,7 +259,9 @@ class Terminal(Siding):
                             await self.client.resume(who)
                             continue
                         self.someone = True
-                    what = await self.push_screen_wait(SignIn(self.client, bool(me["setup"]), self.called))
+                    what = await self.push_screen_wait(
+                        SignIn(self.client, bool(me["setup"]), self.called, self.setup_code)
+                    )
                     if what == "server":
                         await self.other_server()
                     elif not what:
@@ -281,7 +284,11 @@ class Terminal(Siding):
                 self.say()
                 if not offered:
                     offered = True
-                    here = error.code == 0 and self.client.local
+                    here = error.code == 0 and self.client.own
+                    if here and not self.begun:
+                        self.begun, offered = True, False
+                        await self._start_server()
+                        continue
                     picked = await self.push_screen_wait(
                         Choose(
                             "CalHarness is not running" if here else "No connection",
@@ -300,8 +307,9 @@ class Terminal(Siding):
                     if picked == "leave":
                         return self.exit(0)
                     if picked == "start":
-                        self._start_server()
+                        await self._start_server()
                 await asyncio.sleep(1)
+        self.begun = True  # One that is stopped later was meant to stop, so then it is a question.
         self.trouble, self.live, self.someone = "", True, False
         if self.moved:
             self.moved = False
@@ -409,6 +417,8 @@ class Terminal(Siding):
         self.drafts.clear()
         self.draw_list()
 
+    begun = False  # Whether the server was started by itself already, which happens only at the beginning.
+    setup_code = ""  # For the first account, from a server that was started here.
     moved = someone = looking = False  # Someone: a user who is not signed in here yet is to sign in.
     waiting: list[dict[str, Any]] = []
 
@@ -417,23 +427,16 @@ class Terminal(Siding):
         await self.other_server()
         self.connect()
 
-    def _start_server(self) -> None:
-        """In a window of its own on Windows, since the code for the first account stands there. Elsewhere its words go to a file."""
-        if sys.platform == "win32":
-            subprocess.Popen([sys.executable, "-m", "server"], cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
-            return
-        folder().mkdir(parents=True, exist_ok=True)
-        file = folder() / "server.log"
-        with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as out:
-            subprocess.Popen(
-                [sys.executable, "-m", "server"],
-                cwd=ROOT,
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=out,
-                start_new_session=True,
-            )
-        self.tell(f"CalHarness starts. What it says goes to {file}")
+    async def _start_server(self) -> None:
+        """Without a window. It ends by itself when no terminal and no page is open any more."""
+        self.trouble = "Starting CalHarness …"
+        self.say()
+        worked, said = await asyncio.to_thread(server.begin)
+        self.setup_code = server.code_in(said)
+        self.trouble = "" if worked else "CalHarness did not start"
+        self.say()
+        if not worked:
+            self.tell(said, bad=True)
 
     def _take_status(self, status: dict[str, Any]) -> None:
         self.models, self.model_problem = (

@@ -1,7 +1,7 @@
 .venv/
 .venv-dev/
 node_modules/
-# The page, which start.bat builds, and lists of versions by other tools than pnpm.
+# The page, which start-web.bat builds, and lists of versions by other tools than pnpm.
 web/dist/
 web/package-lock.json
 web/yarn.lock

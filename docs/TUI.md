@@ -240,7 +240,7 @@ Why not something else:
 
 ## What is needed beside the terminal
 - **Signing in**: the ordinary `POST /api/session` with email and password, asked for once. The session is kept in a file of the user's own profile, never the password, and shows under "browsers" like any other. No way around the password.
-- **Starting**: if no server answers, the terminal offers to start one.
+- **Starting**: if no server answers at the address of this folder, the terminal starts one without a window (`tui/server.py`, `server/running.py`). It ends by itself later. One that is stopped while a terminal is open is not started again without a question.
 - **What the page does by itself today**: the path of a chat and its versions, which model answers, colours worked out from a theme, making pictures smaller, words for forms, choosing parts of an import. Small ones are written again in Python with the same cases as the tests of the page. Larger ones are better moved to the server.
 - **Visual replies**: a reader for openui-lang in Python, built, see TUI-OPENUI.md. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
 - **Plugins**: they say what a card holds, as data, and the terminal draws it. See TUI-PLUGINS.md.

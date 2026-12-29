@@ -20,6 +20,7 @@ from .options import folder
 ROOT = Path(__file__).resolve().parent.parent
 PICTURE_MOST = 40 * 1024 * 1024
 LOCAL = {"127.0.0.1", "localhost", "::1"}
+AGENT = f"CalHarness-Terminal ({ {'win32': 'Windows', 'darwin': 'Mac OS'}.get(sys.platform, 'Linux') })"
 
 
 class Failed(Exception):
@@ -44,12 +45,14 @@ def _env() -> dict[str, str]:
     return {k.strip(): v.strip().strip("\"'") for k, _, v in pairs}
 
 
+def own_address() -> str:
+    """Of the CalHarness in this folder, which can be started from here."""
+    return f"http://127.0.0.1:{os.environ.get('CALHARNESS_PORT') or _env().get('CALHARNESS_PORT') or 8765}"
+
+
 def given_address() -> str:
     """CALHARNESS_URL, or the CalHarness of this folder."""
-    return (
-        os.environ.get("CALHARNESS_URL")
-        or f"http://127.0.0.1:{os.environ.get('CALHARNESS_PORT') or _env().get('CALHARNESS_PORT') or 8765}"
-    )
+    return os.environ.get("CALHARNESS_URL") or own_address()
 
 
 def _chosen() -> Path:
@@ -138,20 +141,20 @@ class Client:
         self.sessions = Sessions()
         parts = urlsplit(self.address)
         self.local = parts.hostname in LOCAL
+        self.own = self.address == own_address()
         self.open_to_others = parts.scheme == "http" and not self.local
         self.certificate = certificate = certificate or os.environ.get("CALHARNESS_CERTIFICATE", "")
         try:
             verify: Any = ssl.create_default_context(cafile=certificate) if certificate else True
         except (OSError, ssl.SSLError) as error:
             raise Failed(f"The certificate {certificate} cannot be used: {error}") from None
-        system = {"win32": "Windows", "darwin": "Mac OS"}.get(sys.platform, "Linux")
         self.http = httpx2.AsyncClient(
             base_url=self.address,
             trust_env=False,
             verify=verify,
             cookies=self.sessions.of(self.address),
             follow_redirects=False,
-            headers={"Origin": self.address, "User-Agent": f"CalHarness-Terminal ({system})"},
+            headers={"Origin": self.address, "User-Agent": AGENT},
             timeout=httpx2.Timeout(30, connect=5),
         )
 

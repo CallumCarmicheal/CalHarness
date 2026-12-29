@@ -35,6 +35,7 @@ Installed from [PyPI](https://pypi.org) at the first start, each with its licenc
 | [httpcore2](https://pypi.org/project/httpcore2/) | 2.18.2 | BSD-3-Clause |
 | [httpx2](https://pypi.org/project/httpx2/) | 2.18.2 | BSD-3-Clause |
 | [idna](https://pypi.org/project/idna/) | 3.22 | BSD-3-Clause |
+| [jeepney](https://pypi.org/project/jeepney/) | 0.9.0 | MIT |
 | [jsonschema](https://pypi.org/project/jsonschema/) | 4.26.0 | MIT |
 | [jsonschema-specifications](https://pypi.org/project/jsonschema-specifications/) | 2025.9.1 | MIT |
 | [markdown-it-py](https://pypi.org/project/markdown-it-py/) | 4.4.0 | MIT |
@@ -54,6 +55,7 @@ Installed from [PyPI](https://pypi.org) at the first start, each with its licenc
 | [pygments](https://pypi.org/project/pygments/) | 2.21.1 | BSD-2-Clause |
 | [pyjwt](https://pypi.org/project/pyjwt/) | 2.15.1 | MIT |
 | [pypdf](https://pypi.org/project/pypdf/) | 7.4.2 | BSD-3-Clause |
+| [pystray](https://pypi.org/project/pystray/) | 0.19.5 | LGPLv3 |
 | [python-multipart](https://pypi.org/project/python-multipart/) | 0.0.37 | Apache-2.0 |
 | [pywin32](https://pypi.org/project/pywin32/) | 312 | PSF-2.0 |
 | [referencing](https://pypi.org/project/referencing/) | 0.37.0 | MIT |
@@ -61,6 +63,7 @@ Installed from [PyPI](https://pypi.org) at the first start, each with its licenc
 | [rich](https://pypi.org/project/rich/) | 15.0.0 | MIT |
 | [rpds-py](https://pypi.org/project/rpds-py/) | 2026.12.2 | MIT |
 | [sd-parse](https://pypi.org/project/sd-parse/) | 1.3.2 | MIT |
+| [six](https://pypi.org/project/six/) | 1.17.0 | MIT |
 | [sse-starlette](https://pypi.org/project/sse-starlette/) | 4.0.2 | BSD-3-Clause |
 | [starlette](https://pypi.org/project/starlette/) | 1.11.2 | BSD-3-Clause |
 | [textual](https://pypi.org/project/textual/) | 8.2.8 | MIT |
@@ -2323,4 +2326,4 @@ SOFTWARE.
 
 </details>
 
-<!-- Made from 3138bf6321d7a19b -->
+<!-- Made from b310ab7ca9fc2e77 -->

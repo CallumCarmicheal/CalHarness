@@ -5,6 +5,7 @@ import asyncio
 import getpass
 import sys
 
+from . import server
 from .client import Client, Failed
 
 
@@ -44,14 +45,36 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument(
         "-c", "--continue", dest="last", action="store_true", help="go on with the chat that was used last"
     )
+    todo.add_parser("start", help="start the server without a window. It stays until it is stopped")
+    todo.add_parser("serve", help="the same, and open the page in the browser")
+    end = todo.add_parser("stop", help="stop the server")
+    end.add_argument("--force", action="store_true", help="also while it works on something, without asking")
     todo.add_parser("login", parents=[where], help="sign in")
     todo.add_parser("logout", parents=[where], help="sign out here")
     return out
 
 
+COMMANDS = {"start": ["--background"], "serve": ["--background", "--open"], "stop": ["--stop"]}
+
+
+async def here(client: Client) -> None:
+    """Starts the server of this folder when it is meant and does not run. It ends by itself later."""
+    if not client.own:
+        return
+    try:
+        await client.me()
+    except Failed as error:
+        if error.code:
+            raise
+        worked, said = await asyncio.to_thread(server.begin)
+        if not worked:
+            raise Failed(said) from None
+
+
 async def without_screen(args: argparse.Namespace) -> int:
     client = Client(getattr(args, "server", ""), getattr(args, "certificate", ""))
     try:
+        await here(client)
         if args.todo == "logout":
             if (await client.me())["user"]:
                 await client.sign_out()
@@ -80,6 +103,8 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parser().parse_args()
     try:
+        if args.todo in COMMANDS:
+            return server.command(*COMMANDS[args.todo], *(["--force"] if getattr(args, "force", False) else []))
         if args.todo:
             return asyncio.run(without_screen(args))
         if not sys.stdin.isatty() or not sys.stdout.isatty():
@@ -94,7 +119,11 @@ def main() -> int:
             from .terminal import ask
 
             app.pictures.can, app.pictures.cell = ask()
-        app.run(mouse=app.options["mouse"])
+        heart = server.Heart(lambda: app.client.own)
+        try:
+            app.run(mouse=app.options["mouse"])
+        finally:
+            heart.stop()
         return app.return_code or 0
     except Failed as error:
         print(error, file=sys.stderr)

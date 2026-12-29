@@ -54,7 +54,7 @@ def test_the_certificate_is_kept_until_it_has_to_change(tmp_path, monkeypatch):
     params=[{"HOST": "0.0.0.0"}, {"HTTP_HOST": "127.0.0.1", "HTTPS_HOST": "0.0.0.0"}], ids=["both", "https"]
 )
 def running(tmp_path, request):
-    """The whole program, as start.bat has it, listening to the network with both, or with HTTPS alone."""
+    """The whole program, as start-web.bat has it, listening to the network with both, or with HTTPS alone."""
     port, tls = free_port(), free_port()
     out = open(tmp_path / "out.txt", "w+", encoding="utf-8")
     env = {

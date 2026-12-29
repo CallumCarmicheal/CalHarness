@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 
 import pytest
 from textual.widgets import Input
 
+import tui.server
+from server.app import create_app
+from server.config import Config
+from tui.app import Terminal
+from tui.client import Client as Connection
 from tui.client import remember_address, tidy_address, usual_address
 from tui.making import Making, share_of
 from tui.pictures import Picture
@@ -15,7 +21,7 @@ from tui.viewer import Viewer
 from tui.windows import Choose, Line, Menu, SignIn
 
 from . import fake_forge
-from .conftest import MAIL, PASSWORD, free_port
+from .conftest import MAIL, PASSWORD, Served, free_port
 from .fake_mcp import png
 from .test_plugins import reply_with, until
 from .test_tui import Screen, home, play
@@ -289,6 +295,39 @@ def test_another_server_when_signing_in(client, start_app, tmp_path, home, monke
     assert usual_address() == "http://127.0.0.1:9999"
     remember_address("http://127.0.0.1:9999")
     assert not (home / "server.json").exists()
+
+
+def test_the_terminal_starts_a_server_once(fake, tmp_path, home, monkeypatch):
+    port, begun = free_port(), []
+    monkeypatch.setenv("CALHARNESS_PORT", str(port))
+    monkeypatch.delenv("CALHARNESS_URL", raising=False)
+
+    def begin():
+        """In place of the real one, which is a program of its own: see test_running.py."""
+        begun.append(Served(create_app(Config(data_dir=tmp_path, port=port, lm_home=tmp_path / "lm")), port))
+        code = begun[-1].app.state.api.users.code
+        return True, f"CalHarness runs\nThere is no account yet. The code to make the first one: {code}"
+
+    monkeypatch.setattr(tui.server, "begin", begin)
+
+    async def go():
+        app = Terminal(Connection())
+        async with app.run_test(size=(120, 36)) as pilot:
+            s = Screen(app, pilot)
+            await s.until(lambda: isinstance(app.screen, SignIn), "the first account")
+            assert app.screen.query_one("#code", Input).value == begun[0].app.state.api.users.code
+            for id, value in (("name", "Ada"), ("login", MAIL), ("password", PASSWORD)):
+                app.screen.query_one(f"#{id}", Input).value = value
+            app.screen.query_one("#password").focus()
+            await s.press("enter")
+            await s.until(lambda: app.live, "the connection")
+            # Stopped by somebody, it is not started again without a question.
+            await asyncio.to_thread(begun[0].stop)
+            await s.until(lambda: app.trouble, "the word that it is gone")
+            await s.pilot.pause(1.5)
+            assert len(begun) == 1
+
+    asyncio.run(go())
 
 
 def test_nothing_goes_from_one_server_to_another(client):

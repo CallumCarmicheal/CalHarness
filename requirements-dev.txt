@@ -2,3 +2,4 @@
 pytest
 playwright
 ruff==0.17.8
+jeepney==0.9.0

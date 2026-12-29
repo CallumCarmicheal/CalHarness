@@ -1,4 +1,4 @@
-"""Builds the page in web/ into web/dist. start.bat, start.sh and publish.bat call it.
+"""Builds the page in web/ into web/dist. start-web.bat, start-web.sh and publish.bat call it.
 
 pnpm is what the exact versions are kept for. Without it npm is used, then yarn or bun. CALHARNESS_PAGE_TOOL in .env names another one.
 When the build fails and there is a page from before, CalHarness starts with that one. With --strict it does not.

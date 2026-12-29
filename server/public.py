@@ -231,7 +231,7 @@ def fetch() -> str:
         info = util.get_info()
     except ImportError:
         raise NotOpen(
-            "The package pycloudflared is missing. Start CalHarness with start.bat, or install cloudflared yourself."
+            "The package pycloudflared is missing. Start CalHarness with start-web.bat, or install cloudflared yourself."
         ) from None
     except RuntimeError as error:
         raise NotOpen(f"There is no cloudflared for this computer: {error}") from error

@@ -15,15 +15,15 @@ It started as a chat window that showed exactly what the model gets to read. A l
 You need [Python 3.11](https://www.python.org/downloads/) or newer and a running model server.
 
 1. Download a release and unpack it into its own folder.
-2. Double-click `start.bat`. On Linux and macOS, run `sh start.sh`.
+2. Double-click `start-web.bat` for the browser or `start-terminal.bat` for the terminal. On Linux and macOS, run `sh start-web.sh` or `sh calharness.sh`.
 3. Open <http://127.0.0.1:8765> if it does not open by itself. It asks for a name, a password and the address of the model server.
 
-The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder. To update, unpack a newer release over the old one.
+The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder. To update, stop CalHarness and unpack a newer release over the old one.
 
 <details>
 <summary>Running from source</summary>
 
-A clone does not include the built page, so `start.bat` and `start.sh` build it first. They use [pnpm](https://pnpm.io/installation), which downloads the right version of Node for you. If pnpm is missing they try npm, yarn and bun, in that order. Set `CALHARNESS_PAGE_TOOL=yarn` in `.env` to choose one yourself.
+A clone does not include the built page, so `start-web.bat` and `start-web.sh` build it first. They use [pnpm](https://pnpm.io/installation), which downloads the right version of Node for you. If pnpm is missing they try npm, yarn and bun, in that order. Set `CALHARNESS_PAGE_TOOL=yarn` in `.env` to choose one yourself.
 
 The lock file is for pnpm, so the others may install slightly newer packages.
 
@@ -71,7 +71,7 @@ One prompt can also have several versions. Each only says what is different, and
 
 ### Terminal
 
-`calharness.bat`, or `sh calharness.sh`, opens the same chats in a terminal while the server is running. Terminals that support Sixel or the kitty protocol show pictures too. Everything can be reached by keyboard or mouse.
+`calharness.bat`, or `sh calharness.sh`, opens the same chats in a terminal. Terminals that support Sixel or the kitty protocol show pictures too. Everything can be reached by keyboard or mouse.
 
 <img src="docs/media/terminal-forge.png" alt="The same chat in the terminal, with the picture in it.">
 
@@ -80,6 +80,15 @@ It also works in scripts:
 ```sh
 git diff | sh calharness.sh ask "Write a commit message for this"
 ```
+
+| Command | |
+|---|---|
+| `calharness` | Opens the terminal |
+| `calharness serve` | Starts the server and opens the page. `start-web` does the same |
+| `calharness start` | Only starts the server |
+| `calharness stop` | Stops it |
+
+All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `serve` or `start` it keeps running, and there is an icon in the system tray to open or stop it. GNOME needs an extension for tray icons.
 
 The terminal is newer than the page. The monitor and the admin center are only in the browser so far.
 
