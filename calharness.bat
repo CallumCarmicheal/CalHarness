@@ -36,6 +36,7 @@ if errorlevel 1 if exist "%HERE%requirements-live.txt" (
 )
 
 :run
+rem -P: not what is called "tui" in the folder at hand, which can be another CalHarness.
 set "PYTHONPATH=%HERE%;%PYTHONPATH%"
-"%HERE%.venv\Scripts\python.exe" -m tui %*
+"%HERE%.venv\Scripts\python.exe" -P -m tui %*
 exit /b %errorlevel%

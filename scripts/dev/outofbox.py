@@ -71,8 +71,10 @@ finally:
         text=True,
     )
     print("stop:", done.stdout.strip(), done.stderr.strip())
+    stopped = "has stopped" in done.stdout
     if p.poll() is None:
         for c in psutil.Process(p.pid).children(recursive=True):
             c.kill()
         p.kill()
     print((d / "out.txt").read_text()[:600])
+assert stopped, "calharness stop did not stop it"

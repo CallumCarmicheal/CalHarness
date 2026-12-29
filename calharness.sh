@@ -22,4 +22,5 @@ if [ "$live" ] && [ -f "$here/requirements-live.txt" ] && ! cmp -s "$here/requir
   "$here/.venv/bin/python" -m pip install --disable-pip-version-check -q --only-binary :all: -r "$here/requirements-live.txt" >/dev/null 2>&1 || echo "It is not there for this computer. Such blocks stay code." >&2
   cp "$here/requirements-live.txt" "$here/.venv/installed-live.txt"
 fi
-PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$here/.venv/bin/python" -m tui "$@"
+# -P: not what is called "tui" in the folder at hand, which can be another CalHarness.
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$here/.venv/bin/python" -P -m tui "$@"
