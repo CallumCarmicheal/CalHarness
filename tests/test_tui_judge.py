@@ -10,7 +10,7 @@ from tui.windows import Menu
 
 from .test_asking import call
 from .test_judge import auto
-from .test_tui import Screen, play
+from .test_tui import Screen, home, play
 from .test_tui_around import command, line, on
 from .test_tui_making import extras, forge, making, plain
 from .test_workfiles import project

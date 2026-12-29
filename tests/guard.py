@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TEMP = Path(os.path.realpath(tempfile.gettempdir()))
 OURS = [os.path.normcase(p) for p in (TEMP, ROOT / "test-output", ROOT / ".pytest_cache")]
 # The browser of the tests needs the real one to start. It gets a profile of its own from Playwright all the same.
-HOME = {key: os.environ[key] for key in ("USERPROFILE", "HOME") if key in os.environ}
+HOME = {key: os.environ[key] for key in ("USERPROFILE", "HOME", "APPDATA", "XDG_CONFIG_HOME") if key in os.environ}
 THEIRS = {8765, 8766, 1234, 7860}  # Ports of CalHarness, of LM Studio and Strata, and of Forge, as the user runs them.
 NOWHERE = "http://127.0.0.1:9/v1"  # Nothing listens there.
 PROGRAMS = {"cloudflared", "lms", "explorer", "taskkill", "shutdown", "reg", "schtasks", "certutil", "msiexec"}
@@ -178,6 +178,8 @@ def install() -> None:
     home = Path(tempfile.mkdtemp(prefix="calharness-tests-home-"))
     # No test finds the user's own LM Studio, its log or its list of tool servers, neither here nor in a program it starts.
     os.environ["USERPROFILE"] = os.environ["HOME"] = str(home)
+    # Nor the options and sign-ins of the terminal.
+    os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = str(home / "settings")
 
     run = files.run_command
 
