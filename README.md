@@ -118,7 +118,7 @@ The chats in the pictures are examples, but the images in them really came from 
 - Accounts separate people inside the app. Chats are not encrypted on disk, so anyone who can read the files can read them.
 - Data only leaves your computer through things you turn on: web search, online tools, or links you share.
 
-[.env.example](.env.example) lists the settings that are read at startup, such as the port, the data folder and HTTPS.
+[.env.example](.env.example) lists the settings that are read at startup, such as the port, the data folder and HTTPS. If you find a security hole, [SECURITY.md](SECURITY.md) says how to report it.
 
 ## Status
 

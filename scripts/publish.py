@@ -30,6 +30,7 @@ SINGLE = [
     "requirements-live.txt",
     "docs/PLUGINS.md",
     "THIRD-PARTY-NOTICES.md",
+    "SECURITY.md",
 ]
 README = """CalHarness {version}
 A chat for the models in LM Studio, on your own computer.
