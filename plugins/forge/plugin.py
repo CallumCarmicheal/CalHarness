@@ -1089,13 +1089,18 @@ def facts(info: str | None) -> dict[str, str | int | float]:
     return {**out, "Size": f"{used['width']} × {used['height']}"} if used.get("width") and used.get("height") else out
 
 
+def shown_name(preset: dict) -> str:
+    """What the user wants to see in place of the name of the checkpoint. Without a checkpoint Forge may use any."""
+    return preset.get("shown", "").strip() if preset.get("checkpoint", "").strip() else ""
+
+
 def asked_for(body: dict, preset: dict) -> dict[str, str | int | float]:
     """The same as far as it is known before Forge has answered."""
     known = {"seed": "Seed", "steps": "Steps", "cfg_scale": "CFG scale", "sampler_name": "Sampler"}
     model = (body.get("override_settings") or {}).get("sd_model_checkpoint")
     out = {
         **({"Preset": preset["name"]} if preset.get("name") else {}),
-        **({"Model": PureWindowsPath(model.split(" [")[0]).stem} if model else {}),
+        **({"Model": shown_name(preset) or PureWindowsPath(model.split(" [")[0]).stem} if model else {}),
         **{
             name: body[key]
             for key, name in known.items()
@@ -1193,6 +1198,8 @@ async def run(job: Job) -> Result:
     if frames and len(images) % (count := body["batch_size"]) == 0:
         images = [await asyncio.to_thread(moving, images[i : i + count]) for i in range(0, len(images), count)]
     data = facts(found.get("info"))
+    if shown := shown_name(preset):
+        data["Model"] = shown
     if name := preset.get("name"):
         data = {"Preset": name, **data}
     if frames:

@@ -171,6 +171,10 @@ test("a preset in a line", () => {
             general
         )
     ).toBe("anima · 960 × 1680 → 1920 × 3392 · 25 steps · CFG 3 · Shift 3");
+
+    expect(summary({ checkpoint: "sub\\animaV10_INT8.safetensors", shown: "Anima" }, general)).toBe(
+        "Anima · 1024 × 1024 · 25 steps · CFG 6"
+    );
 });
 
 test("only the new words of a changed part are marked", () => {

@@ -38,6 +38,7 @@ preset = {k: v for k, v in usual.items() if k not in ("guide", "manual", "edit",
 preset |= {
     "name": "Anima",
     "kind": "Anima",
+    "shown": "Anima",
     "about": "Landscapes, weather and light.",
     "width": WIDTH,
     "height": HEIGHT,

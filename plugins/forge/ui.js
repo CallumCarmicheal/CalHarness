@@ -806,11 +806,12 @@ export function facts(preset, general) {
     if (preset?.checkpoint) {
         out.push([
             "model",
-            preset.checkpoint
-                .replace(/\s*\[\w+\]$/, "")
-                .split(/[\\/]/)
-                .pop()
-                .replace(/\.(safetensors|ckpt|gguf|sft)$/i, "")
+            preset.shown?.trim() ||
+                preset.checkpoint
+                    .replace(/\s*\[\w+\]$/, "")
+                    .split(/[\\/]/)
+                    .pop()
+                    .replace(/\.(safetensors|ckpt|gguf|sft)$/i, "")
         ]);
     }
 

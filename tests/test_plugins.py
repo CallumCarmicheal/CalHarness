@@ -393,7 +393,7 @@ def test_a_preset_goes_to_forge(forged, forge):
         "only 3 of the 5" in done["note"]
         and len(forge.app.state.requests[-1]["alwayson_scripts"]["ADetailer"]["args"]) == 5
     )
-    use()
+    use(shown="My Anima")  # Only what is shown changes, not what Forge is asked for.
     # Without the extension its step is left out. A model that is not there is no reason to use another one.
     forge.app.state.adetailer = False
     try:
@@ -405,6 +405,8 @@ def test_a_preset_goes_to_forge(forged, forge):
         and "no ADetailer" in done["note"]
         and "alwayson_scripts" not in forge.app.state.requests[-1]
     )
+    assert done["data"]["Model"] == "My Anima"
+    assert "anima-x" in forge.app.state.requests[-1]["override_settings"]["sd_model_checkpoint"]
     count = len(forge.app.state.requests)
     for wrong in ({"checkpoint": "other"}, {"modules": ["nope"]}, {"detectors": [{"id": "1", "model": "tail.pt"}]}):
         use(**wrong)
