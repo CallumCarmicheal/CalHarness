@@ -135,6 +135,13 @@ def brief(input: Any) -> str:
     return one_line(", ".join(said), 160)
 
 
+def input_of(part: dict[str, Any]) -> Any:
+    """What a call was given, with the title of another chat in place of its id."""
+    input = part.get("input") or part.get("args") or {}
+    about = part.get("about") or {}
+    return {**input, "chat": about["title"]} if about.get("title") and isinstance(input, dict) else input
+
+
 def duration(seconds: float | None) -> str:
     if seconds is None:
         return ""

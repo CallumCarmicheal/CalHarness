@@ -1,6 +1,6 @@
 """The programs that can run the models. See base.py."""
 
-from .base import AT_USE, LOAD, LOG, TIMINGS, LLMError, Provider, ThinkSplitter, classify_error, inside
+from .base import AT_USE, LOAD, LOG, SLOTS, THINKS, TIMINGS, LLMError, Provider, ThinkSplitter, classify_error, inside
 from .lmstudio import LMStudio
 from .standard import Standard
 from .strata import Strata
@@ -16,6 +16,8 @@ __all__ = [
     "KINDS",
     "LOAD",
     "LOG",
+    "SLOTS",
+    "THINKS",
     "TIMINGS",
     "LLMError",
     "LMStudio",

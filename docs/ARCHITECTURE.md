@@ -181,7 +181,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Whose | Settings |
 | --- | --- |
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
-| Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` |
+| Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` `judge_advice` |
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
@@ -233,7 +233,7 @@ A model server only recognises calls of tools it was told of. With tools on dema
 - `server/providers/` has one class per program: `LMStudio`, `Strata` and `Standard` (any other server with the OpenAI API). `base.py` is the abstract
   `Provider`: it streams a reply, and what a program cannot do has a harmless default. To add one, write a class and name it in `KINDS`.
 - Each says what it can do: `load` (load and unload models), `at_use` (a model that is not loaded is loaded by the first request), `log` (a log with the
-  progress and other programs' requests) and `timings` (it tells speed and reuse in its answers), and which options loading takes.
+  progress and other programs' requests) `timings` (it tells speed and reuse in its answers), `thinks` (it tells which models can answer without thinking) and `slots` (progress also with several requests at once), and which options loading takes.
   A new feature gets a line in `extrasOf` (web/src/server.ts), which the settings show. The app asks `llm.can(…)`, never which program it is. `/api/status` hands this to the page (`web/src/server.ts`), which hides the rest.
 - `server/llm.py` (`LLM`) finds out who answers at the address: the one from before is asked first, then each in the order of `KINDS`. Nothing has to be chosen.
   The settings are still called `lmstudio_url` and `lmstudio_token`, so that old ones keep working.
@@ -241,6 +241,9 @@ A model server only recognises calls of tools it was told of. With tools on dema
 - Strata: the desktop app is read and told through `/api/native` (models on the disk, load, unload), `strata serve` through `/v1/status`, `/v1/load` and `/v1/unload`.
   Its port per model is never used, as that changes with every load. `return_progress` asks for the progress of the prompt. It does not come yet when
   Strata runs several requests at once (0.2.44); its answer then only has the speeds, at the end. A context length cannot be chosen when loading.
+- **Strata Patched** is the user's build (branch `crc`), whose API has more: `reasoning.can_disable` at each model (`THINKS`) and the progress of each request when several run (`SLOTS`).
+  It does not name itself, so `_tell_apart` goes by `reasoning` at a model or `vramTargetGiB` at an instance, which the original does not have. That shows once a model is loaded; until then it is `unsure`.
+  When the patch adds more to the API: a feature in `base.py`, its name in `ADDED`, a line in `extrasOf`.
 
 ## Monitor and the progress of reading
 
@@ -807,6 +810,10 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - A job belongs to a message (`extras`) and to the component that started it (`source`), so the picture comes back to its place, also when the page was closed. `Extras.tsx` leaves out
   below the reply what a component shows itself (`ClaimContext`).
 - Progress and Forge's preview are asked for every second while a job is on screen, at `/api/messages/{id}/progress`. Nothing of it is saved.
+- **What the user wants the model to see** has `wanted` (`store.share_extra`, also while it is made; `put_extra` keeps the choice when it is finished). `Agent._give_pictures` looks before each step of a reply
+  and puts what is new in `run.parts` as `image` parts with `given`. `assistant_messages` sends those as a message of the user behind the results of the tools, as a reply cannot hold pictures. `run.has` are the ones that came with the question.
+  Text that is being written is not cut off for it: a picture that is finished then waits for the next step, or the next message. One that was stopped is not given.
+- **Deleting a picture** does not wait for a reply (`drop_pictures`). `_delete_files` waits for it, since the reply may still read the file and saves its own parts at the end, so they are cleaned once more.
 - **A picture that was stopped or failed** keeps what there is of it: the last preview, or the larger one that Forge hands over when it is interrupted. The result stays an `error` with "Run it again", but has `images` and `partial: true`,
   so it has a `#forge:` name, a place in the Library and all buttons. Ask `tags.usable(extra)` and not `status == "done"` when it is about whether there is a picture. It is hidden from the model until the user names, attaches or shows it, and then
   `tags.unfinished` says what it is. "Run it again" makes another picture beside it. When CalHarness is closed while a picture is made, nothing of it is kept.
@@ -822,6 +829,8 @@ back. The server only hands out the two files named in plugin.json, and only whi
 - ADetailer has no route that runs it. It goes along as `alwayson_scripts: {"ADetailer": {"args": [on, skip the picture, {…}, {…}]}}`, with one object for each thing to find; what is left out of one has
   its own default, and unknown names are refused. Forge drops all objects beyond the tabs on its page ("Max Tabs", up to 8), so `room` asks `/sdapi/v1/script-info` and the result says it. `/adetailer/v1/ad_model` lists its models, also without `--api`. Where it does not answer, the step is left out and the result says so.
 - **The size the model asked for** (`wished` in `plugin.py`, and the same in `ui.js`): exact (rounded to 8), a name from the list (`_called`; never its id, which means another shape in each list), a ratio or a shape. A ratio takes the entry with that ratio in the user's size list for that kind of checkpoint, else the same area as the preset, rounded to the step of the list. Too large (`megapixels`) or senseless is an error that says what is allowed, never a smaller picture without a word. With another size than the preset's, hires fix goes by its scale (`by_scale`), as its fixed size has the old shape.
+- **HR behind a size** (`asks_hr`, in `ui.js` `asksHr`) turns on the hires fix with the fields of the preset, also while it is off there. `recommended` of a preset holds such sizes, and the model reads them where it reads the size.
+  In the card "Hires" then says "As the model chose", and "On" is the same by hand.
 - **The quality the model asked for** (`in_quality`, in `ui.js` `qualityAsked` and `sized`): a name from the user's list. The usual one ("Recommended") changes nothing, so a preset always keeps its size. An exact size goes before a quality.
   The model reads the size and ratio of each preset (`_size_in`) in its instructions, in `list_presets`, at the tool and in what `generate_image` answers.
 - **An edit** keeps the shape of its picture at about 1 megapixel, unless a size or quality is named (`size_of_edit`). In another shape, Flux.2 Klein gets the picture uncut and fills the new space. Anima needs it in the size of the result, so its edges are cut.

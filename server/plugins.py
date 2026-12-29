@@ -219,7 +219,9 @@ def fits(s: dict[str, Any], value: Any) -> bool:
     if s["type"] == "number":
         return s.get("min", value) <= value <= s.get("max", value) and (not s.get("whole") or value == int(value))
     if s["type"] == "names":
-        return len(value) <= LIST_LIMIT and all(isinstance(v, str) and v.strip() for v in value)
+        return len(value) <= LIST_LIMIT and all(
+            isinstance(v, str) and v.strip() and re.fullmatch(s.get("pattern", r"[\s\S]*"), v, re.I) for v in value
+        )
     if s["type"] in ("text", "long") and len(value) > s.get("limit", len(value)):
         return False
     return s["type"] != "list" or value == entries(s, value)
@@ -393,6 +395,10 @@ class Plugin:
                     raise PluginError(f"only of a field in {s['key']} must name a choice, and a list of its options")
             if not all(type(s.get(k, 1)) is int and s.get(k, 1) > 0 for k in ("limit", "rows")):
                 raise PluginError(f"limit and rows of {s['key']} must be whole numbers")
+            try:
+                re.compile(s.get("pattern", ""))
+            except (TypeError, re.error):
+                raise PluginError(f"the pattern of {s['key']} is no regular expression") from None
             if s.get("of") and s["of"] not in {o.get("key") for o in settings if o.get("type") == "list"}:
                 raise PluginError(f"of {s['key']} must name a list among the settings")
             if s["type"] == "choice" and not isinstance(s.get("options"), list):

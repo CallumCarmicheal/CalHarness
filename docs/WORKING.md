@@ -15,6 +15,13 @@ Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and
 - Python for tests: `/n/ai/devel/CalHarness/.venv-dev/Scripts/python` (`-X utf8` for scripts from standard input). `python3` hangs, and `node` is not on the PATH. pnpm for the page.
 - Windows does not tell apart files that differ only in upper and lower case. Look whether a name is taken before a new file is made (`Follow.tsx` and a new `follow.ts` clashed).
 
+## What tests may do to this computer
+`tests/guard.py` is under every test and refuses, whatever the app or a test does wrong: deleting, moving or writing files outside the temporary folder and `test-output`, commands that are not on its short list, ending programs the run did not start,
+other computers, the ports of the user's CalHarness, LM Studio, Strata and Forge, opening windows or tunnels, and the registry. Written on 28 Dec 2026 after two new tests would have sent `rm -rf /;…` to the real tool "run", trusting the app to hold it back. They never ran.
+- What is dangerous is only checked as text, with the function that looks at it. A test through the whole app uses something that hurts nobody if it does run.
+- What a test started is ended by its own handle, never by what the app found.
+- It does not reach into the few tests that start the app as a program of its own (`test_starter`, `test_browser_starter`, `test_https`), nor the browser. Those get folders of their own, and names of the internet are not found in the browser.
+
 ## Code style
 - `$P scripts/lint/run.py` lays out all TypeScript, JavaScript and Python and puts right what it can. Run it **before each commit**. `--check` changes nothing, and `tests/test_code_style.py` runs that. `--copies` lists code that is there twice.
 - Look for these before you write your own: `web/src/hooks.ts` (`useCopy`, `useNow`, `useClosing` for what closes on Escape or a press outside), `pickList.ts` (a list with a search to pick from), `webLink.ts` (links a model wrote), `WidthHandle.tsx`, `ui.tsx`. In `forge/ui.js`: `Seed`, `PresetPick`, `FoldTitle`, `Missing`.

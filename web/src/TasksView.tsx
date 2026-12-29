@@ -6,6 +6,8 @@ import { ago } from "./unread";
 
 // All work that nobody waits for: what runs, what comes next and why it waits, and what went wrong. See server/tasks.py.
 
+type Act = "start" | "stop" | "drop" | "dismiss";
+
 interface Task {
     id: string;
     kind: "reply" | "notes" | "chat" | "job" | "queue" | "library";
@@ -13,7 +15,7 @@ interface Task {
     what: string;
     why?: string;
     /** What can be done with it. */
-    can: ("start" | "stop" | "drop")[];
+    can: Act[];
     chat?: { id: string; title: string; agent: boolean };
     message?: string;
     /** Of a file in the Library. */
@@ -89,7 +91,7 @@ export function useWork(): { working: number; failed: number } {
     return now;
 }
 
-export const actOn = (id: string, what: "start" | "stop" | "drop") => api("POST", "/tasks", { id, do: what });
+export const actOn = (id: string, what: Act) => api("POST", "/tasks", { id, do: what });
 
 export function TasksView({
     workspace,
@@ -150,7 +152,7 @@ export function TasksView({
         };
     }, [ask, busyNow]);
 
-    const act = (id: string, what: "start" | "stop" | "drop") => {
+    const act = (id: string, what: Act) => {
         setBusy(id);
 
         void actOn(id, what)
@@ -243,6 +245,16 @@ export function TasksView({
                             onClick={() => act(t.id, "drop")}
                         />
                     )}
+                    {t.can.includes("dismiss") && (
+                        <IconButton
+                            icon="close"
+                            size={14}
+                            label={`Dismiss: ${t.what}, ${name}`}
+                            title="Take it out of this list. The chat stays as it is."
+                            disabled={!!busy}
+                            onClick={() => act(t.id, "dismiss")}
+                        />
+                    )}
                 </span>
             </li>
         );
@@ -289,6 +301,16 @@ export function TasksView({
                         <section key={state} aria-label={title}>
                             <h3>
                                 {title} <small>{count}</small>
+                                {items.filter((t) => t.can.includes("dismiss")).length > 1 && (
+                                    <button
+                                        type="button"
+                                        className="link"
+                                        disabled={!!busy}
+                                        onClick={() => act("all", "dismiss")}
+                                    >
+                                        Dismiss all
+                                    </button>
+                                )}
                             </h3>
                             <ul>{items.map(row)}</ul>
                             {state === "waiting" && !!all?.more && (

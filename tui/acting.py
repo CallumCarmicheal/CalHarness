@@ -80,6 +80,15 @@ def counted(n: int, one: str) -> str:
     return f"{n} {one}" + ("" if n == 1 else "s")
 
 
+def shareable(extras: list[dict[str, Any]]) -> list[tuple[dict[str, Any], bool]]:
+    """Pictures the model can still get or not, and whether it does. While one is made only what the user chose counts."""
+    return [
+        (e, bool(e.get("wanted") if e["status"] == "running" else e.get("shared")))
+        for e in extras
+        if not e.get("attached") and (e["status"] == "running" or e["status"] == "done" and e.get("images"))
+    ]
+
+
 class Acting(App[int]):
     """The other half of Terminal, which has the connection, the chat and the screen."""
 
@@ -1435,6 +1444,19 @@ class Acting(App[int]):
                     keys="S" if keys and n == 0 else "",
                 )
                 for n, e in enumerate(running(made))
+            ),
+            *(
+                Command(
+                    f"share {e['id']}",
+                    group,
+                    f"The model can see {name_of(e)}",
+                    lambda e=e, on=seen: self.do("PATCH", f"{path}/{e['id']}", {"shared": not on}),
+                    keys="H" if keys and n == 0 else "",
+                    hint="It gets it at its next step",
+                    on=seen,
+                    switch=True,
+                )
+                for n, (e, seen) in enumerate(shareable(made))
             ),
             *(
                 Command(

@@ -55,6 +55,8 @@ export type ToolPart = {
         /** Never offers to stop asking. */
         always?: boolean;
     };
+    /** The chat the call is about, which its arguments only name by an id. */
+    about?: { id: string; title: string };
     answers?: Record<string, string | string[] | boolean>;
     /** When the time to answer is over, and how many seconds there were. */
     until?: number;
@@ -87,6 +89,16 @@ export type ToolPart = {
         reason: string;
         by: "rules" | "judge" | "model";
         seconds?: number;
+        /** What the model thought, and what came back when the reason does not say it. */
+        thought?: string;
+        answer?: string;
+        /** The piece of the call it is about: the line that a rule found, or what the recommendation warns of. */
+        piece?: string;
+        /** The rules left it to the user, and the model writes a recommendation meanwhile. */
+        asking?: boolean;
+        /** The user can ask for that recommendation. */
+        offer?: boolean;
+        judge?: Omit<NonNullable<ToolPart["auto"]>, "asking" | "offer" | "judge">;
     };
     result?: string;
     /** The real result, when the user has edited it. */
@@ -105,6 +117,8 @@ export type ToolPart = {
 
 export interface ImagePart {
     type: "image";
+    /** It was finished while this reply was written, and the model got it there. */
+    given?: boolean;
     url: string;
     name?: string;
     /** Its id in this chat, such as `img:3`. */
@@ -269,7 +283,9 @@ export interface Extra {
     preview?: string;
     /** The model gets it too. */
     shared?: boolean;
-    /** It went into a message of the user. */
+    /** The user chose whether the model gets it, also before it was finished. */
+    wanted?: boolean;
+    /** It went into a message of the user, or into a reply that was being written. */
     attached?: boolean;
     /** Kept until it is finished, to run it again as it was. */
     again?: {
@@ -283,6 +299,9 @@ export interface PluginSetting {
     limit?: number;
     /** Of a field that `read` can offer something for: what the button below it says. */
     load?: string;
+    /** Of names without `from`, which are typed: what each has to look like, and what is said when it does not. */
+    pattern?: string;
+    wrong?: string;
     /** How tall the box of a long text is. */
     rows?: number;
     /** Of a list: for a choice, what is usual for each of its options. */
@@ -662,8 +681,10 @@ export interface ModelServer {
     id: string;
     name: string;
     /** What it can do, see server/providers/base.py. */
-    features: ("load" | "at_use" | "log" | "timings")[];
+    features: ("load" | "at_use" | "log" | "timings" | "thinks" | "slots")[];
     load_options: string[];
+    /** Whether it can do more shows once a model is loaded. */
+    unsure?: boolean;
 }
 
 export interface Status {
@@ -777,6 +798,8 @@ export interface Settings {
     judge_threshold: number;
     judge_llm: string;
     judge_rules: string;
+    /** Whether risky calls get a recommendation without a click. */
+    judge_advice: boolean;
     attention_sound: boolean;
     monitor_log: boolean;
     monitor_seconds: number;

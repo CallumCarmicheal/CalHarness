@@ -70,9 +70,16 @@ class Tasks:
             error=error,
         )
 
+    def forget_job(self, extra: str) -> None:
+        """What went wrong with it is no news any more: the user took it away, or it was run again."""
+        for row in [r for r in self.log if r["error"] and r.get("extra") == extra]:
+            self.log.remove(row)
+
     def job_done(self, chat: str, message: str, extra: dict[str, Any]) -> None:
+        self.forget_job(extra["id"])
         self._keep(
             kind="job",
+            extra=extra["id"],
             chat=chat,
             message=message,
             what=f"{extra['title']}: {extra['label']}",
@@ -246,7 +253,7 @@ class Tasks:
                         "state": "failed" if row["error"] else "finished",
                         "why": row["error"],
                         "chat": {"id": of["id"], "title": of["title"], "agent": bool(of["parent_id"])},
-                        "can": [],
+                        "can": ["dismiss"] if row["error"] and of["level"] != "read" else [],
                     }
                 )
         return out
@@ -348,7 +355,12 @@ class Tasks:
             )
         mine = await self.db.run(self._shelves, who)
         items += [
-            {**r, "state": "failed" if r["error"] else "finished", "why": r["error"], "can": []}
+            {
+                **r,
+                "state": "failed" if r["error"] else "finished",
+                "why": r["error"],
+                "can": ["dismiss"] if r["error"] else [],
+            }
             for r in done
             if r["kind"] == "library" and r["workspace"] in mine
         ]
@@ -363,9 +375,11 @@ class Tasks:
     async def act(self, request: Request) -> Response:
         body = await self.body_of(request)
         do, given = body.get("do"), str(body.get("id"))
-        if do not in ("start", "stop", "drop"):
-            raise store.Invalid("do is start, stop or drop")
-        if given == "all":
+        if do not in ("start", "stop", "drop", "dismiss"):
+            raise store.Invalid("do is start, stop, drop or dismiss")
+        if do == "dismiss":
+            await self._dismiss(given)
+        elif given == "all":
             if do == "drop":
                 raise store.Invalid("Only one can be left out at a time")
             view = await self._mine(do)
@@ -374,6 +388,19 @@ class Tasks:
         else:
             await self._one(given, do)
         return JSONResponse({"ok": True})
+
+    async def _dismiss(self, given: str) -> None:
+        """Takes what did not work out of the list: one of them, or "all" that this user sees. The chat keeps what it has."""
+        who = users.current()
+        saved, in_memory = await self.db.run_both(self._look, who, {}, list(self.log))
+        shelves = await self.db.run(self._shelves, who)
+        mine = {i["id"] for i in [*saved, *in_memory] if "dismiss" in i["can"]} | {
+            r["id"] for r in self.log if r["error"] and r["kind"] == "library" and r["workspace"] in shelves
+        }
+        if given != "all" and given not in mine:
+            raise store.NotFound("This is not in the list any more")
+        for row in [r for r in self.log if r["id"] in mine and given in ("all", r["id"])]:
+            self.log.remove(row)
 
     async def _mine(self, do: str) -> list[str]:
         """What this user can start or stop. Replies and jobs they started themselves are not "work in the background"."""

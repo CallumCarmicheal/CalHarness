@@ -187,7 +187,7 @@ Why not something else:
 | Change the arguments first | Same, in the editor |
 | Questions of the model: choice, several, text, switch | Same |
 | Changes of files as a diff, undo | Same |
-| Auto-approve and its reasons | Same |
+| Auto-approve, its reasons and its recommendation | Same. The recommendation comes by itself, or as the last answer of the question. What the model thought stands in the opened call |
 | Servers, tools and permissions, per chat too | Same (built) |
 | Add or change an MCP server | Same: a command, an address or JSON, in the editor (built) |
 | Access to mounts (read, write, execute) | Same |

@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from server.llm import LLM, LLMError
-from server.providers import LOAD, LOG, TIMINGS
+from server.providers import LOAD, LOG, SLOTS, THINKS, TIMINGS
 
 from .conftest import Served, free_port
 from .fake_strata import create_fake
@@ -53,12 +53,18 @@ def test_who_answers_is_found_out_and_what_it_can_do(client, strata):
     status = client.call("GET", "/api/status")
     assert (
         status["server"]["name"] == "LM Studio"
-        and set(status["server"]["features"]) == {"load", "at_use", "log"}
+        and set(status["server"]["features"]) == {"load", "at_use", "log", "thinks"}
         and "context_length" in status["server"]["load_options"]
     )
     use(client, strata())
     status = client.call("GET", "/api/status")
-    assert status["server"] == {"id": "strata", "name": "Strata", "features": ["load", "timings"], "load_options": []}
+    assert status["server"] == {
+        "id": "strata",
+        "name": "Strata",
+        "features": ["load", "timings"],
+        "load_options": [],
+        "unsure": False,
+    }
     small, *rest = status["models"]
     assert (
         small["name"] == "Qwen 4 Small"
@@ -101,6 +107,29 @@ def test_whether_a_model_of_strata_can_answer_without_thinking(strata, told, can
         return (await llm.models(f"http://127.0.0.1:{server.port}/v1"))[0]["can_skip_thinking"]
 
     assert ask(look) is can
+
+
+@pytest.mark.parametrize("app", [True, False])
+def test_the_patched_strata_is_told_apart(strata, app):
+    """It is known by what only it says, once a model is loaded, and stays that when none is."""
+    server = strata(app=app)
+    state, url = server.app.state.strata, f"http://127.0.0.1:{server.port}/v1"
+
+    async def look(llm):
+        seen = []
+        for loaded, reasoning in (([], None), (["qwen4-small"], {"can_disable": True}), ([], None)):
+            state["loaded"] = loaded
+            state.pop("reasoning", None)
+            state.update({"reasoning": reasoning} if reasoning else {})
+            await llm.models(url)
+            llm.provider._state = 0.0, {}
+            seen.append((llm.provider.name, llm.provider.unsure, llm.can(THINKS) and llm.can(SLOTS)))
+        assert llm.can(TIMINGS) and llm.can(LOAD)
+        return seen
+
+    first, *rest = ask(look)
+    assert first == ("Strata", app, False)  # Without its app, the one model is listed all the time.
+    assert rest == [("Strata Patched", False, True)] * 2
 
 
 def test_strata_without_its_app_has_one_model(strata):
@@ -166,6 +195,7 @@ def test_another_server_can_chat_and_nothing_else(client):
             "name": "The model server",
             "features": [],
             "load_options": [],
+            "unsure": False,
         } and [m["id"] for m in status["models"]] == ["fake-good"]
         assert status["told"] == {"timing": False, "others": False}
         chat = client.new_chat("")
@@ -312,8 +342,16 @@ def test_the_settings_say_what_the_server_adds(page, client, strata):
         address.fill(url)
         address.press("Enter")
 
+    patched = strata()
+    patched.app.state.strata["reasoning"] = {"can_disable": True}
+    at(f"http://127.0.0.1:{patched.port}/v1")
+    expect(line).to_contain_text("Enhanced features enabled: Strata Patched discovered", timeout=15000)
+    expect(line).to_contain_text("progress of each prompt while several requests run at once.")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "server-extras-patched.png")
     at(f"http://127.0.0.1:{strata().port}/v1")
     expect(line).to_contain_text("Enhanced features enabled: Strata discovered", timeout=15000)
+    expect(line).to_contain_text("knowing which models can answer without thinking, progress of each prompt")
     expect(line).to_contain_text("Available: progress and time left while a prompt is read")
     expect(line).to_contain_text(
         "Not available with Strata: choosing the context length when loading, loading a model when a chat asks for it, requests of other apps"

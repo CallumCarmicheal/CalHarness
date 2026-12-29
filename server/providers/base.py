@@ -22,6 +22,9 @@ AT_USE = "at_use"  # A model that is not loaded is loaded when it is asked for s
 LOG = "log"  # Its log tells timings, also of requests by other programs (lmlog.py).
 TIMINGS = "timings"  # Its answers tell timings: how far it is with the prompt ("reading"), and at the end what was reused and how fast it was ("timings").
 
+THINKS = "thinks"  # It tells which models can answer without thinking.
+SLOTS = "slots"  # Its progress of a prompt also comes while it runs several requests at once.
+
 
 class LLMError(Exception):
     """A failure with a code the UI can explain."""
@@ -200,6 +203,7 @@ class Provider(ABC):
     load_options: tuple[str, ...] = ()  # What `load` takes, of the options in models.py.
     programs: tuple[str, ...] = ()  # Names of its processes, for the monitor.
     start = "Start its local server."  # What to do when nothing answers.
+    unsure = False  # Whether it can do more than `features` shows only later, for Strata once a model is loaded.
 
     def __init__(self, client: httpx2.AsyncClient, url: str, token: str):
         self.client, self.url, self.token = client, url.rstrip("/"), token

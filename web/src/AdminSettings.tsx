@@ -11,6 +11,8 @@ type Access = "change" | "see" | "hidden";
 interface Rule {
     name?: string;
     off?: boolean;
+    /** It may see and decide calls that have to do with passwords or keys, for auto-approve. */
+    sensitive?: boolean;
 }
 
 interface Shown {
@@ -147,6 +149,11 @@ export function AdminSettings({
                     A name you write here stands everywhere in place of the one of the model server. A model that is off
                     is offered to nobody, and answers nothing: no reply, no title, no summary.
                 </p>
+                <p className="hint">
+                    A model with &ldquo;Allow usage for sensitive queries&rdquo; may also decide for auto-approve about
+                    calls that have to do with passwords or keys, and gets to read them. Turn it on for models that run
+                    on a computer you trust. Deleting, system settings and the like stay with the user.
+                </p>
                 <Field label="Who loads and unloads models" hint="A model takes memory from everyone.">
                     <select value={all.load_by} onChange={(e) => save({ load_by: e.target.value as Shown["load_by"] })}>
                         <option value="admins">Only administrators</option>
@@ -172,6 +179,15 @@ export function AdminSettings({
                                 <span>
                                     <b>{m.original}</b>
                                     {m.key !== m.original && <small>{m.key}</small>}
+                                    <label className="sensitive">
+                                        <input
+                                            type="checkbox"
+                                            aria-label={`Allow usage of ${called(m.key)} for sensitive queries`}
+                                            checked={!!own.sensitive}
+                                            onChange={(e) => rule(m.key, { sensitive: e.target.checked })}
+                                        />
+                                        Allow usage for sensitive queries
+                                    </label>
                                 </span>
                                 <Input
                                     aria-label={`Name for ${m.original}`}

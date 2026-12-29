@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
+from . import guard
 from .conftest import MAIL, PASSWORD, Client
 from .fake_lmstudio import STORY
 
@@ -18,7 +20,12 @@ SHOTS = Path(__file__).parent.parent / "test-output"
 def browser():
     with sync_playwright() as p:
         installed = Path(p.chromium.executable_path).exists()
-        b = p.chromium.launch(channel=None if installed else "msedge")  # Edge comes with Windows.
+        b = p.chromium.launch(
+            channel=None if installed else "msedge",
+            env={**os.environ, **guard.HOME},
+            # Nothing but this computer is found, also when a page asks for more by mistake.
+            args=["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1"],
+        )  # Edge comes with Windows.
         yield b
         b.close()
 

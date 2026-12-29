@@ -500,6 +500,12 @@ def put_extra(c: Conn, message_id: str, extra: dict[str, Any]) -> str:
         **extra,
         "tag": extra.get("tag") or (known or {}).get("tag") or tags.new(c, message["chat_id"], extra, extras),
     }
+    if (
+        known and known["status"] == "running" != extra["status"] and "wanted" in known
+    ):  # The user chose while it was being made.
+        extra["wanted"] = known["wanted"]
+        if not extra.get("partial"):
+            extra["shared"] = known["shared"]
     if known and known["status"] == "running" and extra["images"]:
         extra = tags.fitted(c, message["chat_id"], extra, tags.many_of(known))
     update_message(
@@ -540,13 +546,36 @@ def attach_extra(c: Conn, message_id: str, extra_id: str) -> list[dict[str, Any]
 
 
 def share_extra(c: Conn, message_id: str, extra_id: str, shared: bool) -> None:
-    """Whether the model gets to see what a plugin made."""
+    """Whether the model gets to see what a plugin made. While it is still being made, that counts from when it is finished."""
     extra = next(
-        (e for e in get_message(c, message_id)["extras"] or [] if e["id"] == extra_id and tags.usable(e)), None
+        (
+            e
+            for e in get_message(c, message_id)["extras"] or []
+            if e["id"] == extra_id and (tags.usable(e) or e["status"] == "running")
+        ),
+        None,
     )
     if not extra:
         raise NotFound("This result is not there")
-    put_extra(c, message_id, {**extra, "shared": shared})
+    put_extra(c, message_id, {**extra, "shared": shared, "wanted": shared})
+
+
+def give_wanted(c: Conn, message: dict[str, Any], has: set[str]) -> list[dict[str, Any]]:
+    """Pictures that the user wants the model to see and that a running reply does not have yet, as parts of that reply.
+    `has` are the ids of those that came with its question."""
+    out = []
+    for m in [*path_to(c, message["parent_id"]), get_message(c, message["id"])]:
+        for e in m["extras"] or []:
+            if (
+                e.get("wanted")
+                and e.get("shared")
+                and e["status"] == "done"
+                and e["images"]
+                and not e.get("attached")
+                and e["id"] not in has
+            ):
+                out += [{**p, "given": True} for p in attach_extra(c, m["id"], e["id"])]
+    return out
 
 
 def drop_extra(c: Conn, message_id: str, extra_id: str) -> None:
@@ -588,7 +617,21 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
         ]
         if now_ != was:
             update_message(c, row["id"], extras=now_)
-    for row in c.execute("SELECT id, parts, undo FROM messages WHERE chat_id = ?", (message["chat_id"],)).fetchall():
+    without_pictures(c, message["chat_id"], gone)
+    for row in c.execute("SELECT id, text, attachments FROM queue WHERE chat_id = ?", (message["chat_id"],)).fetchall():
+        was = json.loads(row["attachments"])
+        kept = [p for p in was if p.get("url") not in gone and (left or p.get("extra") != extra_id)]
+        if kept != was:
+            if row["text"].strip() or any(p["type"] != "context" for p in kept):
+                c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (_dump(kept), row["id"]))
+            else:
+                c.execute("DELETE FROM queue WHERE id = ?", (row["id"],))
+    return gone
+
+
+def without_pictures(c: Conn, chat_id: str, gone: set[str]) -> None:
+    """Takes deleted pictures out of the text of every message of a chat. In its place stands that one was deleted."""
+    for row in c.execute("SELECT id, parts, undo FROM messages WHERE chat_id = ?", (chat_id,)).fetchall():
         for key in ("parts", "undo"):
             if not row[key] or not any(u in row[key] for u in gone):
                 continue
@@ -600,15 +643,6 @@ def drop_pictures(c: Conn, message_id: str, extra_id: str, name: str = "") -> se
             )
             if now_ != was:
                 update_message(c, row["id"], **{key: now_})
-    for row in c.execute("SELECT id, text, attachments FROM queue WHERE chat_id = ?", (message["chat_id"],)).fetchall():
-        was = json.loads(row["attachments"])
-        kept = [p for p in was if p.get("url") not in gone and (left or p.get("extra") != extra_id)]
-        if kept != was:
-            if row["text"].strip() or any(p["type"] != "context" for p in kept):
-                c.execute("UPDATE queue SET attachments = ? WHERE id = ?", (_dump(kept), row["id"]))
-            else:
-                c.execute("DELETE FROM queue WHERE id = ?", (row["id"],))
-    return gone
 
 
 def put_summary(c: Conn, message_id: str, index: int, seen: dict[str, Any], found: dict[str, Any]) -> bool:

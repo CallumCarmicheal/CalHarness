@@ -347,6 +347,12 @@ function JudgeSettings({
             >
                 <Area rows={3} value={settings.judge_rules} onSave={(judge_rules) => saved({ judge_rules })} />
             </Field>
+            <Switch
+                label="Recommendations for risky calls"
+                hint="In chats with auto-approve. For a call that stays yours to decide, the model looks at it meanwhile and says what could go wrong, and where. When off, the question has a button for it."
+                checked={settings.judge_advice}
+                onChange={(judge_advice) => saved({ judge_advice })}
+            />
         </>
     );
 }
@@ -999,7 +1005,7 @@ export function SettingsGroups({
                         {(value, save) => (
                             <Field
                                 label="Calls that would ask you"
-                                hint="Auto-approve only lets through what is clearly harmless and wanted. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off."
+                                hint="Auto-approve only lets through what is clearly harmless and wanted. A picture is made with what its card has chosen. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off."
                             >
                                 <select value={value} onChange={(e) => save(e.target.value as Settings["approval"])}>
                                     <Options of={APPROVAL} />
@@ -1253,6 +1259,9 @@ function ServerExtras({ log }: { log: boolean }) {
                             : "Missing"}
                         : {missing.join(", ")}.
                     </small>
+                )}
+                {status.server.unsure && (
+                    <small>Whether it is the patched Strata, which can do more, shows once a model is loaded.</small>
                 )}
                 {id === "lmstudio" && !status.told?.timing && (
                     <small>

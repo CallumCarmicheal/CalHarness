@@ -14,9 +14,10 @@ from textual.message import Message as Event
 from textual.widgets import Checkbox, Input, Label, OptionList, RadioButton, RadioSet, SelectionList, Static
 from textual.widgets.option_list import Option
 
-from .chat import clean, one_line
-from .parts import arguments, diff_of
+from .chat import clean, input_of
+from .parts import about_auto, arguments, diff_of
 
+ADVICE = ("recommend", "Get a recommendation from the model")
 GUARD = 0.4  # Seconds in which a key is not for the card yet: it came while something else was typed.
 
 
@@ -30,6 +31,13 @@ class AskCard(Vertical):
         def __init__(self, card: AskCard, input: dict[str, Any]):
             super().__init__()
             self.card, self.input = card, input
+
+    class Advise(Event):
+        """What does the model think of this call? It decides nothing."""
+
+        def __init__(self, call: str):
+            super().__init__()
+            self.call = call
 
     def __init__(self, part: dict[str, Any], admin: bool):
         super().__init__(id="ask")
@@ -73,6 +81,7 @@ class AskCard(Vertical):
             ("deny", "No"),
             ("reason", "No, and say what to do instead"),
             ("edit", "Change it first, in the editor"),
+            *([ADVICE] if (self.part.get("auto") or {}).get("offer") else []),
         ]
 
     def compose(self) -> ComposeResult:
@@ -86,6 +95,7 @@ class AskCard(Vertical):
             id="ask-title",
         )
         with VerticalScroll(id="ask-about", can_focus=False):
+            yield Static(id="ask-auto")  # First, as the call itself can be long.
             yield Static(self._about(), id="ask-text")
             for i, control in enumerate(self.controls):
                 yield from self._control(i, control)
@@ -110,7 +120,7 @@ class AskCard(Vertical):
         elif self.ask.get("kind") == "change":
             rows.append(diff_of(self.ask.get("diff") or ""))
         elif not self.question:
-            rows.append(arguments(self.input))
+            rows.append(arguments(input_of(self.part)))
         rows += [Content.styled(f"  {clean(d)}", "$muted") for d in self.ask.get("details") or []]
         if images := self.ask.get("images"):
             rows.append(Content.styled(f"It is about {len(images)} pictures. The browser shows them.", "$muted"))
@@ -141,6 +151,7 @@ class AskCard(Vertical):
         self.share_room()
         self.query_one("#ask-reason").display = False
         self.query_one("#ask-choices", OptionList).highlighted = 0
+        self.say_auto()
         self.tick()
         self.set_interval(1, self.tick)
 
@@ -156,7 +167,20 @@ class AskCard(Vertical):
 
     def show(self, part: dict[str, Any]) -> None:
         self.part = part
+        self.say_auto()
         self.tick()
+
+    def say_auto(self) -> None:
+        """Why it was not approved, and what the model recommends once it has said that."""
+        auto, here = self.part.get("auto") or {}, self.query_one("#ask-auto", Static)
+        here.display = bool(auto) and not auto.get("ok")
+        if here.display:
+            here.update(Content("\n").join(about_auto(auto, waiting=True)))
+
+        rows = self.query_one("#ask-choices", OptionList)
+        if ADVICE in self.choices and not auto.get("offer"):  # Always the last, so the numbers of the others stay.
+            self.choices.remove(ADVICE)
+            rows.remove_option(ADVICE[0])
 
     def tick(self, problem: str = "") -> None:
         part, note = self.part, []
@@ -164,8 +188,6 @@ class AskCard(Vertical):
             note.append((problem, "$danger"))
         elif part.get("checking"):
             note.append(("Checking whether this can run without you. You can also answer now.", "$muted"))
-        elif part.get("auto") and not part["auto"].get("ok"):
-            note.append((f"Not approved automatically: {one_line(part['auto'].get('reason', ''))}", "$muted"))
         if part.get("until"):
             left = max(0, round(part["until"] / 1000 - time.time()))
             note.append(
@@ -174,9 +196,19 @@ class AskCard(Vertical):
                     "$danger" if left <= 10 else "$muted",
                 )
             )
+        if self.query_one("#ask-about").max_scroll_y > 0:
+            note.append((f"{'  ' if note else ''}{self.app.options.key('page_down')} shows the rest of it", "$muted"))
         label = self.query_one("#ask-note", Label)
         label.display = bool(note)
         label.update(Content.assemble(*note))
+
+    def page(self, by: int) -> bool:
+        """What it is about can be longer than its place. False when it is not, or when the user is elsewhere."""
+        about = self.query_one("#ask-about")
+        if not self.has_focus_within or about.max_scroll_y <= 0:
+            return False
+        about.scroll_relative(y=by * max(1, about.size.height - 1), animate=False)
+        return True
 
     # --- the answer ---
 
@@ -205,6 +237,9 @@ class AskCard(Vertical):
             box = self.query_one("#ask-reason", Input)
             box.display = True
             box.focus()
+            return None
+        if id == "recommend":
+            self.post_message(self.Advise(self.part["call_id"]))
             return None
         if id == "edit":
             self.post_message(self.Edit(self, self.edited if self.edited is not None else self.input))

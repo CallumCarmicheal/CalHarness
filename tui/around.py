@@ -57,6 +57,24 @@ class Account(Form):
                 "placeholder": "To sign in with",
             },
             {
+                "kind": "text",
+                "name": "nickname",
+                "label": "Nickname for the model",
+                "value": me.get("nickname") or "",
+                "limit": 60,
+                "placeholder": "None",
+                "hint": "What the model calls you in place of your name.",
+            },
+            {
+                "kind": "switch",
+                "name": "tell_name",
+                "label": "Give my name to the model",
+                "value": bool(me.get("tell_name")),
+                "hint": f"In your chats it reads: “The user's {'nickname' if me.get('nickname') else 'name'} is {me.get('nickname') or me['name']}.”"
+                if me.get("tell_name")
+                else "Your nickname, or your name when there is no nickname. Never both.",
+            },
+            {
                 "kind": "switch",
                 "name": "auto_login",
                 "label": "Allow auto-login",

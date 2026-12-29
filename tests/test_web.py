@@ -204,10 +204,11 @@ def test_reading_in_parts_and_an_address_the_model_made_up(tmp_path):
     assert read_web([{"parts": [done]}]) and not read_web([{"parts": [{**done, "status": "error"}]}])
 
 
-def test_nothing_is_approved_for_the_user_once_the_web_was_read():
+def test_a_call_after_reading_the_web_can_be_judged():
+    """The judge is told that a page could have talked the model into it, see test_judge.py. What is risky stays with the user."""
     call = {"server": "files", "tool": "run", "input": {"command": "echo"}, "ask": {"auto": True, "controls": [], "kind": "command"}}  # fmt: skip
-    assert not judge.needs_user(call) and "web" in judge.needs_user(call, True)
-    assert not judge.needs_user({**call, "server": "internet"}, True)
+    assert not judge.needs_user(call)
+    assert judge.needs_user({**call, "input": {"command": "del notes.txt"}}) == "It deletes something."
 
 
 def test_the_engines(monkeypatch):

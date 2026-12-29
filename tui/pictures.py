@@ -444,6 +444,8 @@ def of_extras(m: Message) -> list[Shown]:
 
 
 def of_part(part: dict[str, Any], message: str) -> list[Shown]:
+    if part.get("given"):  # One of the chat that the model got while it wrote. It stands where it was made.
+        return []
     urls = [part.get("url")] if part.get("type") == "image" else part.get("images") or []
     name = one_line(part.get("name") or part.get("tool") or "Picture", 80)
     return [

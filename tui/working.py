@@ -282,6 +282,17 @@ class Tasks(Form):
                     "run": lambda: self.do("all", "stop"),
                 }
             )
+        if sum("dismiss" in t["can"] for t in items) > 1:
+            out.append(
+                {
+                    "kind": "button",
+                    "id": "dismiss",
+                    "label": "Dismiss all that did not work",
+                    "key": "d",
+                    "hint": "Takes them out of this list. The chats stay as they are.",
+                    "run": lambda: self.do("all", "dismiss"),
+                }
+            )
         for state, title in GROUPS:
             some = [t for t in items if t["state"] == state]
             if state == "finished":
@@ -350,6 +361,7 @@ class Tasks(Form):
             "start": ("Start it now", "S"),
             "stop": ("Stop it for now" if t["kind"] in ("chat", "library") else "Stop it", "T"),
             "drop": ("Leave it out", "X"),
+            "dismiss": ("Take it out of this list", "D"),
         }
         return {
             "kind": "link",
@@ -367,7 +379,7 @@ class Tasks(Form):
             }.get(t["state"], (signs["wait"], "$muted")),
             "menu": [
                 Command(w, one_line(t["what"], 60), words[w][0], lambda w=w: self.do(t["id"], w), keys=words[w][1])
-                for w in ("start", "stop", "drop")
+                for w in words
                 if w in t["can"]
             ],
         }

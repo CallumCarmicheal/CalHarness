@@ -262,6 +262,7 @@ class Api:
         self.compressor = compress.Compressor(
             self.db, config.media_dir, lambda: time.monotonic() - self.describer.last, lambda: bool(self.agent.runs)
         )
+        self.deleting: set[asyncio.Task] = set()  # What waits for the end of a reply.
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
         self.library.changed = self._tell_chats
@@ -558,15 +559,17 @@ class Api:
                 or len(rules) > 5000
                 or not all(
                     isinstance(r, dict)
-                    and not r.keys() - {"name", "off"}
+                    and not r.keys() - {"name", "off", "sensitive"}
                     and isinstance(r.get("name", ""), str)
                     and len(r.get("name", "")) <= 100
                     and isinstance(r.get("off", False), bool)
+                    and isinstance(r.get("sensitive", False), bool)
                     for r in rules.values()
                 )
             ):
                 raise HTTPException(
-                    400, "model_rules has a name of up to 100 characters for a model, and whether it is off"
+                    400,
+                    "model_rules has a name of up to 100 characters for a model, whether it is off, and whether it may judge what is sensitive",
                 )
             body["model_rules"] = {
                 id: kept
@@ -575,6 +578,7 @@ class Api:
                     kept := {
                         **({"name": n} if (n := " ".join(r.get("name", "").split())) else {}),
                         **({"off": True} if r.get("off") else {}),
+                        **({"sensitive": True} if r.get("sensitive") else {}),
                     }
                 )
             }
@@ -1825,6 +1829,11 @@ class Api:
         )
         return JSONResponse({"ok": True})
 
+    async def recommend(self, request: Request) -> Response:
+        """What the model thinks of a call that waits. It decides nothing."""
+        await self.agent.recommend(request.path_params["id"], text_of(await body_of(request), "call_id"))
+        return JSONResponse({"ok": True})
+
     async def _may_decide(self, chat_id: str, body: dict[str, Any]) -> None:
         """Anyone who may use the chat can say no, or yes once. What lasts is up to those who may change it, and the computer to those who may use it."""
         who, decision, given = (
@@ -2189,6 +2198,7 @@ class Api:
     async def drop_extra(self, request: Request) -> Response:
         message_id = request.path_params["id"]
         await self.db.run(store.drop_extra, message_id, request.path_params["extra"])
+        self.tasks.forget_job(request.path_params["extra"])
         await self.agent.publish_state(await self._chat_of(message_id))
         return JSONResponse({"ok": True})
 
@@ -2203,14 +2213,28 @@ class Api:
                 c, chat_id, gone, who.id if who else ""
             )
 
-        async with self.agent.locks[chat_id]:
-            self.agent.ensure_idle(chat_id)
-            gone, versions = await self.db.run(work)
-            await asyncio.to_thread(library.clean_up, self.config.library_dir, versions)
-            async with self.tidy(names={u.removeprefix("/api/media/") for u in gone}, leaves_nothing=True):
-                pass
+        gone, versions = await self.db.run(work)
+        self.tasks.forget_job(request.path_params["extra"])
+        await asyncio.to_thread(library.clean_up, self.config.library_dir, versions)
+        rest = asyncio.create_task(self._delete_files(chat_id, gone))
+        self.deleting.add(rest)
+        rest.add_done_callback(self.deleting.discard)
+        if chat_id not in self.agent.runs:
+            await rest
         await self.agent.publish_state(chat_id)
         return JSONResponse({"ok": True})
+
+    async def _delete_files(self, chat_id: str, gone: set[str]) -> None:
+        """The files of deleted pictures. A reply that is being written may still read them, and saves its own text at its end, so it is waited for."""
+        while True:
+            if (run := self.agent.runs.get(chat_id)) and run.task:
+                await asyncio.wait([run.task])
+            async with self.agent.locks[chat_id]:  # No reply begins meanwhile.
+                if chat_id in self.agent.runs:
+                    continue
+                await self.db.run(store.without_pictures, chat_id, gone)
+                async with self.tidy(names={u.removeprefix("/api/media/") for u in gone}, leaves_nothing=True):
+                    return
 
     async def stop_extra(self, request: Request) -> Response:
         self.plugins.stop(request.path_params["id"], request.path_params["extra"])
@@ -2702,6 +2726,7 @@ class Api:
                 Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
                 Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
                 Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
+                Route("/api/chats/{id}/recommend", self.recommend, methods=["POST"]),
                 Route("/api/servers", self.list_servers),
                 Route("/api/servers", self.add_servers, methods=["POST"]),
                 Route("/api/servers/import", self.preview_import),
@@ -2875,6 +2900,7 @@ def create_app(config: Config) -> Starlette:
             await api.goals.close()
             await api.rewriter.close()
             await api.agent.shutdown()
+            await asyncio.gather(*api.deleting, return_exceptions=True)
             with unsaved():  # The rest goes with the memory. This takes their images away.
                 for chat_id in await api.db.run(temporary.all_ids):
                     await api._end_chat(chat_id)

@@ -15,6 +15,9 @@ import { serverName, setServerName } from "./serverName";
 export type Me = Person & {
     /** CALHARNESS_AUTO_LOGIN may sign this user in. */
     auto_login?: boolean;
+    /** What the model calls this user, and whether it is told a name. Only of oneself. */
+    nickname?: string;
+    tell_name?: boolean;
     waiting: Waiting[];
     /** An administrator looks at CalHarness as this user, until then. */
     looking: { by: string; until: number } | null;
@@ -1159,7 +1162,13 @@ export function AccountGroup({ onAdmin }: { onAdmin: () => void }) {
             <div className="own-account">
                 <Avatar name={me.name} size={46} />
                 <div>
-                    <Input aria-label="Your name" maxLength={60} value={me.name} onSave={(name) => now({ name })} />
+                    <Input
+                        aria-label="Your name"
+                        placeholder="Name"
+                        maxLength={60}
+                        value={me.name}
+                        onSave={(name) => now({ name })}
+                    />
                     <Input
                         aria-label="Your email"
                         type="email"
@@ -1173,6 +1182,28 @@ export function AccountGroup({ onAdmin }: { onAdmin: () => void }) {
                     Change password
                 </button>
             </div>
+            <Field
+                label="Nickname for the model"
+                hint="What the model calls you in place of your name. Your name is what stands at the bottom left."
+            >
+                <Input
+                    maxLength={60}
+                    value={me.nickname ?? ""}
+                    disabled={!!me.looking}
+                    onSave={(nickname) => now({ nickname })}
+                />
+            </Field>
+            <Switch
+                label="Give my name to the model"
+                hint={
+                    me.tell_name
+                        ? `In your chats it reads: “The user's ${me.nickname ? "nickname" : "name"} is ${me.nickname || me.name}.”`
+                        : "Your nickname, or your name when there is no nickname. Never both."
+                }
+                checked={!!me.tell_name}
+                disabled={!!me.looking}
+                onChange={(tell_name) => now({ tell_name })}
+            />
             <SignedIn onError={setError} />
             <Switch
                 label="Allow auto-login"

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AutoCheck } from "./AutoCheck";
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { LinkedChats } from "./ChatLinks";
 import { draw } from "./Code";
@@ -84,7 +85,8 @@ export function ToolImages({ part }: { part: ToolPart }) {
     );
 }
 
-type Decide = (callId: string, answer: Answer) => Promise<boolean>;
+/** "recommend" decides nothing: the model says what it thinks of the call. */
+type Decide = (callId: string, answer: Answer | "recommend") => Promise<boolean>;
 
 export interface Answer {
     decision: "once" | "always" | "always_chat" | "always_server" | "deny" | "hold";
@@ -101,7 +103,7 @@ function Json({ text }: { text: string }) {
 }
 
 /** Each argument by name, with text as it is instead of in quotes. */
-function Arguments({ input }: { input: Record<string, unknown> }) {
+function Arguments({ input, about }: { input: Record<string, unknown>; about?: ToolPart["about"] }) {
     const entries = Object.entries(input);
 
     if (!entries.length) {
@@ -114,7 +116,12 @@ function Arguments({ input }: { input: Record<string, unknown> }) {
                 <div key={key}>
                     <dt>{key}</dt>
                     <dd>
-                        {typeof value === "string" ? (
+                        {about && key === "chat" ? (
+                            <a className="to-chat" href={`#/chat/${about.id}`} title="Open this chat">
+                                <Icon name="chats" size={14} />
+                                {about.title}
+                            </a>
+                        ) : typeof value === "string" ? (
                             <pre tabIndex={0}>{value}</pre>
                         ) : (
                             <Json text={JSON.stringify(value, null, 2)} />
@@ -287,10 +294,10 @@ function Ask({
                     </p>
                 )}
                 {part.auto && !part.auto.ok && (
-                    <p className="auto-note">
-                        <Icon name="shield" size={15} />
-                        <span>Not approved automatically: {part.auto.reason}</span>
-                    </p>
+                    <AutoCheck
+                        auto={part.auto}
+                        onRecommend={sent ? undefined : () => onDecide(part.call_id, "recommend")}
+                    />
                 )}
                 {!!part.until && !sent && (
                     <TimeLeft
@@ -350,7 +357,7 @@ function Ask({
                             </button>
                         </div>
                         {edited === null ? (
-                            !plain && <Arguments input={input} />
+                            !plain && <Arguments input={input} about={part.about} />
                         ) : (
                             <textarea
                                 className="code"
@@ -515,7 +522,9 @@ export function ToolCard({
                     ) : (
                         <>
                             <code className={running ? "shimmer" : ""}>{name}</code>
-                            <span className="brief">{part.data?.path ?? brief(input)}</span>
+                            <span className="brief">
+                                {part.data?.path ?? brief(part.about ? { ...input, chat: part.about.title } : input)}
+                            </span>
                         </>
                     )}
                     {part.data?.diff !== undefined && <Changed diff={part.data.diff} />}
@@ -550,7 +559,11 @@ export function ToolCard({
                                 )
                             }
                         >
-                            {part.raw ? <pre tabIndex={0}>{part.raw}</pre> : <Arguments input={input} />}
+                            {part.raw ? (
+                                <pre tabIndex={0}>{part.raw}</pre>
+                            ) : (
+                                <Arguments input={input} about={part.about} />
+                            )}
                         </Detail>
                         {part.result !== undefined && (
                             <Detail
@@ -568,12 +581,7 @@ export function ToolCard({
                                 <Json text={pretty(result)} />
                             </Detail>
                         )}
-                        {part.auto?.ok && (
-                            <p className="hint">
-                                Approved by {part.auto.by === "model" ? "the model" : "the server for auto-approve"}:{" "}
-                                {part.auto.reason}
-                            </p>
-                        )}
+                        {part.auto && <AutoCheck auto={part.auto} />}
                         {!!part.seconds && <p className="hint">Took {duration(part.seconds)}</p>}
                     </div>
                 )}

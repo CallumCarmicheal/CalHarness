@@ -982,6 +982,17 @@ def summary(s: dict[str, Any], entry: dict[str, Any], general: dict[str, Any]) -
     return "  ·  ".join(out)
 
 
+def names_in(said: str) -> list[str]:
+    """Names that were typed, with commas between them."""
+    return list(dict.fromkeys(n for part in said.split(",") if (n := " ".join(part.split()))))
+
+
+def wrong_names(s: dict[str, Any], said: str) -> str:
+    """What is wrong with them, by the pattern of the plugin."""
+    bad = [n for n in names_in(said) if not re.fullmatch(s.get("pattern") or ".*", n, re.I)]
+    return f"{one_line(bad[0], 40)}: {s.get('wrong') or 'This does not fit here.'}" if bad else ""
+
+
 class PluginPage(Form):
     """The settings of one plugin, or an entry of one of its lists."""
 
@@ -1106,6 +1117,14 @@ class PluginPage(Form):
                 out["save"] = lambda v: self.change({key: s.get("default") if v is None else v})
             else:
                 out["save"] = lambda v: self.put_in_entry(key, v)
+        elif kind == "names" and not s.get("from"):
+            out |= {
+                "kind": "text",
+                "value": ", ".join(value or []),
+                "hint": " ".join(t for t in (out["hint"], "Several with commas.") if t),
+                "check": lambda said: wrong_names(s, said),
+                "save": lambda v: save(names_in(v)),
+            }
         elif kind == "names":
             have = value or []
             out |= {

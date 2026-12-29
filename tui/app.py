@@ -978,6 +978,12 @@ class Terminal(Siding):
             self.end_pairs()
         self.press(name)
 
+    def _page(self, by: int) -> None:
+        """The chat, or what a question is about while the user is at it."""
+        card = next(iter(self.main.query(AskCard)), None)
+        if not (card and card.page(by)):
+            self.main.query_one(Log).page(by)
+
     def _escape(self) -> bool:
         """What is open closes first, and only then a reply is stopped."""
         box = self.main.query_one(Box)
@@ -1077,8 +1083,8 @@ class Terminal(Siding):
             "plan": self.fold_around,
             "changes": self.changed_files,
             "context": lambda: self.run_command("context"),
-            "page_up": lambda: log.page(-1),
-            "page_down": lambda: log.page(1),
+            "page_up": lambda: self._page(-1),
+            "page_down": lambda: self._page(1),
             "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)),
             "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
             "stop": self.stop,
@@ -1185,6 +1191,10 @@ class Terminal(Siding):
     def _edit_call(self, event: AskCard.Edit) -> None:
         if (text := self.write_outside(json.dumps(event.input, indent=2, ensure_ascii=False), ".json")) is not None:
             event.card.change(text)
+
+    @on(AskCard.Advise)
+    def _advise(self, event: AskCard.Advise) -> None:
+        self.do("POST", f"/chats/{self.chat_id}/recommend", {"call_id": event.call})
 
     @on(AskCard.Answered)
     async def _answered(self, event: AskCard.Answered) -> None:

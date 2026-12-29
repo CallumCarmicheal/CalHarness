@@ -225,6 +225,15 @@ def _job(about: About, title: str, text: str, negative: str, preset: str, seed: 
     }
 
 
+HR = re.compile(r"(.*?)[\s,+]*(?<![a-z])(?:hr|hi[ -]?res(?: fix)?)", re.I | re.S)
+
+
+def _with_hr(said: str) -> tuple[str, bool]:
+    """The size without "HR", which turns on the hires fix, and whether it was there. "HR" alone is the size of the preset."""
+    found = HR.fullmatch(said.strip(" \"'"))
+    return (found[1].strip(), True) if found else (said, False)
+
+
 def _size(said: str) -> dict[str, int]:
     """A size that the model gave exactly. A shape such as "portrait" needs the lists of the page."""
     m = re.fullmatch(r"\s*(\d{2,4})\s*(?:x|×|\*|by)\s*(\d{2,4})\s*(?:px|pixels)?\s*", said, re.I)
@@ -241,7 +250,8 @@ def prompt_of(node: Node, about: About) -> dict[str, Any]:
     negative, way = string(about.kept(title, "negative", kept_out)), about.kept(title, "type", kind)
 
     preset, seed = string(node.get("preset")), string(node.get("seed"))
-    said, size = string(node.get("size")), _size(string(node.get("size")))
+    said, hires = _with_hr(string(node.get("size")))
+    size = _size(said)
     edited = text != wrote or negative != kept_out or way != kind
     named = {"id": node.get("id")} if string(node.get("id")) else {}
 
@@ -265,7 +275,7 @@ def prompt_of(node: Node, about: About) -> dict[str, Any]:
     return {
         "panel": {
             "title": title,
-            "about": one_line(said, 60) if size else "",
+            "about": ", ".join(x for x in (one_line(said, 60) if size else "", "with hires fix" if hires else "") if x),
             "body": [
                 {"kind": "long", "name": f"{title}: prompt", "label": "Prompt", "value": text},
                 *({"kind": "text", "text": n, "tone": "muted"} for n in notes),
@@ -288,7 +298,15 @@ def prompt_of(node: Node, about: About) -> dict[str, Any]:
                 {"id": "copy", "label": "Copy the prompt", "more": True},
             ],
         },
-        "job": _job(about, title, text, negative, preset, seed, {"type": way, "edited": edited, **named, **size}),
+        "job": _job(
+            about,
+            title,
+            text,
+            negative,
+            preset,
+            seed,
+            {"type": way, "edited": edited, **named, **size, **({"hires": "on"} if hires else {})},
+        ),
         "ideas": strings(node.get("ideas")),
     }
 

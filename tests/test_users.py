@@ -57,6 +57,7 @@ def test_signing_in(client):
         "register": False,
         "waiting": [],
         "looking": None,
+        "title": "CalHarness",
     }  # Not even who uses this computer.
     stranger.call("GET", "/api/chats", expect=401)
     r = bob.http.post("/api/session", json={"login": bob.mail, "password": PASSWORD})

@@ -305,3 +305,32 @@ def test_on_the_page(page, browser, client):
         assert settings(bob)["usual"] == {}
     finally:
         there.close()
+
+
+def test_the_model_is_told_a_name_only_when_the_user_wants_that(client, requests):
+    def told():
+        reply(client, client.new_chat())
+        return str(requests[-1]["messages"][0])
+
+    def me(who=client, **changes):
+        id = who.call("GET", "/api/me")["user"]["id"]
+        who.call("PATCH", f"/api/users/{id}", changes)
+
+    me(name="Alex Morgan", nickname="  Lexi ")
+    assert client.call("GET", "/api/me")["user"]["nickname"] == "Lexi"
+    assert "Alex" not in (text := told()) and "Lexi" not in text
+    me(tell_name=True)
+    assert "The user's nickname is Lexi." in (text := told()) and "Alex" not in text
+    me(nickname="")
+    assert "The user's name is Alex Morgan." in told()
+    client.call("PATCH", "/api/settings", {"turn_context": False})  # Without the rest of the basics, too.
+    assert "The user's name is Alex Morgan." in told()
+    # Each user for themselves.
+    bob = visitor(client, "Bob")
+    reply(bob, bob.new_chat())
+    assert "Alex" not in str(requests[-1]["messages"][0])
+    id = bob.call("GET", "/api/me")["user"]["id"]
+    client.call("PATCH", f"/api/users/{id}", {"tell_name": True}, expect=403)
+    first = client.call("GET", "/api/me")["user"]["id"]
+    client.call("PATCH", f"/api/users/{first}", {"nickname": "x" * 61}, expect=400)
+    client.call("PATCH", f"/api/users/{first}", {"nickname": 5}, expect=400)

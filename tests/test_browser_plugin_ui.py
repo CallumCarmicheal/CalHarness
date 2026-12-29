@@ -13,6 +13,7 @@ from .fake_mcp import png
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say
 from .test_browser_look import settings
 from .test_plugins import chance, forge, start, until
+from .tool_helpers import fake_server
 
 MANIFEST = {
     "name": "Counter",
@@ -541,6 +542,26 @@ def test_presets_in_the_settings(page, client, forge_on, tmp_path):
         expect(entry.get_by_role("option", name=f"Use “{name}”")).to_be_visible()
         page.keyboard.press("Enter")
     entry.get_by_label("Width", exact=True).fill("960")
+    # Sizes are typed, several at once, and what is none stays in the box.
+    sizes = entry.get_by_role("group", name="Recommended sizes")
+    sizes.get_by_role("textbox").fill("544x868 hr,3:2, huge")
+    sizes.get_by_role("textbox").press("Enter")
+    expect(sizes.locator(".name-chip")).to_have_text(["544x868 hr", "3:2"])
+    expect(sizes.get_by_role("textbox")).to_have_value("huge")
+    expect(sizes.get_by_role("alert")).to_contain_text("Write a size such as 832x1216")
+    sizes.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "forge-recommended.png")
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 800})
+    sizes.scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "forge-recommended-390.png")
+    page.set_viewport_size({"width": 1300, "height": 1000})
+    sizes.get_by_role("textbox").fill("")
+    for name in ("544x868 hr", "3:2"):
+        sizes.get_by_role("button", name=f"Take out {name}").click()
+    # What the hires fix does can be set while it is off.
+    expect(entry.get_by_label("Upscale by")).to_be_visible()
     entry.get_by_label("Hires fix").click(force=True)
     entry.get_by_label("Upscale by").fill("1.5")
     entry.get_by_label("Upscale by").press("Enter")
@@ -1014,6 +1035,31 @@ def test_frames_become_a_moving_picture():
     assert (made.format, made.n_frames, made.size) == ("WEBP", 3, (64, 32))
 
 
+def test_dismissing_what_did_not_work(page, client, forge_on, forge):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}"}})
+    chat = client.new_chat()
+    message = client.send(chat, "hello")
+
+    def stopped():
+        begun = start(client, message, "slow tower", "generate")
+        client.call("POST", f"/api/messages/{message}/extras/{begun['extra']}/stop")
+        until(lambda: client.message(chat, message)["extras"][-1]["status"] != "running")
+
+    for _ in range(3):
+        stopped()
+    page.goto(client.base)
+    page.get_by_role("button", name="Tasks", exact=True).click()
+    view = page.get_by_role("complementary", name="Tasks")
+    failed = view.get_by_role("region", name="Did not work")
+    expect(failed.get_by_role("listitem")).to_have_count(3)
+    page.screenshot(path=SHOTS / "tasks-dismiss.png")
+    failed.get_by_role("button", name=re.compile("^Dismiss: ")).first.click()
+    expect(failed.get_by_role("listitem")).to_have_count(2)
+    page.set_viewport_size({"width": 1600, "height": 900})  # On a phone the panel closes, as it lies over the chat.
+    failed.get_by_role("button", name="Dismiss all").click()
+    expect(failed).to_have_count(0)
+
+
 def test_the_overview(page, client, forge_on, forge):
     client.call(
         "PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}", "presets": PRESETS[1:]}}
@@ -1034,10 +1080,12 @@ def test_the_overview(page, client, forge_on, forge):
     expect(card.get_by_role("progressbar")).to_be_visible()  # With the picture so far, in the card and in the overview.
     expect(card.get_by_role("img", name="How it looks so far")).to_be_visible()
     expect(view.get_by_role("progressbar")).to_be_visible()
+    card.get_by_label("The model can see this image").check()
     page.screenshot(path=SHOTS / "generated-now.png")
     expect(view.locator("figure img")).to_be_visible(timeout=15000)
     expect(card.locator("section.extra img")).to_be_visible()
     expect(view).to_contain_text("1 picture")
+    expect(card.get_by_role("button", name="Hide from the model")).to_have_attribute("aria-pressed", "true")
     # The same seed again, then a random one.
     card.get_by_role("button", name="Keep the last seed").click()
     expect(card.get_by_role("textbox", name="Seed for Night walk")).to_have_value("4242")
@@ -1054,6 +1102,33 @@ def test_the_overview(page, client, forge_on, forge):
     page.screenshot(path=SHOTS / "generated.png")
     view.locator("figure").get_by_role("button", name="hello").first.click()
     expect(page.get_by_role("region", name="Night walk", exact=True)).to_be_in_viewport()
+
+
+def test_the_model_gets_a_ticked_picture_in_its_reply(page, client, forge_on, forge, fake_server):
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"url": f"http://127.0.0.1:{forge.port}"}})
+    fresh(page)
+    say(page, "hello")
+    finished(page, "You said")
+    client.call(
+        "PATCH",
+        f"/api/messages/{last(page).get_attribute('data-message-id')}",
+        {"texts": {"0": BLOCK.replace("night city", "slow night city")}},
+    )
+    card = page.get_by_role("region", name="Night walk", exact=True)
+    card.get_by_role("button", name="Generate", exact=True).click()
+    card.get_by_label("The model can see this image").check()
+    say(page, 'call fake__echo {"text": "a"}')
+    proceed = page.get_by_role("button", name="Proceed")
+    expect(proceed).to_be_visible()
+    expect(card.locator("section.extra .tool-images img")).to_be_visible(timeout=15000)
+    proceed.click()
+    finished(page, "You said")
+    expect(last(page)).to_contain_text("The model got #forge:")
+    expect(card).to_contain_text("The model has it")
+    page.screenshot(path=SHOTS / "picture-given.png")
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.screenshot(path=SHOTS / "picture-given-390.png")
 
 
 def test_a_change_quotes_its_prompt(page, client, forge_on, requests):

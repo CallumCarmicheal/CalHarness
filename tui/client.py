@@ -6,6 +6,8 @@ import json
 import os
 import ssl
 import sys
+import tempfile
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -83,6 +85,18 @@ def tidy_address(given: str) -> str:
     return f"{parts.scheme}://{parts.netloc}".lower()
 
 
+def put_in_place(new: Path, file: Path) -> None:
+    """Windows refuses this for the moment in which another terminal reads the file."""
+    for left in range(20, -1, -1):
+        try:
+            new.replace(file)
+            return
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.02)
+
+
 class Sessions:
     """The cookies of each server, never a password. A session can be ended from the page, under "Your account"."""
 
@@ -108,12 +122,14 @@ class Sessions:
         if cookies:
             kept[address] = cookies
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        new = self.file.with_suffix(".new")
-        new.unlink(missing_ok=True)
-        # Made for this user alone from the start. On Windows the user's own folder does that.
-        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as out:
+        # Made for this user alone from the start, and with a name of its own, as another terminal may save too.
+        at, name = tempfile.mkstemp(dir=self.file.parent, prefix="sessions-", suffix=".new")
+        with os.fdopen(at, "w", encoding="utf-8") as out:
             json.dump(kept, out)
-        new.replace(self.file)
+        try:
+            put_in_place(Path(name), self.file)
+        finally:
+            Path(name).unlink(missing_ok=True)
 
 
 class Client:

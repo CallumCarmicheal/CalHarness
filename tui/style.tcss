@@ -175,7 +175,7 @@ Viewer { align: center middle; background: $bg; }
 /* A call that waits */
 #ask { height: auto; border: round $accent; padding: 0 1; }
 #ask-about { height: auto; scrollbar-size-vertical: 1; }
-#ask-text { height: auto; }
+#ask-text, #ask-auto { height: auto; }
 #ask-note { height: auto; width: 100%; }
 #ask-title, .ask-label { width: 100%; height: auto; }
 #ask OptionList { height: auto; border: none; background: transparent; padding: 0; }

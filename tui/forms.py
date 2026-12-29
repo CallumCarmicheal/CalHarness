@@ -828,7 +828,9 @@ class Form(Page):
 
         def check(said: str) -> str:
             return (
-                number_in(said, f)[1]
+                f["check"](said)
+                if f.get("check")
+                else number_in(said, f)[1]
                 if number
                 else f"At most {f['limit']} letters."
                 if f.get("limit") and len(said) > f["limit"]

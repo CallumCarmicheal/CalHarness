@@ -238,7 +238,7 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "approval",
                 "Calls that would ask you",
                 "choice",
-                "Auto-approve only lets through what is clearly harmless and wanted. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off.",
+                "Auto-approve only lets through what is clearly harmless and wanted. A picture is made with what its card has chosen. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off.",
                 {"of": {"ask": "Ask me", "auto": "Auto-approve"}},
             ),
             (
@@ -276,6 +276,13 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "long",
                 "In your own words, for example: installing packages with pnpm is fine. This cannot lift the fixed rules.",
                 {"only": "admin", "placeholder": "Nothing"},
+            ),
+            (
+                "judge_advice",
+                "Recommendations for risky calls",
+                "switch",
+                "In chats with auto-approve. For a call that stays yours to decide, the model looks at it meanwhile and says what could go wrong, and where. When off, the question has an answer that asks for it.",
+                {"only": "admin"},
             ),
         ],
     ),

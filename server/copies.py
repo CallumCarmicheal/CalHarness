@@ -167,7 +167,8 @@ def _parts(parts: list[dict], o: dict, names: dict[str, str]) -> list[dict]:
             if o["raw"]:
                 out.append({k: p[k] for k in ("type", "url", "name", "text", "named") if k in p})
         elif p["type"] == "image":
-            out.append({k: p[k] for k in ("type", "url", "name") if k in p})
+            if not p.get("given"):  # It stands where it was made.
+                out.append({k: p[k] for k in ("type", "url", "name") if k in p})
         elif p["type"] == "file":
             out.append(
                 {"type": "file", "name": p["name"], "text": p["text"], "size": len(p["text"])}

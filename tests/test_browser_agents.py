@@ -57,6 +57,35 @@ def test_a_question_to_another_chat_can_be_watched(chats, client):
     expect(page.get_by_role("heading", level=1)).to_have_text("Boats")
 
 
+def test_which_chat_it_is_about(chats, client):
+    """The model names a chat by its id. The user sees its title and can open it before they answer."""
+    page, there = chats, client.new_chat()
+    client.send(there, "plans for the garden")
+    client.call("PATCH", f"/api/chats/{there}", {"title": "The garden"})
+    for tool in ("ask", "send"):
+        client.call("PUT", "/api/permissions", {"server": "chats", "tool": tool, "policy": "ask"})
+    say(page, call("chats__ask", chat=there[:8], question="Which seeds?"))
+    ask = page.locator(".tool-ask")
+    expect(ask).to_contain_text("Ask another chat this question?")
+    expect(ask).to_contain_text("Which seeds?")
+    expect(ask).not_to_contain_text(there[:8])
+    page.screenshot(path=SHOTS / "ask-chat.png")
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.screenshot(path=SHOTS / "ask-chat-390.png")
+    ask.get_by_role("link", name="The garden").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("The garden")
+    page.go_back()
+    ask.get_by_role("button", name="Proceed").first.click()
+    card = last(page).get_by_role("region", name="Tool call: ask")
+    expect(card).to_contain_text("The garden, Which seeds?", timeout=15_000)
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=15_000)
+    # One that is not there ends the call, and nobody is asked.
+    say(page, call("chats__send", chat="12345678", message="buy seeds"))
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=15_000)
+    expect(ask).to_have_count(0)
+
+
 def test_an_agent_that_asks(chats, client):
     page = chats
     client.call("PUT", "/api/permissions", {"server": "chats", "tool": "find", "policy": "ask"})

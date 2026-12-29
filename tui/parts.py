@@ -21,7 +21,7 @@ from textual.widgets import Markdown, Static
 from textual.widgets.markdown import MarkdownFence
 
 from . import openui
-from .chat import Message, brief, clean, duration, one_line, tokens
+from .chat import Message, brief, clean, duration, input_of, one_line, tokens
 from .fences import MARK, at_cards, with_cards
 from .making import Making, running, titled
 from .pictures import Gallery, Shown, of_extras, of_part
@@ -262,6 +262,43 @@ class Said(Vertical):
                 await piece.settle()
 
 
+def about_auto(auto: dict[str, Any], waiting: bool = False, thoughts: bool = False) -> list[Content]:
+    """What auto-approve made of a call, as AutoCheck.tsx says it. `waiting`: the user is being asked."""
+    who = "the model" if auto.get("by") == "model" else "the server for auto-approve"
+    kept, advice = auto.get("by") == "rules", auto.get("judge") or {}
+    judge = advice if kept else auto
+    took = f" ({duration(judge['seconds'])})" if judge.get("seconds") else ""
+    head = f"Approved by {who}: " if auto.get("ok") else "Yours to decide: " if kept else "Not approved automatically: "
+    out = [Content.styled(f"{head}{one_line(auto.get('reason') or '', 400)}{'' if kept else took}", "$muted")]
+
+    def piece(text: str | None) -> None:
+        if text:
+            out.append(Content.styled("\n".join(f"  {t}" for t in clean(text).split("\n")[:4]), "$code-f"))
+
+    piece(auto.get("piece"))
+
+    if waiting and auto.get("asking"):
+        out.append(Content.styled("The model is writing a recommendation. You can also answer now.", "$muted"))
+
+    if advice:
+        said = "Recommendation: allow it." if advice.get("ok") else "Recommendation: do not allow it as it is."
+        out.append(
+            Content.assemble(
+                (said, "bold $good" if advice.get("ok") else "bold $danger"),
+                f" {one_line(advice.get('reason') or '', 600)}{took}",
+            )
+        )
+        if advice.get("piece") != auto.get("piece"):
+            piece(advice.get("piece"))
+
+    if thoughts and (judge.get("thought") or judge.get("answer")):
+        out.append(Content.styled(f"What {'the model' if kept else who} thought", "$muted bold"))
+        said = [judge.get("thought") or "", f"Answer: {judge['answer']}" if judge.get("answer") else ""]
+        out.append(cut([Content.styled(t, "$muted") for x in said if x for t in clean(x).strip().split("\n")]))
+
+    return out
+
+
 def pages_of(part: dict[str, Any]) -> list[dict[str, Any]]:
     """What a search of the web found, or the page that was read."""
     pages = (part.get("data") or {}).get("pages") if part.get("server") == "internet" else None
@@ -335,7 +372,7 @@ class Step(Static):
             "denied": ("bad", "$danger", "not allowed"),
             "cancelled": ("bad", "$muted", "stopped"),
         }.get(str(status), ("wait", "$muted", str(status)))
-        input = part.get("input") or part.get("args") or {}
+        input = input_of(part)
         took = duration(part.get("seconds")) if (part.get("seconds") or 0) >= 1 else ""
         asked = part.get("server") == "user" and part.get("tool") == "ask_user"
         name, about = (
@@ -373,6 +410,8 @@ class Step(Static):
             out.append(diff_of(diff))
         elif not asked:
             out.append(arguments(input) if isinstance(input, dict) else Content(clean(input)))
+        if part.get("auto"):
+            out += about_auto(part["auto"], thoughts=True)
         if part.get("result"):
             out += [
                 Content.styled("Result", "$muted bold"),
@@ -518,7 +557,9 @@ class MessageView(Vertical):
         of = part.get("type")
         name = one_line(part.get("name") or part.get("tag") or "")
         said = {
-            "image": f"{signs['picture']} {name or 'Picture'}",
+            "image": f"{signs['picture']} The model got {'#' + name if part.get('tag') else 'a picture'} here"
+            if part.get("given")
+            else f"{signs['picture']} {name or 'Picture'}",
             "made": f"{signs['made']} {name or 'A picture'}, still being made",
             "file": f"{signs['file']} {name}  {tokens((part.get('size') or len(part.get('text', ''))) / 3.7)} tokens",
             "context": f"{signs['note']} {one_line(part.get('title') or part.get('goal') or 'About something above', 120)}",

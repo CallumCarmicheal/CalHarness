@@ -87,6 +87,7 @@ class Source:
     model: str = ""
     project: str = ""
     articles: str = ""  # Of the Knowledge Base, those that always go along in full.
+    name: str = ""  # A sentence with the name of the user, when they want the model to know it.
 
     @property
     def ui_mode(self) -> str:
@@ -111,7 +112,7 @@ def _prompt_file(size: str) -> str:
 
 
 def _basics(source: Source) -> str:
-    return BASICS if source.settings["turn_context"] else ""
+    return "\n\n".join(filter(None, (BASICS if source.settings["turn_context"] else "", source.name)))
 
 
 def _more(source: Source) -> str:

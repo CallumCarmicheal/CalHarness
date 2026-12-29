@@ -31,11 +31,12 @@ turn the plugin on, and the app never downloads plugins.
 - A block without `actions` only gets its title. The Forge plugin uses that for `forgeui.negative`.
 - `review` in an action is a text for the model. When the job is done, the model gets the result with that text and replies. If the chat
   has moved on, it gets the result with the next message instead. Without `review` only the user sees the result, until they press
-  "Show to the model". `reviews` is the text for several that were started together, which the model gets once, when the last of them is done.
+  "Show to the model", or tick "The model can see this image" while it is made. `reviews` is the text for several that were started together, which the model gets once, when the last of them is done.
 - `"attach": true` in an action puts what is being made in the message box, `"attach": "reference"` only its id in the text (`#yourplugin:name-1`). A message sent meanwhile waits in the queue until it is finished. The name comes from `id` in the `data` of `block.run`, or the title.
 - A plugin that is on has its own section in the settings. `"group": "Prompts"` on a setting puts it under that heading.
 - A chat can turn a plugin on or off and change its settings for itself. `run` gets the values that count in that chat.
 - Setting types: `text`, `long`, `url`, `number`, `switch`, `choice` with `options`, `names` (several names) and `list`. The Plugins view builds the form.
+- `names` without `from` are typed. `pattern` is a regular expression that each must match in full, in any case, and `wrong` is what the form says when one does not.
 - A `number` can have `min`, `max`, `step` and `"whole": true`. With `min`, `max` and `"bar": true` it also gets a bar to drag. Values outside
   the range are refused, so `run` never sees one.
 
@@ -253,7 +254,7 @@ that `run` can take back a request that Forge still has.
 - `start` can also be a list of `Start`. `{id1}`, `{id2}` … in `text` become their ids, and `{id}` is the first. With the same `"press": {"id": …, "of": how many}` in the `data` of each they count as one: the model reviews them together. `block.run` in ui.js can give `press` in its `data` as well.
 - `wish.pictures` are all pictures of the chat. `made` in one is what the Library knows of how it was made: `prompt` and `data`.
 - `wish.named` are the ids of the pictures that the user's message names or brings along. They mean exactly these, so do not send the model to a newer version. What was made or started after that message has `since` in `made` and `running`, and `ids` are the ids of its pictures.
-- `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something.
+- `ask(wish)` is optional and gives the question the user sees first, with controls. What they chose is in `wish.answers`. Without a question the tool runs at once, so ask before anything that costs something. `Ask(…, auto=True)` lets auto-approve answer it in chats that have that on: the controls then count as they stand by default, so each required one needs a default. Leave it out for what only the user can know, such as which picture is meant.
 - `"free": true` leaves out the general question of the app, because `ask` has a better one.
 - `Reply(wait=[id, …])` waits until those results of `wish.running` are finished, and then calls `tool` again. The new `wish.waited` says what came of it, also of what failed. The time limit for tools does not count, and stopping the reply ends only the waiting.
 - `Reply(pictures=["img:1"])` lets the model see pictures of the chat. Such a tool has `"vision": true` in plugin.json, so models that cannot see do not get it.
