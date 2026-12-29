@@ -57,9 +57,17 @@ The note comes from a model too, so read the command before you allow it. [docs/
 
 ### Images with Forge
 
-The model writes a prompt, you edit it and press Generate. This is a plugin for [Stable Diffusion WebUI Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge). [docs/PLUGINS.md](docs/PLUGINS.md) shows how to write your own.
+The model writes a prompt, you edit it and press Generate. This needs [Stable Diffusion WebUI Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge) and runs as a plugin. [docs/PLUGINS.md](docs/PLUGINS.md) shows how to write your own.
 
 <img src="docs/media/forge.png" alt="An image prompt in a chat, with what to keep out, ideas for changes, the size and the Generate button. The finished picture of a mountain lake is below it.">
+
+If you would rather choose the details yourself, ask for a mixer. The model suggests options, and the prompt changes as you pick them:
+
+<img src="docs/media/forge-mixer.png" alt="A prompt mixer for a cabin by a lake, with a row each for season, time of day, weather and camera. The picked options are marked in the prompt in the same colours.">
+
+One prompt can also have several versions. Each only says what is different, and the pictures end up side by side:
+
+<img src="docs/media/forge-sets.png" alt="One prompt of a lake with four versions: clear sunset, thunderstorm, winter and starry night, with the four pictures beside each other.">
 
 ### Terminal
 
@@ -97,7 +105,7 @@ The monitor shows how fast the model reads and writes, what the graphics card is
 | Strata | Loading models and live progress |
 | Others with an OpenAI-compatible API | Chat and tools |
 
-The monitor picture shows the Strata fork only because it has the enhanced features. You do not need it, as LM Studio has them too.
+The chats in the pictures are examples, but the images in them really came from Forge. The monitor picture shows the Strata fork only because it has the enhanced features. You do not need it, as LM Studio has them too.
 
 ## How it fits together
 

@@ -368,9 +368,9 @@ def test_question(page, client, project):
     client.call("POST", f"/api/chats/{chat}/stop", expect=None)
 
 
-def scenery(client) -> str:
-    """The chat that readme_live.py brought, with its picture."""
-    if not (file := OUT / "scenery.zip").exists():
+def brought(client, name: str = "scenery") -> str:
+    """A chat that readme_live.py brought, with its pictures."""
+    if not (file := OUT / f"{name}.zip").exists():
         pytest.skip("readme_live.py was not run")
     client.call(
         "PATCH",
@@ -398,24 +398,31 @@ def scenery(client) -> str:
     return client.call("POST", "/api/chats/import", chat, expect=201)["id"]
 
 
-def test_scenery(page, client, monkeypatch):
+@pytest.mark.parametrize(
+    ("name", "to", "model", "high"),
+    [("scenery", "forge", LIVE, 1440), ("versions", "forge-sets", MODEL, 1480), ("mixer", "forge-mixer", MODEL, 1520)],
+)
+def test_forge(page, client, monkeypatch, name, to, model, high):
     monkeypatch.setitem(fake_lmstudio.LOADED, "fake-good", {"context_length": 65536})
-    chat = scenery(client)
-    page.set_viewport_size({"width": 1440, "height": 1440})
+    chat = brought(client, name)
+    page.set_viewport_size({"width": 1440, "height": high})
     page.emulate_media(color_scheme="dark")
     page.goto(f"{client.base}/#/chat/{chat}")
     page.reload()
     expect(page.locator("article").last.locator("img").first).to_be_visible()
     if (panel := page.get_by_role("button", name="Close sidebar")).count():
         panel.click()
-    page.evaluate(NAMES, [["Fake Good|fake-good", LIVE]])
+    if name == "versions":  # This one shows what it changes in the prompt.
+        page.get_by_role("button", name="Winter", exact=True).first.click()
+        page.mouse.move(5, 700)
+    page.evaluate(NAMES, [["Fake Good|fake-good", model]])
     page.wait_for_timeout(1500)
-    page.screenshot(path=OUT / "forge.png")
+    page.screenshot(path=OUT / f"{to}.png")
 
 
 def test_scenery_in_the_terminal(page, client):
     """A terminal that can show Sixel gets the picture itself. What is sent to it is read back here and laid where it stands."""
-    chat, shown = scenery(client), {}
+    chat, shown = brought(client), {}
 
     async def story(s):
         s.app.options.set("picture_height", 26)
