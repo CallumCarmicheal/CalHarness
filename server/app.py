@@ -2637,7 +2637,10 @@ class Api:
     async def index(self, request: Request) -> Response:
         page = self.config.web_dir / "index.html"
         if not page.exists():
-            return HTMLResponse("<h1>The web build is missing</h1><p>Run <code>pnpm build</code> in web/.</p>", 500)
+            return HTMLResponse(
+                "<h1>The web build is missing</h1><p>Close CalHarness and run start.bat or start.sh, which build it.</p>",
+                500,
+            )
         who = users.current()
         settings, title = await self.db.run(
             lambda c: (store.get_settings(c, who.id if who else None), store.title(c, who is not None))

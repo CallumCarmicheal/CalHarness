@@ -23,6 +23,10 @@ if errorlevel 1 (
   ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt || goto failed
   copy /y requirements.txt ".venv\installed.txt" >nul
 )
+rem Not in a release, which has the page in it. The restart in the app does not come by here.
+if exist "web\src" (
+  ".venv\Scripts\python.exe" scripts\build_page.py || goto failed
+)
 ".venv\Scripts\python.exe" -m server --open
 if errorlevel 1 goto failed
 exit /b 0

@@ -264,7 +264,9 @@ def test_the_example_has_every_setting_once():
         if re.match("#?CALHARNESS_", line)
     ]
     read = set(re.findall(r'"(CALHARNESS_[A-Z_]+)"', (root / "server" / "config.py").read_text("utf-8")))
-    assert len(lines) == len(set(lines)) and set(lines) == read - {"CALHARNESS_ENV", *RENAMED}
+    assert len(lines) == len(set(lines)) and set(lines) == read - {"CALHARNESS_ENV", *RENAMED} | {
+        "CALHARNESS_PAGE_TOOL"
+    }
 
 
 def test_the_start_says_where_everything_comes_from(tmp_path, monkeypatch):
@@ -293,7 +295,13 @@ def test_a_release_has_no_data_and_notices_personal_things():
     from scripts import publish
 
     names = publish.files()
-    assert "server/asking.py" in names and "web/dist/index.html" in names and "start.bat" in names
+    assert (
+        "server/asking.py" in names
+        and "web/dist/index.html" in names
+        and "start.bat" in names
+        and "THIRD-PARTY-NOTICES.md" in names
+    )
+    assert publish.notices.current(), "The packages changed: run scripts/notices.py"
     assert not [
         n
         for n in names

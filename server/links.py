@@ -126,7 +126,10 @@ class Links:
             )
         template = self.config.web_dir / "copy.html"
         if not template.is_file():
-            raise HTTPException(500, "The web build is missing its page for copies. Run pnpm build in web/.")
+            raise HTTPException(
+                500,
+                "The web build is missing its page for copies. Start CalHarness with start.bat or start.sh, which build it.",
+            )
         copy = await self.copy(id, copies.options(body.get("options")))
         settings, folders, look = (
             await self.db.run(store.get_settings, who.id),

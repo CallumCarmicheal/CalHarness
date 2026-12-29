@@ -246,6 +246,9 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 - [ ] Several can be chosen, with Ctrl and Shift or press and hold (8zn), for what 8zu brings.
 - [ ] Try swiping, pinching and dragging down on a real iPhone and Android phone. The tests only have Chromium with touch.
 
+### Licences in the app (asked for on 29 Dec 2026)
+- [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
+
 ### 8zw. The workspace window with a sidebar, like the settings (asked for on 28 Dec 2026)
 "Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.
 - [ ] A list of its sections at the left, as `SettingsDialog.tsx` has it, with the same look and the same parts where they fit. On a phone as the settings do it.
@@ -393,7 +396,7 @@ What is not there yet:
 - [ ] Try it with a chat of 300,000 characters and hundreds of texts: how long the list takes to load and to scroll.
 
 ### 8zq. Panels: cards of plugins outside the browser (built on 28 Dec 2026)
-Cards and pages of plugins as data are there, see "Panels" and "Pages" in PLUGINS.md. The branches stay apart: `tui` is not merged. When a piece is on `main`, the chat that builds the terminal gets its commit.
+Cards and pages of plugins as data are there, see "Panels" and "Pages" in PLUGINS.md. `tui` was merged on 29 Dec 2026 and goes on in its own branch. When a piece is on `main`, the chat that builds the terminal gets its commit.
 - [ ] **Panels for components inside openui-lang** (`ImagePrompt`, `ImageEdit`, `PromptMixer`), asked for on 28 Dec 2026 by the session that builds the terminal (branch `tui`), as the user wants the mixer and "Generate all" there. Its place in the order is not decided by the user. The terminal reads the block, the server describes the card ("Later" in TUI-PLUGINS.md):
   - `POST /api/messages/{id}/panels` with `{"cards": [{"block": "0.2", "component": "PromptMixer", "props": {…}}]}` gives `{"panels": […]}` as the GET does, at most `MOST` cards. It only reads, but props are too long for an address. `block` is the id under which the page keeps `form_state` (`<part>.<place>`, `OpenUIBlock.tsx`), so page and terminal share what was picked. `scope` is "", `source` the title, `View.component` and `View.props` are filled. Only names in `panels.components` of a plugin that is on.
   - `PATCH …/panels/{panel}` and `POST …/panels/{panel}/press` take the same `block`, `component` and `props` beside `state` or `action`. Role, status and access as now. Props come from the client: the limits of `component` in `run_plugin`.

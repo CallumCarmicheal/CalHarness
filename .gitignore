@@ -1,6 +1,12 @@
 .venv/
 .venv-dev/
 node_modules/
+# The page, which start.bat builds, and lists of versions by other tools than pnpm.
+web/dist/
+web/package-lock.json
+web/yarn.lock
+web/bun.lock
+web/.yarn/
 __pycache__/
 .pytest_cache/
 data/

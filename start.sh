@@ -12,4 +12,8 @@ if ! cmp -s requirements.txt .venv/installed.txt; then
   .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements.txt
   cp requirements.txt .venv/installed.txt
 fi
+# Not in a release, which has the page in it. The restart in the app does not come by here.
+if [ -d web/src ]; then
+  .venv/bin/python scripts/build_page.py
+fi
 exec .venv/bin/python -m server --open

@@ -31,3 +31,4 @@ ignore = [
 # E402 is for the scripts that find the project first.
 "tests/*" = ["F401", "F811", "E402", "E741", "B023"]
 "scripts/*" = ["E402"]
+"scripts/dev/readme_pictures.py" = ["F401", "F811", "E402"]

@@ -20,6 +20,7 @@
         "@noble/ciphers": "2.5.0",
         "@noble/curves": "2.5.2",
         "@noble/hashes": "2.5.1",
+        "@openuidev/react-headless": "0.20.8",
         "@openuidev/react-lang": "1.4.2",
         "@openuidev/react-ui": "0.20.8",
         "highlight.js": "^11.13.0",
@@ -28,7 +29,8 @@
         "react-dom": "^19.3.1",
         "react-markdown": "^10.1.0",
         "remark-gfm": "^4.0.1",
-        "zod": "^4.6.7"
+        "zod": "^4.6.7",
+        "zustand": "^4.5.7"
     },
     "devDependencies": {
         "@stylistic/eslint-plugin": "6.1.1",

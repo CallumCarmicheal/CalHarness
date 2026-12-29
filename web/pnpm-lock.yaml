@@ -17,6 +17,9 @@ importers:
       '@noble/hashes':
         specifier: 2.5.1
         version: 2.5.1
+      '@openuidev/react-headless':
+        specifier: 0.20.8
+        version: 0.20.8(react@19.3.1)(zustand@4.5.7(@types/react@19.3.4)(react@19.3.1))
       '@openuidev/react-lang':
         specifier: 1.4.2
         version: 1.4.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -44,6 +47,9 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+      zustand:
+        specifier: ^4.5.7
+        version: 4.5.7(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@stylistic/eslint-plugin':
         specifier: 6.1.1

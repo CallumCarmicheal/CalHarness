@@ -13,17 +13,21 @@ from typing import Any
 from .config import ROOT
 
 RELEASE = ROOT / "server" / "release.json"
-# What ends up in a release. The built page is left out, for it is made anew each time.
+# What ends up in a release.
 PARTS = [
     "server",
     "plugins",
     "scripts",
     "web",
-    ":!web/dist",
+    "tui",
     "start.bat",
     "start.sh",
+    "calharness.bat",
+    "calharness.sh",
     "publish.bat",
     "requirements.txt",
+    "requirements-live.txt",
+    "THIRD-PARTY-NOTICES.md",
     ".env.example",
     "docs/PLUGINS.md",
 ]

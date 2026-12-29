@@ -5,10 +5,11 @@ Keep all of them current: when something is built it leaves TODO.md, gets a line
 
 ## What it is
 A slim chat for local models on one Windows computer, with visual replies (OpenUI by Thesys), tools, image making with Forge, a library, workspaces and several users.
-Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and TypeScript in `web/`, plugins in `plugins/`. `web/dist` is built and committed.
+Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and TypeScript in `web/`, plugins in `plugins/`. `web/dist` is built and not in git: `start.bat` and `start.sh` build it (`scripts/build_page.py`), and so does `pnpm build` in `web`. Browser tests need it.
 
 ## Where to work
 - In the worktree `.claude/worktrees/accounts`, branch `accounts`. The user runs CalHarness from the main checkout, branch `main`, port 8765. Never stop it.
+- This branch is for the server and the page, and the terminal follows (decided on 29 Dec 2026). What affects a result belongs in the server; page and terminal only show it and may look different. When `test_tui*` fails after a change here, look first whether the server broke. If the change was meant, tell the chat of the terminal.
 - The terminal app (`tui/`) is worked on in `.claude/worktrees/tui`, branch `tui`. Bring `main` in with `git merge main`, not with a rebase: `.git-blame-ignore-revs` names a commit of that branch, and a rebase would give it another number.
 - Never bare `git stash`. The stash is shared.
 - `plugins/forge/calharness-forge-plugin.zip`, if it is there, is the user's. Leave it out: `git add -A -- . ':!plugins/forge/calharness-forge-plugin.zip'`.
