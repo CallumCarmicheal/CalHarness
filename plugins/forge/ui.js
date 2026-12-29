@@ -1088,6 +1088,39 @@ const nameOnly = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const asWords = (text) =>
     new RegExp(`(?<![\\p{L}\\p{N}])${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
 
+const SIZE_NAME =
+    /^(?:image|picture|photo|frame|canvas|output|aspect)?\s*(?:size|shape|format|aspect|ratio|orientation|resolution|dimensions?)(?:\s*ratio)?$/;
+
+const PIXELS = /\d{3,5}\s*[x×*]\s*\d{3,5}/i;
+const isSizeName = (name) => SIZE_NAME.test(name.toLowerCase().replace(/[_-]/g, " ").trim());
+
+/** The option of a PromptMixer that is the size of the picture, such as "Shape" with "Portrait — 9:16", or null, and the template without its place.
+ *  "Face shape" or a time such as "10:30" is none. mixing.py of the terminal does the same. */
+export function sizeOption(template, values) {
+    const means = (v) => PIXELS.test(v) || /(?<![\d.])\d{1,2}(?:\.\d+)?\s*[:/]\s*\d/.test(v) || plainly(v) in SHAPES;
+    const name = Object.keys(values).find((n) => isSizeName(n) && values[n].length && values[n].every(means)) ?? null;
+
+    if (name === null) {
+        return [null, template];
+    }
+
+    const others = Object.keys(values).filter((n) => n !== name);
+
+    const mine = (place) =>
+        nameOnly(place) === nameOnly(name) ||
+        (isSizeName(place) && !others.some((n) => nameOnly(n) === nameOnly(place))) ||
+        place.split("|").some((p) => values[name].some((v) => nameOnly(v) === nameOnly(p)));
+
+    // With the comma before it, or the one after it at the beginning.
+    const place = /,?\s*(?:\{\{([^{}]+)\}\}|\{([^{}]+)\})/g;
+    const rest = template.replace(place, (whole, a, b) => (mine((a ?? b).trim()) ? "" : whole));
+
+    return [name, rest.replace(/^[\s,]+/, "")];
+}
+
+/** What such an option says, for `wished`. */
+export const sizeSaid = (value) => value.match(PIXELS)?.[0] ?? value;
+
 /** The template of a PromptMixer with what was picked. `values` has all of each option. Models do not always name a place just as its option, or leave it out.
  *  A choice always has to show in the prompt, so each option finds its place by name, by its values, as the only one left, or goes to the end. */
 export const filled = (template, picks, values) =>
@@ -2078,6 +2111,7 @@ export default function components({
         wanted,
         firstSeed,
         asked,
+        askedAbove, // By the user in the mixer, and not by the model.
         askedQuality,
         firstCount,
         within,
@@ -2291,7 +2325,7 @@ export default function components({
                                 h(
                                     "option",
                                     { key: "asked", value: "asked" },
-                                    `As the model chose, ${wish.join(" × ")}`
+                                    `${askedAbove ? "As chosen above" : "As the model chose"}, ${wish.join(" × ")}`
                                 ),
                             h("option", { key: "", value: "" }, `As the preset, ${usualSize.join(" × ")}`),
                             shapes.map((shape) => {
@@ -2578,7 +2612,7 @@ export default function components({
                 h(
                     "p",
                     { className: "hint", role: "status" },
-                    `The model asked for the size “${String(asked).slice(0, 40)}”, which is not possible here, so this takes that of the preset.`
+                    `${askedAbove ? "The choice is" : "The model asked for"} the size “${String(asked).slice(0, 40)}”, which is not possible here, so this takes that of the preset.`
                 ),
             wanted &&
                 !named &&
@@ -4100,11 +4134,11 @@ export default function components({
                 options.map((o) => [o.name, o.values.includes(saved[o.name]) ? saved[o.name] : o.values[0]])
             );
 
-            const parts = filledParts(
-                props.template ?? "",
-                picks,
-                Object.fromEntries(options.map((o) => [o.name, o.values]))
-            );
+            const values = Object.fromEntries(options.map((o) => [o.name, o.values]));
+            const [sizeName, template] = sizeOption(props.template ?? "", values);
+            const [, setSize] = useSaved(`${title}: size`, "asked"); // The one that Start has too.
+            const { [sizeName]: shape, ...worded } = picks;
+            const parts = filledParts(template, worded, values);
 
             const text = parts.map((p) => p.text).join("");
             const negative = props.negative ?? "";
@@ -4135,12 +4169,17 @@ export default function components({
                 picked?.focus({ preventScroll: true });
             };
 
-            const chance = () =>
+            const chance = () => {
                 setSaved(
                     Object.fromEntries(
                         options.map((o) => [o.name, o.values[Math.floor(Math.random() * o.values.length)]])
                     )
                 );
+
+                if (sizeName) {
+                    setSize("asked");
+                }
+            };
 
             return h(
                 "section",
@@ -4182,7 +4221,14 @@ export default function components({
                                             role: "radio",
                                             className: "forge-chip",
                                             "aria-checked": picks[o.name] === v,
-                                            onClick: () => setSaved({ ...picks, [o.name]: v })
+                                            onClick: () => {
+                                                setSaved({ ...picks, [o.name]: v });
+
+                                                // The last choice counts, also after another size was picked below.
+                                                if (o.name === sizeName) {
+                                                    setSize("asked");
+                                                }
+                                            }
                                         },
                                         v
                                     )
@@ -4212,7 +4258,14 @@ export default function components({
                             })
                         )
                 ),
-                h(Start, { text, negative, title, edited: true })
+                h(Start, {
+                    text,
+                    negative,
+                    title,
+                    edited: true,
+                    asked: shape && sizeSaid(shape),
+                    askedAbove: true
+                })
             );
         }
     });

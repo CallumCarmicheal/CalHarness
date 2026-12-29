@@ -254,7 +254,7 @@ def preset_of(job: Job) -> dict:
     """The one picked at the block, or else the first. An empty text means none. The size and the hires fix picked at the block go over it."""
     presets, asked = job.settings.get("presets") or [], job.data.get("preset")
     preset = {} if asked == "" else settled(chosen(presets, asked, job.settings.get("default_preset")) or {})
-    size = picked_size(job)
+    size = picked_size(job) or shape_of(job, preset)
     return {**preset, **size, **(by_scale(preset, size) if size else {}), **picked_hires(job)}
 
 
@@ -264,6 +264,16 @@ def picked_size(job: Job) -> dict:
     return (
         size if all(isinstance(v, int) and not isinstance(v, bool) and 64 <= v <= 4096 for v in size.values()) else {}
     )
+
+
+def shape_of(job: Job, preset: dict) -> dict:
+    """The size from words, such as "9:16". The mixer of the terminal sends them, as it does not know the lists of sizes."""
+    s, said = job.settings, job.data.get("shape")
+    if not isinstance(said, str):
+        return {}
+    usual = tuple(int(preset.get(k) or s[k]) for k in ("width", "height"))
+    size = wished(said, usual, s.get("sizes") or [], preset.get("kind") or "", s.get("megapixels") or MEGAPIXELS)
+    return dict(zip(("width", "height"), size, strict=True)) if size else {}
 
 
 def by_scale(preset: dict, size: dict) -> dict:

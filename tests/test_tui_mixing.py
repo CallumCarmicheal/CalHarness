@@ -13,7 +13,7 @@ from textual.widgets import Input, TextArea
 from tui.box import Box
 from tui.forms import Row
 from tui.incard import Head
-from tui.mixing import filled
+from tui.mixing import filled, size_option
 from tui.partcard import PartCard
 from tui.pictures import Picture
 
@@ -67,6 +67,24 @@ def test_a_prompt_is_mixed_as_on_the_page(tmp_path):
         ("predawn red", {"Time": ["dawn", "red"]}),
         (", ".join(f"{{{p}}}" for p in [*PLACES.split(), "extra"]), MANY),
     ]
+    ratios = ["Portrait — 9:16", "Square — 1:1"]
+    shaped = [
+        ("a car,\n{color},\n{shape},\nat night", {"Color": ["red"], "Shape": ratios}),
+        ("{Shape}, a car, {color}", {"Shape": ratios, "Color": ["red"]}),
+        ("a car in {color}", {"Aspect ratio": ["1080 x 1920", "wide"], "Color": ["red"]}),
+        ("a {format} photo, {{color}}", {"image_size": ["16:9"], "Color": ["red"]}),
+        ("a face, {shape}", {"Face shape": ["square", "wide"], "Shape": ["round", "square"]}),
+        ("a clock at {time}", {"Time": ["10:30", "9:15"]}),
+    ]
+    sizes = [list(size_option(t, o)) for t, o in shaped]
+    assert sizes == [
+        ["Shape", "a car,\n{color},\nat night"],
+        ["Shape", "a car, {color}"],
+        ["Aspect ratio", "a car in {color}"],
+        ["image_size", "a photo, {{color}}"],
+        [None, "a face, {shape}"],
+        [None, "a clock at {time}"],
+    ]
     mine = [[list(p) for p in filled(t, {k: v[0] for k, v in o.items()}, o)] for t, o in cases]
     assert mine[-1][0] == ["subject 0", "Subject"] and ["people 0", "People"] in mine[-1]
 
@@ -84,15 +102,15 @@ def test_a_prompt_is_mixed_as_on_the_page(tmp_path):
 
     shutil.copy(WEB.parent / "plugins/forge/ui.js", tmp_path / "ui.mjs")
     (tmp_path / "try.mjs").write_text(
-        "import { filledParts } from './ui.mjs';\n"
-        f"const cases = {json.dumps(cases)};\n"
+        "import { filledParts, sizeOption } from './ui.mjs';\n"
+        f"const cases = {json.dumps(cases)};\nconst shaped = {json.dumps(shaped)};\n"
         "const first = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v[0]]));\n"
         "const parts = ([t, o]) => filledParts(t, first(o), o).map((p) => [p.text, p.name ?? '']);\n"
-        "console.log(JSON.stringify(cases.map(parts)));\n"
+        "console.log(JSON.stringify([cases.map(parts), shaped.map(([t, o]) => sizeOption(t, o))]));\n"
     )
     page = subprocess.run([node, "try.mjs"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert page.returncode == 0, page.stderr
-    assert mine == json.loads(page.stdout)
+    assert [mine, sizes] == json.loads(page.stdout)
 
 
 def test_several_prompts_by_keyboard(painter):
@@ -170,6 +188,31 @@ def test_a_mixer_by_mouse(painter):
     assert made["data"]["Prompt"] == "a old van, red paint, wide shot" and made["source"] == "Car mixer"
     kept = painter.message(chat, message)["form_state"]["0.0"]["Car mixer: picks"]["value"]
     assert kept == {"Subject": "old van", "Paint": "red"}
+
+
+def test_a_shape_in_a_mixer_is_the_size(painter):
+    shape = 's = PromptOption("Shape", ["Landscape — 2:1", "Exactly 640x480"])'
+    code = MIXER.replace("[o, p]", "[o, p, s]").replace("\n```", f"\n{shape}\n```")
+    chat, message = reply_with(painter, code)
+
+    async def story(s: Screen):
+        await s.shows("a sports car, red paint, wide shot")
+        card = s.app.main.query_one(PartCard)
+        assert "2:1" not in card.known["job"]["text"]
+        s.app.to_control(card, None)
+
+        for n in (1, 2):
+            await s.press("g")
+            await s.until(lambda n=n: len(card.query(Picture)) == n, "the picture")
+            await on(s, "Shape")
+            await s.press("right")
+            await s.until(lambda: "640x480" in str(card.known["job"]["data"]), "the other shape")
+
+    play(painter, story, size=(120, 50), chat=chat)
+    wide, exact = [e["data"] for e in extras(painter, chat, message)]
+    w, h = map(int, wide["Size"].split(" × "))
+    assert w == 2 * h or abs(w / h - 2) < 0.2
+    assert exact["Size"] == "640 × 480" and exact["Prompt"] == wide["Prompt"] == "a sports car, red paint, wide shot"
 
 
 def test_a_mixer_by_keyboard(painter):

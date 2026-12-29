@@ -132,6 +132,46 @@ def filled(template: str, picks: dict[str, str], values: dict[str, list[str]]) -
     return [p for p in parts if p[0]]
 
 
+SIZE_NAME = re.compile(
+    r"(?:image|picture|photo|frame|canvas|output|aspect)?\s*"
+    r"(?:size|shape|format|aspect|ratio|orientation|resolution|dimensions?)(?:\s*ratio)?"
+)
+PIXELS = re.compile(r"\d{3,5}\s*[x×*]\s*\d{3,5}", re.I)
+SHAPES = {"square", "portrait", "landscape", "vertical", "widescreen", "wide", "ultrawide", "super ultrawide"}
+
+
+def size_option(template: str, values: dict[str, list[str]]) -> tuple[str | None, str]:
+    """The option that is the size of the picture, such as "Shape" with "Portrait — 9:16", or None, and the template without its place.
+
+    The same as `sizeOption` in ui.js. "Face shape" or a time such as "10:30" is none."""
+    is_name = lambda n: SIZE_NAME.fullmatch(re.sub(r"[_-]", " ", n.lower()).strip())  # noqa: E731
+
+    def means(v: str) -> bool:
+        ratio = re.search(r"(?<![\d.])\d{1,2}(?:\.\d+)?\s*[:/]\s*\d", v)
+        return bool(PIXELS.search(v) or ratio) or " ".join(v.lower().replace("-", " ").split()) in SHAPES
+
+    name = next((n for n, given in values.items() if is_name(n) and given and all(map(means, given))), None)
+
+    if name is None:
+        return None, template
+
+    others = {_plain(n) for n in values if n != name}
+    said = {_plain(v) for v in values[name]}
+
+    def without(m: re.Match[str]) -> str:
+        place = (m[1] or m[2]).strip()
+        mine = (
+            _plain(place) == _plain(name)
+            or (is_name(place) and _plain(place) not in others)
+            or any(_plain(p) in said for p in place.split("|"))
+        )
+        return "" if mine else m[0]
+
+    # With the comma before it, or the one after it at the beginning.
+    rest = re.sub(r",?\s*(?:\{\{([^{}]+)\}\}|\{([^{}]+)\})", without, template)
+    return name, re.sub(r"\A[\s,]+", "", rest)
+
+
 # --- the cards --------------------------------------------------------------
 
 
@@ -325,9 +365,12 @@ def mixer_of(node: Node, about: About) -> dict[str, Any]:
     chosen = kept if isinstance(kept, dict) else {}
     picks = {name: chosen[name] if chosen.get(name) in values else values[0] for name, values in options.items()}
 
+    size_name, template = size_option(string(node.get("template")), options)
+    shape = picks.get(size_name, "") if size_name else ""
+    exact = PIXELS.search(shape)
     text, marks = "", []
 
-    for part, name in filled(string(node.get("template")), picks, options):
+    for part, name in filled(template, {n: v for n, v in picks.items() if n != size_name}, options):
         marks += [[len(text), len(text) + len(part), f"band {name}"]] if name else []
         text += part
 
@@ -361,7 +404,15 @@ def mixer_of(node: Node, about: About) -> dict[str, Any]:
                 {"id": "copy", "label": "Copy the prompt", "more": True},
             ],
         },
-        "job": _job(about, title, text, negative, "", "", {"type": "append", "edited": True}),
+        "job": _job(
+            about,
+            title,
+            text,
+            negative,
+            "",
+            "",
+            {"type": "append", "edited": True, **({"shape": exact[0] if exact else shape} if shape else {})},
+        ),
         "picks": (f"{title}: picks", picks, options),
     }
 

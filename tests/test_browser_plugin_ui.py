@@ -209,6 +209,28 @@ e = PromptOption("lighting", ["neon signs reflecting", "golden hour sun", "headl
 f = PromptOption("camera_angle", ["low front three-quarter view", "rear three-quarter view", "side profile from ground level"])"""
 
 
+def test_a_shape_in_a_mixer_is_the_size(page, client, forge_on):
+    shape = 's = PromptOption("Shape", ["Portrait — 9:16", "Landscape — 3:2", "Square — 1:1"])'
+    visual(page, client, MIXER.replace("{light}, ", "{light}, {shape}, ").replace("[h, l]", "[h, l, s]") + "\n" + shape)
+    mixer = page.get_by_role("region", name="Portrait mixer")
+    size = mixer.get_by_label("Size for Portrait mixer", exact=True)
+    chosen = size.locator("option:checked")
+    expect(mixer.locator(".forge-text").first).to_have_text(
+        "portrait of a woman with black hair, golden hour, film grain"
+    )
+    expect(chosen).to_contain_text("As chosen above, ")
+    tall = chosen.text_content()
+    mixer.get_by_role("radio", name="Landscape").click()
+    expect(chosen).not_to_have_text(tall)
+    w, h = (int(n) for n in chosen.text_content().split(", ")[1].split(" × "))
+    assert w > h
+    size.select_option("")
+    expect(chosen).to_contain_text("As the preset")
+    mixer.get_by_role("radio", name="Portrait").click()  # The last choice counts.
+    expect(chosen).to_have_text(tall)
+    mixer.screenshot(path=SHOTS / "forge-mixer-shape.png")
+
+
 def test_a_mixer_on_a_phone(page, client, forge_on):
     page.emulate_media(color_scheme="dark")
     visual(page, client, CAR)
