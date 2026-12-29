@@ -46,6 +46,16 @@ Kept for later by the user: a small `#` on everything attached, with `#attachmen
 - [ ] **After a crash** the pictures of a temporary chat can stay in `data/media` without a chat. Check that the next start or the clean-up takes them, and add a test with a picture that a plugin made. Deleting one was looked up on 29 Dec 2026 and works: the chat is only in memory, and its attachments and pictures go from the disk too, unless another chat uses them (`test_a_temporary_chat_leaves_nothing`).
 - [ ] **Forge does not keep the pictures of a temporary chat**: a checkbox "Temporary" on the card of a prompt, shown in temporary chats and off at first. With it, Forge is not asked to save them (today `save_images` is always on). A switch in the settings of Forge makes it ticked from the start. What is ticked is kept with the card (`useSaved`), like the size and the preset. Check that the picture still arrives, for hires and edits too. What Forge has in its output folder is otherwise its own business: CalHarness does not look or delete there.
 
+### The Library over the whole page, like a file explorer (asked for on 29 Dec 2026)
+What it is for: clearing it out should feel natural. Sorting by date is built, in the panel only.
+- [ ] A button in the panel opens it over the whole page, at the same folder, and back. It has an address of its own, like the gallery (`#/pictures`).
+- [ ] As in a file explorer: the tree of folders at the left, the files at the right as a list with columns (name, type, size, date, used in) or as tiles with previews, and the path at the top. A click on a column sorts by it. A preview at the side for the one that is chosen.
+- [ ] Choosing many: a click, Ctrl and Shift, a frame drawn with the mouse, Ctrl+A. Then delete, move, download or attach them together, by the right button or keys (Delete, F2, Enter, Backspace for the folder above). Dragging onto a folder in the tree. On a phone by press and hold.
+- [ ] **Filters, also in the panel**: kind (picture, text, other), who made it (user, model, Forge), when, size, and used in a chat or not. They work together with the search and the order.
+- [ ] For clearing out: how much space the folder and what is chosen take, the largest first, and "not used in any chat" as one click. Before deleting it says how many files, how large, and which chats use them. It is for good, as everywhere.
+- [ ] Look at what the gallery (8zx) and "Clean up" already have, so that the same thing is not built twice.
+- [ ] Sorting and filters in the Library of the terminal too.
+
 ### The dialog that deletes a chat (asked for on 29 Dec 2026)
 - [ ] It says how many pictures go and how many of those were made in Forge: "12 images will be deleted, 8 of them made in Forge".
 - [ ] A button "Advanced" opens the list of its media, to choose what is kept. What is kept stays in the Library. Today it is all or nothing ("Delete related media if not used elsewhere").
