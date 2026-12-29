@@ -1,4 +1,6 @@
+import { createParser } from "@openuidev/react-lang";
 import { describe, expect, it } from "vitest";
+import strings from "../../tests/openui_strings.json";
 import { describeForm, formLabels } from "./formText";
 import { localImageUrl, withLocalImages, withoutHalfAddress, withPlainStrings } from "./localImages";
 import { splitReply } from "./segments";
@@ -140,4 +142,12 @@ it("reads code between three quotes as one string", () => {
     ); // Still being written.
 
     expect(withPlainStrings('a = Input("x", "", "")')).toBe('a = Input("x", "", "")');
+});
+
+it.each(strings)("reads the string %j as it is meant", (written, means) => {
+    const component = (name: string) => ({ properties: { [name]: {} }, required: [name] });
+    const parser = createParser({ $defs: { Card: component("children"), Text: component("text") } } as never, "Card");
+    const { root } = parser.parse(withPlainStrings(`root = Card([t])\nt = Text(${written}`));
+
+    expect((root as any).props.children[0].props.text).toBe(means);
 });

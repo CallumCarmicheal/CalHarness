@@ -244,16 +244,43 @@ _ICON_AT = {"IconText": 0, "IconButton": 1, "Tag": 1, "ChipItem": 2, "OptionCard
 _PIECE = re.compile(r'("(?:[^"\\\n]|\\.)*")(?=(\s*[,)])?)|(\w+)?\(|[\[{]|[)\]}]|,|[^\s"()\[\]{},]+|"', re.A)
 
 
+# Commands of LaTeX that begin like a line break.
+_LATEX_N = "(?:u|i|e|eq|eg|ot|otin|abla|leq|geq|earrow|warrow|atural)(?![a-z])"
+_MEND = re.compile(rf'\\["\\/]|\\u[0-9a-fA-F]{{4}}|\\n(?!{_LATEX_N})|\\|[\x00-\x1f]')
+
+
+def _repaired(code: str) -> str:
+    r"""A string with \( in it is wrong, and then every \n would stay as it is. localImages.ts of the page says more."""
+
+    def one(m: re.Match[str]) -> str:
+        body = m[1]
+        if "\\" not in body:
+            return m[0]
+        try:
+            json.loads(f'"{body}"')
+            return m[0]
+        except ValueError:
+            pass
+        others = any(re.match("[A-Za-z]", c) and c not in "nrtfbu" for c in re.findall(r"\\(.)", body, re.S))
+        if others or re.search(r"\b[a-z]:\\", body, re.I | re.A):
+            return m[0]
+        mended = _MEND.sub(lambda c: r"\\" if c[0] == "\\" else c[0] if len(c[0]) > 1 else json.dumps(c[0])[1:-1], body)
+        return f'"{mended}{m[2]}'
+
+    return re.sub(r'"((?:[^"\\]|\\.)*)("|\\?\Z)', one, code, flags=re.S)
+
+
 def _plain_strings(code: str) -> str:
     """Code between three quotes becomes a string on one line."""
     if "'''" not in code and '"""' not in code:
-        return code
-    return re.sub(
+        return _repaired(code)
+    plain = re.sub(
         r'"(?:[^"\\\n]|\\.)*"(?!")|(\'\'\'|""")(.*?)(?:\1|\Z)',
         lambda m: json.dumps(re.sub(r"\A\n|\n\Z", "", m[2]), ensure_ascii=False) if m[1] else m[0],
         code,
         flags=re.S,
     )
+    return _repaired(plain)
 
 
 def _icons(code: str) -> str:

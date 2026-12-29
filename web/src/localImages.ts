@@ -76,17 +76,50 @@ export function localPath(url: string): string | null {
     return pathname === "/api/local-image" ? searchParams.get("path") : null;
 }
 
+/** Commands of LaTeX that begin like a line break. */
+const LATEX_N = "(?:u|i|e|eq|eg|ot|otin|abla|leq|geq|earrow|warrow|atural)(?![a-z])";
+
+/** Models write `"(photo \(medium\):1.8),\na car"`, as prompts for images need it. `\(` is wrong in a string, and OpenUI then leaves every `\n` as it is.
+ *  LaTeX and paths of Windows have such strings too, and there `\n` is no line break: they stay. tui/openui.py does the same. */
+function repaired(code: string): string {
+    return code.replace(/"((?:[^"\\]|\\[\s\S])*)("|\\?$)/g, (whole, body: string, end: string) => {
+        if (!body.includes("\\")) {
+            return whole;
+        }
+
+        try {
+            JSON.parse(`"${body}"`);
+            return whole;
+        } catch {
+            /* Then it needs it. */
+        }
+
+        const others = [...body.matchAll(/\\([\s\S])/g)].some((m) => /[a-z]/i.test(m[1]!) && !/[nrtfbu]/.test(m[1]!));
+
+        if (others || /\b[a-z]:\\/i.test(body)) {
+            return whole;
+        }
+
+        return `"${body.replace(
+            new RegExp(`\\\\["\\\\/]|\\\\u[0-9a-fA-F]{4}|\\\\n(?!${LATEX_N})|\\\\|[\\x00-\\x1f]`, "g"),
+            (c) => (c === "\\" ? "\\\\" : c.length > 1 ? c : JSON.stringify(c).slice(1, -1))
+        )}${end}`;
+    });
+}
+
 /** Models put code between three quotes, as in Python. OpenUI only knows strings on one line, so they become that. */
 export function withPlainStrings(code: string): string {
     if (!/'''|"""/.test(code)) {
-        return code;
+        return code.includes("\\") ? repaired(code) : code;
     }
 
     // Ordinary strings are matched too, so that what is inside them stays as it is.
-    return code.replace(
+    const plain = code.replace(
         /"(?:[^"\\\n]|\\.)*"(?!")|('''|""")([\s\S]*?)(?:\1|$)/g,
         (whole, quotes?: string, text?: string) => (quotes ? JSON.stringify(text!.replace(/^\n|\n$/g, "")) : whole)
     );
+
+    return repaired(plain);
 }
 
 /** Which argument of these components is an icon. */

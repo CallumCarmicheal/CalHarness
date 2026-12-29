@@ -275,6 +275,12 @@ def test_no_line_is_wider_than_there_is_room():
     )
 
 
+@pytest.mark.parametrize("written, means", json.loads((ROOT / "tests/openui_strings.json").read_text("utf-8")))
+def test_strings_that_are_not_quite_right(written, means):
+    """The same cases as in text.test.ts of the page."""
+    assert read(f"root = Card([t])\nt = TextContent({written}").root.get("children")[0].get("text") == means
+
+
 def test_the_numbers_behind_tables_and_charts():
     r = read(blocks(OPENUI["laptops"])[0]).root
     t = table_of(next(n for n in openui.every(r) if n.name == "Table"))

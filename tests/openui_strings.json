@@ -1,0 +1,9 @@
+[
+    ["\"(photo \\(medium\\):1.8),\\n1car,\\n{color}\"", "(photo \\(medium\\):1.8),\n1car,\n{color}"],
+    ["\"a\nb\\nsay \\\"hi\\\"\"", "a\nb\nsay \"hi\""],
+    ["\"a\\nb\"", "a\nb"],
+    ["\"\\alpha\\nu\\nabla\"", "\\alpha\\nu\\nabla"],
+    ["\"\\(\\nu\\)\\nnatural\"", "\\(\\nu\\)\nnatural"],
+    ["\"C:\\Projects\\new\"", "C:\\Projects\\new"],
+    ["\"wet \\(road\\),\\nas", "wet \\(road\\),\nas"]
+]

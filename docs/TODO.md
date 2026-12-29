@@ -58,6 +58,9 @@ What it is for: clearing it out should feel natural. Sorting by date is built, i
 - [ ] Look at what the gallery (8zx) and "Clean up" already have, so that the same thing is not built twice.
 - [ ] Sorting and filters in the Library of the terminal too.
 
+### A shape in a PromptMixer (seen on 29 Dec 2026, not decided)
+- [ ] A model made an option "Shape" with "Portrait — 9:16" and so on. The mixer puts that into the prompt as words, and the picture keeps the size of the preset. An option whose values are all sizes or shapes could set the size instead and stay out of the prompt.
+
 ### The dialog that deletes a chat (asked for on 29 Dec 2026)
 - [ ] It says how many pictures go and how many of those were made in Forge: "12 images will be deleted, 8 of them made in Forge".
 - [ ] A button "Advanced" opens the list of its media, to choose what is kept. What is kept stays in the Library. Today it is all or nothing ("Delete related media if not used elsewhere").
