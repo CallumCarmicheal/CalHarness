@@ -87,6 +87,7 @@ export function Sidebar({
     onExport,
     connection,
     onMonitor,
+    onServer,
     onAgents,
     onAdmin,
     onError,
@@ -151,6 +152,8 @@ export function Sidebar({
     onExport: (chat: Chat, kind: "md" | "json") => void;
     connection: { ok: boolean; text: string } | null;
     onMonitor: () => void;
+    /** The settings of the model server, for administrators. */
+    onServer: () => void;
 }) {
     const [renaming, setRenaming] = useState<string | null>(null);
     const [query, setQuery] = useState("");
@@ -981,19 +984,31 @@ export function Sidebar({
                         )
                     );
                 })()}
+            {connection && !connection.ok && (
+                <div className="offline" role="status">
+                    <Icon name="warning" size={15} />
+                    {me.admin ? (
+                        <button type="button" title="Open the settings of the model server" onClick={onServer}>
+                            {connection.text}
+                        </button>
+                    ) : (
+                        connection.text
+                    )}
+                </div>
+            )}
             <footer>
                 <UserButton workspace={workspace} onSettings={onAccount} onAdmin={onAdmin} onError={onError} />
                 <IconButton icon="gear" size={17} label="App settings" onClick={onSettings} />
                 {connection && (
                     <button
                         type="button"
-                        className={`connection ${connection.ok ? "fine" : ""}`}
+                        className="connection"
                         title={`${connection.text}${me.admin ? "\nOpen the monitor" : ""}`}
                         disabled={!me.admin}
                         onClick={onMonitor}
                     >
                         <i className={connection.ok ? "on" : ""} />
-                        <span>{connection.ok ? connection.text : "Not connected"}</span>
+                        <span>{connection.text}</span>
                     </button>
                 )}
             </footer>

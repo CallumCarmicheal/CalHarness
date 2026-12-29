@@ -3082,6 +3082,7 @@ export function App() {
                                 onHide={() => setSidebarOpen(false)}
                                 onError={fail}
                                 onAccount={() => openSettings("Your account")}
+                                onServer={() => openSettings("Model server\nAddress")}
                                 onAdmin={openAdmin}
                                 onSettings={() => openSettings()}
                                 onRetitle={setRetitling}

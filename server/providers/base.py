@@ -251,8 +251,9 @@ class Provider(ABC):
         parts = urlsplit(self.url)
         return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
+    # Errors are kept in chats, which others can read. So none of them says the address.
     def unreachable(self) -> LLMError:
-        return LLMError("unreachable", f"{self.name} is not reachable at {self.url}. {self.start}")
+        return LLMError("unreachable", f"{self.name} is not reachable. {self.start}")
 
     async def look(self, path: str) -> Any:
         """What an address of its own says. None when there is no such thing here."""
@@ -266,9 +267,7 @@ class Provider(ABC):
         """The standard list, as it came."""
         response = await self.client.get(f"{self.url}/models", headers=self.headers(), timeout=5.0)
         if response.status_code == 401:
-            raise LLMError(
-                "llm_error", f"{self.name} at {self.url} wants an API key. Put it in the settings, under Model server."
-            )
+            raise LLMError("llm_error", f"{self.name} wants an API key. Put it in the settings, under Model server.")
         if response.status_code != 200:
             raise self.error(error_text(response.text))
         try:

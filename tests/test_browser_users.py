@@ -88,6 +88,18 @@ def test_first_other_user(page, client):
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "users-bob-settings.png")
     page.keyboard.press("Escape")
+    # Without a model server he is warned, but there is nothing to press and no address.
+    address = client.call("GET", "/api/settings")["lmstudio_url"]
+    client.call("PATCH", "/api/settings", {"lmstudio_url": "http://127.0.0.1:9/v1"})
+    page.reload()
+    warning = page.locator(".sidebar").get_by_role("status").filter(has_text="Model server is not connected")
+    expect(warning).to_be_visible()
+    expect(warning.get_by_role("button")).to_have_count(0)
+    expect(page.locator(".banner")).to_contain_text("An administrator has to look at it")
+    expect(page.locator("body")).not_to_contain_text("127.0.0.1:9")
+    page.screenshot(path=SHOTS / "users-disconnected.png")
+    client.call("PATCH", "/api/settings", {"lmstudio_url": address})
+    page.reload()
     # From Bob to Sam, with only the password to type.
     page.get_by_role("button", name="Signed in as Bob").click()
     page.get_by_role("menuitem", name="Switch to Sam Doe").click()

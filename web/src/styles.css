@@ -114,14 +114,15 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .search input { width: 100%; padding-left: 34px; border-color: transparent; background: none; }
 .search input:is(:hover, :focus) { background: var(--raised); }
 .sidebar > footer { display: flex; align-items: center; gap: 8px; }
-/* When it gets tight, the words of the status give way, not the user or the gear. */
-.sidebar > footer > .user-button { min-width: 100px; }
-.sidebar > footer > .icon-button { flex: none; }
-.sidebar .connection:not(.fine) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar .connection { display: flex; align-items: center; gap: 7px; min-width: 0; margin-left: auto; padding: 4px 8px; border: 0; background: none; color: var(--muted); font-size: var(--small); line-height: 1.45; text-align: left; }
-/* Said in full only when something is wrong. */
-.sidebar .connection.fine { padding: 8px; }
-.sidebar .connection.fine > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sidebar .connection { display: flex; flex: none; margin-left: auto; padding: 8px; border: 0; background: none; }
+.sidebar .connection > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* The button in it covers all of the line. */
+.sidebar > .offline { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: calc(var(--radius) * 0.7); background: color-mix(in oklab, var(--danger) 12%, transparent); font-size: var(--small); }
+.sidebar > .offline button { padding: 0; border: 0; background: none; font-size: inherit; text-align: left; }
+.sidebar > .offline button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.sidebar > .offline > svg { flex: none; color: var(--danger); }
+.sidebar > .offline:has(button:hover) { background: color-mix(in oklab, var(--danger) 20%, transparent); }
+
 .sidebar .connection:hover { background: var(--hover); color: var(--text); }
 .sidebar > footer i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .sidebar > footer i.on { background: var(--s); }

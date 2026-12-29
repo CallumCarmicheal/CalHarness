@@ -456,6 +456,23 @@ def test_each_user_has_a_look_of_their_own(client):
     bob.call("PATCH", "/api/settings", {"lmstudio_url": "http://127.0.0.1:1/v1"}, expect=403)
 
 
+def test_only_administrators_learn_where_the_model_server_is(client):
+    bob = visitor(client, "Bob")
+    address = "http://127.0.0.1:9/v1"
+    client.call("PATCH", "/api/settings", {"lmstudio_url": address, "lmstudio_token": "very-secret"})
+    assert address in client.call("GET", "/api/status")["error"]
+    for change in ({"lmstudio_url": "http://127.0.0.1:1/v1"}, {"lmstudio_token": "x"}):
+        bob.call("PATCH", "/api/settings", change, expect=403)
+    seen = [bob.call("GET", f"/api/{path}") for path in ("settings", "status")]
+    # Nor from a reply that failed, which stays in the chat.
+    said = bob.message(chat := bob.new_chat(), bob.send(chat, "hello"))
+    assert said["status"] == "error" and "not reachable" in said["error"]
+    text = json.dumps([*seen, said])
+    assert "127.0.0.1:9" not in text and "very-secret" not in text
+    bob.call("GET", "/api/admin/settings", expect=403)
+    assert client.call("GET", "/api/settings")["lmstudio_url"] == address
+
+
 def test_passwords():
     kept = users.hashed("a")
     assert (

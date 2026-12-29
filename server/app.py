@@ -362,7 +362,13 @@ class Api:
                 }
             )
         except LLMError as error:
-            return JSONResponse({"connected": False, "models": [], "error": str(error), "currency": currency()})
+            # Only administrators can do something about it, and only they learn the address.
+            told = (
+                f"{error} The address is {settings['lmstudio_url']}."
+                if users.current().admin
+                else "The model server is not connected. An administrator has to look at it."
+            )
+            return JSONResponse({"connected": False, "models": [], "error": told, "currency": currency()})
 
     async def list_variables(self, request: Request) -> Response:
         """What can stand in a system prompt, with the values for this chat, or for one that starts now."""

@@ -292,3 +292,4 @@
 - [x] "Name to show" beside the checkpoint of a Forge preset (29 Dec 2026): stands in for the name of the file at prompts and in the details of new pictures. The preset itself and the picture file keep the real name.
 - [x] The send button in "What the model is told" has its icon from the start (29 Dec 2026), and the status at the bottom left says "Model server" with any program.
 - [x] Pictures of a plugin stay in their card when a chat is exported and imported (29 Dec 2026). Before, they came out below it. Four versions of one prompt stand two by two.
+- [x] When the model server is not connected, a line above the user says so (29 Dec 2026). For administrators it opens the settings of the model server. Nobody else learns its address, not from errors in chats either.
