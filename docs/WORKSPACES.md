@@ -36,7 +36,7 @@ open to change; the rest is what the user described.
     > Recipes          <- folder
       Bread, 2nd try
     Quick question
-  CalHarness           <- a mount: N:\ai\devel\CalHarness
+  CalHarness           <- a mount: C:\Projects\CalHarness
     v Interface        <- folder
       Restyle the sidebar
         . Collect theme colours     <- child chat

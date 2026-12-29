@@ -1,10 +1,11 @@
 # Facts learned while building
 
-## The user's LM Studio
+What was measured on a real model or the real Forge comes from one computer. It shows proportions, and is no requirement.
 
-- Address: `http://127.0.0.1:1652/v1` (not the default port 1234).
-- Local copy of the docs: `N:\ai\devel\LMStudio-Docs\1_developer`. Read this first; it includes
-  the API changelog.
+## LM Studio in general
+
+- The port can be another than the default 1234, so never assume it.
+- Its developer docs include the API changelog. Read them first.
 - Models mostly have reasoning on by default, which matters for Continue and token limits.
 
 ## LM Studio API

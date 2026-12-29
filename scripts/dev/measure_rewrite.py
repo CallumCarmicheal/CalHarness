@@ -1,10 +1,11 @@
 """How long `/fork-with-edits` takes on a real model, from the start to the diff. The app itself runs here, sandboxed: a data folder of its own that is gone afterwards, a port of its own, and a made-up chat of 52,000 characters. Nothing of the user's is read.
 
 Call: python -X utf8 -u scripts/dev/measure_rewrite.py [seconds at most, 540]
-It uses the model that is loaded in the user's model server, and loads nothing. They allowed that on 28 Dec 2026. Times are reckoned up to 300,000 characters."""
+It uses the model that is loaded in the model server at MODEL_SERVER (http://localhost:1234 when left out), and loads nothing. Ask before you run it. Times are reckoned up to 300,000 characters."""
 
 from __future__ import annotations
 
+import os
 import random
 import re
 import sys
@@ -20,7 +21,7 @@ from server.app import create_app
 from server.config import Config
 from tests.conftest import Client, Served, free_port
 
-URL, WHOLE = "http://127.0.0.1:47831", 300_000
+URL, WHOLE = os.environ.get("MODEL_SERVER", "http://localhost:1234"), 300_000
 INSTRUCTION = "The program Forge is now called Comfy, everywhere. And all C++ code becomes C#, with the names and the comments kept as far as C# allows."
 VERBS, NOUNS = (
     "load resize blend encode sort cache measure split merge scan".split(),

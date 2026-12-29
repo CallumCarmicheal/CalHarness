@@ -1,7 +1,7 @@
 # CalHarness in the terminal
 
 The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Steps 1 to 3 are built**, see the next section. The rest of this file is the plan, and the tables under "Every feature" say what it should have in the end, not what is there.
-Work on it happens in the worktree `.claude/worktrees/tui`, branch `tui`.
+It follows the server and the page, see WORKING.md.
 
 ## What is built (steps 1 to 3)
 Start: `calharness.bat`, or `sh calharness.sh`. With `-c` the chat that was used last opens. In a script: `calharness ask "…"`, with `--json`, `--save`, `-m`, `--chat`, `-c`, and text from a pipe. `login` and `logout` work without the screen too. `--server https://…` and `--certificate` are for another computer.
@@ -129,7 +129,7 @@ What we take from them:
 | Text from outside loses its control characters before it is shown | Codex | Yes: results of tools are untrusted |
 | Links as real links, and as `label (address)` where the terminal has none | Claude Code | Yes |
 
-Trouble they had, to test from the start: flicker, the view jumping when a reply ends while one reads further up, lines lost on paste, Shift+Enter (Windows Terminal passes it on since 1.25; the user has 1.25), Ctrl+C with a half-written message, AltGr and other keyboards, selecting text while a reply is written, tmux and SSH.
+Trouble they had, to test from the start: flicker, the view jumping when a reply ends while one reads further up, lines lost on paste, Shift+Enter (Windows Terminal passes it on since 1.25), Ctrl+C with a half-written message, AltGr and other keyboards, selecting text while a reply is written, tmux and SSH.
 
 ## The trial
 A throwaway client of about 60 lines, outside the project, against a temporary server with the fake model. Real keys through a Windows pseudo-terminal (ConPTY), 120 × 34, Python 3.14, Textual 8.2.8.
@@ -150,7 +150,7 @@ Why not something else:
 - **Ink or OpenTUI**: need Node or Bun, which the user does not have on the PATH.
 - **Ratatui**: the fastest, and Vibe chose it for a quick start and a single file. It would bring Rust, a build for each system and a third language. The API stays the same, so changing to it later stays possible.
 
-**Size**: Textual and what it needs are about 9 MB. BRIEF.md asks for "under about 100 MB"; the environment the user runs has 154 MB already.
+**Size**: Textual and what it needs are about 9 MB. BRIEF.md asks for "under about 100 MB"; the whole environment had 154 MB when this was measured.
 
 ## Every feature
 **Same**: works alike. **Differently**: the same result in another way. **Browser**: a key opens the page at that place.
@@ -245,7 +245,7 @@ Why not something else:
 - **Visual replies**: a reader for openui-lang in Python, built, see TUI-OPENUI.md. The setting that asks the model for them belongs to the chat, so it stays as it is and the terminal shows what comes.
 - **Plugins**: they say what a card holds, as data, and the terminal draws it. See TUI-PLUGINS.md.
 - **Being there**: the terminal reports to `/api/session/here`, or workspaces lock while it is in use.
-- Changes to `server/` stay few and go through the `accounts` branch, as another chat works there.
+- Changes to `server/` for the terminal alone stay few.
 
 ## Steps
 Each can be used by itself.

@@ -8,12 +8,12 @@ A slim chat for local models on one Windows computer, with visual replies (OpenU
 Python (Starlette, uvicorn, httpx2, SQLite) in `server/`, React 19 with Vite and TypeScript in `web/`, plugins in `plugins/`. `web/dist` is built and not in git: `start.bat` and `start.sh` build it (`scripts/build_page.py`), and so does `pnpm build` in `web`. Browser tests need it.
 
 ## Where to work
-- In the worktree `.claude/worktrees/accounts`, branch `accounts`. The user runs CalHarness from the main checkout, branch `main`, port 8765. Never stop it.
-- This branch is for the server and the page, and the terminal follows (decided on 29 Dec 2026). What affects a result belongs in the server; page and terminal only show it and may look different. When `test_tui*` fails after a change here, look first whether the server broke. If the change was meant, tell the chat of the terminal.
-- The terminal app (`tui/`) is worked on in `.claude/worktrees/tui`, branch `tui`. Bring `main` in with `git merge main`, not with a rebase: `.git-blame-ignore-revs` names a commit of that branch, and a rebase would give it another number.
+- What is true only for one computer (addresses, folders, models, branches in use) stands in `docs/private/SETUP.md` of the main checkout, if it is there. `docs/private/` is not in git. New things of that kind are written there too, never into a tracked file: see AGENTS.md.
+- In a worktree of its own, not in the checkout that CalHarness is run from. Never stop a CalHarness that you did not start.
+- The server and the page come first, and the terminal (`tui/`) follows. What affects a result belongs in the server; page and terminal only show it and may look different. When `test_tui*` fails after a change, look first whether the server broke.
+- `.git-blame-ignore-revs` names commits, so branches are merged and not rebased past them.
 - Never bare `git stash`. The stash is shared.
-- `plugins/forge/calharness-forge-plugin.zip`, if it is there, is the user's. Leave it out: `git add -A -- . ':!plugins/forge/calharness-forge-plugin.zip'`.
-- Python for tests: `/n/ai/devel/CalHarness/.venv-dev/Scripts/python` (`-X utf8` for scripts from standard input). `python3` hangs, and `node` is not on the PATH. pnpm for the page.
+- Python for tests, called `$P` below: `.venv-dev/Scripts/python` of the main checkout (`-X utf8` for scripts from standard input), with `requirements-dev.txt` installed. pnpm for the page. It brings its own Node.
 - Windows does not tell apart files that differ only in upper and lower case. Look whether a name is taken before a new file is made (`Follow.tsx` and a new `follow.ts` clashed).
 
 ## What tests may do to this computer
@@ -42,7 +42,7 @@ other computers, the ports of the user's CalHarness, LM Studio, Strata and Forge
 - **Before anything on the page is added or changed, read DESIGN.md**: how the user wants it to look and behave, which parts are there already, and a list to check at the end. New wishes about the look go in there.
 
 ## Rules of the code that are easy to miss
-- **Migrations** in `server/migrations` are numbered. Those on `main` never change: 001 to 051. The next one is 052. The user's database is never deleted or reset.
+- **Migrations** in `server/migrations` are numbered. Those on `main` never change. AGENTS.md says which number is next. The user's database is never deleted or reset.
 - `db.run` is one transaction in another thread. Never call `users.current()` inside it.
 - A new route needs an entry in `RULES` (`server/users.py`), and an "open" one also in `tests/test_doors.py`. A GET never writes. Polling uses GET, for everything else counts as somebody being there.
 - A new table: in `db.SHARED`, or copied by `server/temporary.py` (`keep`) and named in `tests/test_temporary.py`.
@@ -62,26 +62,15 @@ other computers, the ports of the user's CalHarness, LM Studio, Strata and Forge
 - The model never gives a path or address of a picture, only its id. It gets no access to settings of Forge or to other addresses.
 - No model or LoRA is downloaded by itself, and nothing changes Forge's settings for good.
 
-## The user's programs
-Never stop, load or unload anything there without being asked. Ask before longer tries on their graphics card: they use it.
-- Strata (the model server in use) at `http://127.0.0.1:47831/v1`, model `qwen4-35b-a3b-custom-heretic-iq4-xs`. LM Studio at `http://127.0.0.1:1652/v1`.
-- Forge at `http://127.0.0.1:7860`, its folder `N:/ai/image_gen/forgeui-neo` only to read. Look only at pictures you made yourself, with harmless prompts. Never open its renamed output folder.
-- `N:\ai\Strata` and `N:\Programming\Strata\MyStrata` only to read. Changes there go through the user's own Strata session.
-- The user's chats: `data/chat.db` in the main checkout only to read (`file:…?mode=ro`), and only what the task needs.
-- Never put our certificate into the user's trusted ones.
-
-## Preview, before the suite
-The user tries changes while the suite runs, which mostly finds nothing (asked for on 27 Dec 2026). So once a piece is usable and its own tests, `tsc` and `pnpm build` pass:
-commit, merge into `main` (step 3 below), and tell them what is new, whether a restart is needed or a refresh is enough, and that the suite is still to come. Then run the suite, and fix what it finds in another commit.
-- **Not with a new migration**, or anything else that changes what is saved in the user's data: that waits for the suite.
-- The user knows that a page still open can break until it is refreshed. Nothing has to guard against that.
+## Programs beside CalHarness
+Never stop, load or unload anything in a model server or in Forge without being asked. Ask before longer tries on the graphics card: somebody may be using it.
+- The usual addresses: LM Studio at `http://localhost:1234/v1`, Forge at `http://127.0.0.1:7860`. Scripts in `scripts/dev` that need a real model take `MODEL_SERVER` and `MODEL` from the environment.
+- Forge's folder is only to read. Look only at pictures you made yourself, with harmless prompts.
+- `data/chat.db` holds real chats: only to read (`file:…?mode=ro`), and only what the task needs.
+- Never put our certificate into the trusted ones of the computer.
 
 ## Release
-1. The suite passed, docs are current, `git log --oneline accounts..main` is empty (else rebase).
-2. Commit without lines about an AI or a session. The message must not start with `/`.
-3. `git -C /n/ai/devel/CalHarness merge --ff-only accounts`
-4. `( cd /n/ai/devel/CalHarness && timeout 90 cmd //c ".\\publish.bat /q" )`
-5. `timeout 80 $P scripts/dev/outofbox.py /n/ai/devel/CalHarness/release`: `'new': True`, and 401 for each route.
-6. The user restarts by themself: Ctrl+Space, `>restart`, Enter.
-
-There is no remote, and nothing is pushed.
+1. The suite passed, and the docs are current.
+2. Commit without lines about an AI or a session.
+3. On `main`, in the main checkout: `publish.bat` builds the page and writes the zip into `release/`.
+4. `$P scripts/dev/outofbox.py release`: `'new': True`, and 401 for each route.

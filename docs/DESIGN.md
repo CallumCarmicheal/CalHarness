@@ -60,7 +60,7 @@ Drawn from what the user asked for, corrected and praised while CalHarness was b
 - **Words**: short, plain and true, as a person would say them. "Compact", not "Make room". No technical names where a plain one is there.
 
 ## Sizes
-Wide screens first: the user has 32:9. Text keeps a readable width and can be set wider, visual replies and windows may use the room. On a phone nothing takes width for itself: the right strip goes to the top, and windows fill the screen. Light, dark and every theme count, also the user's own colours.
+From a phone to an ultrawide screen (32:9). Text keeps a readable width and can be set wider, visual replies and windows may use the room. On a phone nothing takes width for itself: the right strip goes to the top, and windows fill the screen. Light, dark and every theme count, also the user's own colours.
 
 ## Surfaces, colours and room
 - **Colours only from variables**: `--bg --side --raised --hover --line --text --muted --accent --on-accent --danger --bubble`, and `--k --s --n --f --t --c` from the code theme. Tints with `color-mix(in oklab, var(--accent) 14%, transparent)`. The user changes themes, accent, contrast and radius, so a fixed colour is wrong somewhere.

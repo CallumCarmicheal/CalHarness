@@ -1,7 +1,7 @@
 """Does the model understand `sets` in generate_image? 16 requests to it, with the tools and instructions of the Forge plugin as they are, and what each call would make is compared with what was asked. Makes no pictures.
 
 Call: python -X utf8 -u scripts/dev/try_sets.py plain <file for the calls>.jsonl [names of cases]      "think" in place of "plain" lets the model think first.
-It uses the user's model server, so ask them first. About 3 minutes."""
+It uses the model MODEL at the model server MODEL_SERVER (http://localhost:1234 when left out), so ask first. About 3 minutes."""
 
 import asyncio
 import json
@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from server.plugins import Plugin, PluginError, Wish
 
-U = "http://127.0.0.1:47831/v1/chat/completions"
-M = "qwen4-35b-a3b-custom-heretic-iq4-xs"
+U = os.environ.get("MODEL_SERVER", "http://localhost:1234") + "/v1/chat/completions"
+M = os.environ.get("MODEL", "")  # Its id at the model server.
 LONG = (
     "best quality, highres, photorealistic, (photo \\(medium\\):1.8), <lora:RealSkinV3:0.6>, a blue racing car parked on a wet harbour quay, three quarter front view, low camera angle, 35mm lens, shallow depth of field, "
     "glossy paint with crisp reflections of the warehouse lamps, wide slick tyres, carbon fibre splitter, tinted windscreen, water beads on the bonnet, the blue racing car casts a long soft shadow over the cobblestones, "

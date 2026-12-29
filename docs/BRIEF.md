@@ -1,6 +1,6 @@
-# The original brief (25 Dec 2026), word for word
+# The original brief (25 Dec 2026)
 
-Later changes by the user are in PLAN.md and win over this text.
+How it began, kept for the reasons behind things. Later changes are in PLAN.md and win over this text. What it said about one computer was taken out.
 
 ---
 
@@ -16,7 +16,6 @@ A lightweight chat interface and agent harness that:
 * supports MCP servers and runs the tool-calling loop itself
 
 "OpenUI" here means the Thesys standard. It is not Open WebUI (the chat app) and not wandb/openui (the UI generator). I ruled out Open WebUI because it is about a 5 GB install. Staying small is a core requirement.
-My machine: Windows 11, RTX 3090 (24 GB), 32:9 ultrawide monitor.
 2. Hard constraints
 
 * Small. The Python environment should stay under about 100 MB. No PyTorch, no embedding models, no Docker, no Electron, no LangChain.
@@ -225,7 +224,7 @@ The server can launch programs through MCP, so a malicious web page must not be 
 10. Look and feel
 
 * Clean, calm and dense enough for desktop use. Dark and light themes that follow the system, with OpenUI components matching the active theme.
-* Works well on a 32:9 screen: cap the reading width for text and let OpenUI blocks go wider. Add an optional side panel where an OpenUI block can be opened large beside the chat.
+* Works well on wide screens: cap the reading width for text and let OpenUI blocks go wider. Add an optional side panel where an OpenUI block can be opened large beside the chat.
 * Smooth streaming on long replies: batch updates, re-render only the active message and don't force scroll when I have scrolled up.
 * Keyboard: Enter to send, Shift+Enter for a new line, Esc to stop, and shortcuts for new chat, edit last message and regenerate. All controls work by keyboard and have labels.
 * Clear states for: LM Studio not running, no model loaded, context exceeded, server disconnected.
@@ -333,5 +332,5 @@ the reasoning ones as a one-sentence summary):
 * Settings on two levels: general, and per chat wherever that makes sense. Show clearly which is which.
 * A more useful and more impressive "What the model sees".
 * Settings window: better titles, a second line under each, both staying in view while scrolling, and a wider window.
-* After that: a monitor like Strata's dashboard, fed by LM Studio's more advanced API (docs in `N:\ai\devel\LMStudio-Docs`), and a more
+* After that: a monitor like Strata's dashboard, fed by LM Studio's more advanced API, and a more
   impressive first page ("What would you like to do?").

@@ -6,7 +6,7 @@ The full text of older requests is in BRIEF.md and PLAN.md.
 ## Next
 Looked through against the code on 28 Dec 2026.
 
-**Handed over on 28 Dec 2026.** Web search, the title of the server, submenus in the command palette, the prompt of an imported picture, recommended sizes for Forge presets, ticking a picture for the model while it is made, and deleting one during a reply are finished and in `main` (branches `accounts` and `main` are level). Nothing is half built. Go on with number 2. The rules are in [AGENTS.md](../AGENTS.md) and [WORKING.md](WORKING.md).
+**Handed over on 28 Dec 2026.** Web search, the title of the server, submenus in the command palette, the prompt of an imported picture, recommended sizes for Forge presets, ticking a picture for the model while it is made, and deleting one during a reply are finished and in `main`. Nothing is half built. Go on with number 2. The rules are in [AGENTS.md](../AGENTS.md) and [WORKING.md](WORKING.md).
 
 The user chose this order on 28 Dec 2026, by what makes chatting better:
 
@@ -27,7 +27,7 @@ After that, in this order:
 12. Last of all, the audit of who can see what. **8zr** (encrypted workspaces) is a stretch goal.
 13. Low priority, before other people get accounts: **8zza**. Late in development: **8zzb** roles and permissions.
 
-**8zm**, the terminal, is built by another chat in the branch `tui`. What is left there stands in the TODO of that branch.
+**8zm**, the terminal, is worked on by itself: see TUI.md.
 
 Kept for later by the user: a small `#` on everything attached, with `#attachment:` (8k), read-only looks for the blocks of plugins (8q), notifications from administrators (7).
 
@@ -480,7 +480,7 @@ Four suggestions of what to do next, made from the user's recent chats while not
 ### 8zm. CalHarness in the terminal (asked for on 27 Dec 2026)
 "An intuitive CLI version of this harness that does its best to retain all the features possible. As much 1:1 feature parity as possible."
 
-Worked on in `.claude/worktrees/tui`, branch `tui`. What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins, visual replies and live HTML. Everything there works by keyboard alone and also by mouse.
+What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins, visual replies and live HTML. Everything there works by keyboard alone and also by mouse.
 - [ ] The list of chats: dragging a chat or a folder into another with the mouse, as on the page. "Move to…" in its menu does it today.
 - [ ] Left of step 3: own texts of plugins and servers.
 - [ ] Compressing a picture from the terminal (`POST /api/media/{name}/compress`): in the menu of a picture and of the Library, and its size there. Saving one gives it the right ending already.
