@@ -246,6 +246,9 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 - [ ] Several can be chosen, with Ctrl and Shift or press and hold (8zn), for what 8zu brings.
 - [ ] Try swiping, pinching and dragging down on a real iPhone and Android phone. The tests only have Chromium with touch.
 
+### A quicker test suite (asked for on 29 Dec 2026)
+- [ ] The 11 groups run at once but are split by the size of the files: on 29 Dec 2026 the quickest took 2 minutes and the slowest 9 and a half. Split them by how long each file took the last time, and cut the longest files in two. Memory was at 87 %, so more groups at once is not the way.
+
 ### Licences in the app (asked for on 29 Dec 2026)
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
 

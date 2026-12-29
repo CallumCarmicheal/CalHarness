@@ -1,5 +1,5 @@
 #!/bin/bash
-# The whole test suite in 11 parts at once, about 6 minutes. Run it in the background, and change nothing in server, plugins, tests or web/dist meanwhile.
+# The whole test suite in 11 parts at once, 6 to 10 minutes. Run it in the background, and change nothing in server, plugins, tests or web/dist meanwhile.
 # There must be 11 lines with "passed" and none with "failed". One that waited in vain can be the busy computer: run its file again alone.
 cd "$(dirname "$0")/../.." || exit 1
 MAIN="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"

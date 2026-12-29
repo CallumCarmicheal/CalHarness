@@ -19,5 +19,5 @@ Then "Next" in [docs/TODO.md](docs/TODO.md), which is in the user's order. [docs
 - Tests never reach the internet.
 - A test never sends a dangerous command, path or address to anything that could carry it out, also not to see that the app holds it back: the app may be wrong. Check such strings only as text. `tests/guard.py` refuses the rest; do not widen it to make a test pass.
 - Migrations 001 to 055 are released and never change. The next is 056.
-- The branch `tui` belongs to another session. It is not merged and its worktree is left alone.
+- The terminal (`tui/`, `tests/test_tui*`, `docs/TUI*.md`) belongs to another session, which works in the branch `tui` and takes in `main`. Its worktree is left alone. This branch is for the server and the page.
 - Nothing is pushed. Commits carry the user's own name and nothing about an AI: no co-author lines, no session links, no "Generated with". Hooks are never bypassed.

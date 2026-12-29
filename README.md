@@ -9,9 +9,9 @@ A small chat app for the models on your own computer, in the browser and in the 
   <img src="docs/media/chat-light.png" alt="A chat about a project. The reply is a dashboard with a list of numbers, a warning and three charts.">
 </picture>
 
-CalHarness sits between you and a model server such as [LM Studio](https://lmstudio.ai). It keeps your chats, decides what goes into the context, runs tools for the model, and asks you before anything happens that you might regret. There is no account with anybody, no cloud and no telemetry.
+CalHarness sits between you and a model server such as [LM Studio](https://lmstudio.ai). It keeps your chats, decides what goes into the context, runs tools for the model, and asks before anything you might regret. No cloud, no telemetry, nothing to sign up for.
 
-It began as a chat window for one person who wanted to see what the model sees. It has grown since, but the Python side still installs in about 100 MB, without Docker or PyTorch.
+It began as a chat window for one person who wanted to see what the model sees. It has grown a lot since, but the Python side is still about 100 MB, with no Docker and no PyTorch.
 
 ## Start
 
@@ -26,9 +26,9 @@ The first start takes about a minute, as it fetches the Python packages. Your ch
 <details>
 <summary>From the source</summary>
 
-A clone has no built page in it, so `start.bat` and `start.sh` build it first. That takes [pnpm](https://pnpm.io/installation), which brings the right Node by itself. Without pnpm they use npm, then yarn or bun. `CALHARNESS_PAGE_TOOL=yarn` in `.env` lets you choose.
+A clone comes without the built page, so `start.bat` and `start.sh` build it first. That takes [pnpm](https://pnpm.io/installation), which brings the right Node by itself. Without pnpm they use npm, then yarn or bun. `CALHARNESS_PAGE_TOOL=yarn` in `.env` lets you choose.
 
-pnpm is what the exact versions are kept for. Other tools can end up with slightly newer packages.
+Only pnpm gets the exact versions this was tested with. The others may pick slightly newer packages.
 
 </details>
 
@@ -38,18 +38,18 @@ pnpm is what the exact versions are kept for. Other tools can end up with slight
 
 **Tools, with your say.** MCP servers, files and commands in the folders you open, web search, and a Library of files that the model can read and write. Each tool is allowed, asked for or off.
 
-**You see how it got there.** Thoughts and tool calls fold into one line that says what was done. Open it for the steps, and a step for what went in and came out.
+**You see how it got there.** Thoughts and tool calls fold into one line that says what was done. Open the line to see the steps, and a step to see what went in and what came out.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/steps-dark.png">
   <img src="docs/media/steps-light.png" alt="The opened steps of a reply: three thoughts, each with a summary, two files that were read and one search.">
 </picture>
 
-**A chat you can take apart.** Edit any message, also the model's. Try a reply again and keep both, fork a chat, pin what must not be forgotten, and look at the exact text that is sent.
+**A chat you can take apart.** Edit any message, including the model's. Retry a reply and keep both, fork a chat, pin what must not be forgotten, or read the exact text the model was sent.
 
 **Pictures with Forge.** The model writes the prompt, you change what you like and press Generate. This is a plugin for [Stable Diffusion WebUI Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge), and [you can write your own](docs/PLUGINS.md).
 
-**More than one person.** Everyone has an account with their own chats. A chat can be shared with somebody here, or with a link.
+**More than one person.** Everyone gets a login and their own chats, and can share one with another user or by link.
 
 ### Before something goes wrong
 
@@ -76,7 +76,7 @@ The terminal is younger than the page. The monitor, the admin center and a few o
 
 <img src="docs/media/parts.svg" alt="The browser and the terminal talk to the CalHarness server, which talks to the model server, tools and Forge.">
 
-The page and the terminal only show things. Whatever counts happens in the server, so both behave the same.
+The page and the terminal only show things. The work happens in the server, so both behave the same.
 
 | Model server | |
 |---|---|
@@ -88,14 +88,14 @@ The page and the terminal only show things. Whatever counts happens in the serve
 
 - It listens on your own computer only, until you change that in `.env`. Everyone signs in with a password.
 - **A command that you allow can do whatever you can do.** There is no sandbox. The same is true for plugins.
-- Accounts keep the chats of several people apart in the app. They do not protect against somebody who can open the files on the disk, which are not encrypted.
+- Accounts keep the chats of several people apart in the app. They do not stop somebody who can open the files on the disk, which are not encrypted.
 - Nothing leaves the computer unless you turn it on: web search, a tool that goes online, or a link you share.
 
 [.env.example](.env.example) lists what can be set before the start: port, data folder, HTTPS and access from your network.
 
 ## State of things
 
-It is used every day on Windows 11 with an NVIDIA card. Linux gets less testing, and macOS has not been tried. It is made with a lot of help from AI, and checked by more than a thousand tests. Expect rough edges.
+It is used every day on Windows 11 with an NVIDIA card. Linux gets less testing, and macOS has not been tried. Much of the code was written with AI. More than a thousand tests keep an eye on it, but expect rough edges.
 
 ## Working on it
 

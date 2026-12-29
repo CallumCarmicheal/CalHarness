@@ -34,7 +34,7 @@ other computers, the ports of the user's CalHarness, LM Studio, Strata and Forge
 ## Build and test
 - Page: `( cd web; pnpm exec tsc --noEmit && pnpm build )`, and `pnpm exec vitest run`.
 - One file: `$P -m pytest -q -p no:cacheprovider tests/test_x.py`. Browser tests take longest, so pick with `-k` and run independent parts at once.
-- Everything: `bash scripts/dev/suite.sh`, in the background, about 6 minutes, 11 lines with "passed". Change nothing in `server`, `plugins`, `tests` or `web/dist` meanwhile. A test that "waited in vain" can be the busy computer: run its file again alone.
+- Everything: `bash scripts/dev/suite.sh`, in the background, 6 to 10 minutes, 11 lines with "passed". Change nothing in `server`, `plugins`, `tests` or `web/dist` meanwhile. A test that "waited in vain" can be the busy computer: run its file again alone.
 - Fakes, so that no real program is needed: `tests/fake_lmstudio.py` (a message `call name {json}` makes the model call that tool, ` >> ` between steps, ` ;; ` for several at once, "slow" slows it), `fake_forge.py`, `fake_strata.py`, `fake_mcp.py`, `fake_cloudflared.py`.
 - Fixtures: `client`, `fake`, `requests`, `forge`, `page`, `browser`, `start_app`. Pictures of the page go to `test-output/`: look at them after a change to the page.
 - In browser tests `page.wait_for_function` needs a function (`"() => …"`), as the page forbids eval.
