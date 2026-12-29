@@ -15,9 +15,14 @@ if ! cmp -s "$here/requirements.txt" "$here/.venv/installed.txt"; then
   "$here/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$here/requirements.txt" >&2
   cp "$here/requirements.txt" "$here/.venv/installed.txt"
 fi
+case "$1" in start | serve | stop) terminal= ;; *) terminal=1 ;; esac
+if [ "$terminal" ] && ! cmp -s "$here/requirements-tui.txt" "$here/.venv/installed-tui.txt"; then
+  echo "Getting what the terminal needs, once ..." >&2
+  "$here/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$here/requirements-tui.txt" >&2
+  cp "$here/requirements-tui.txt" "$here/.venv/installed-tui.txt"
+fi
 # Draws live HTML in the terminal. Not made for every computer, so it is tried once and may be missing.
-case "$1" in start | serve | stop) live= ;; *) live=1 ;; esac
-if [ "$live" ] && [ -f "$here/requirements-live.txt" ] && ! cmp -s "$here/requirements-live.txt" "$here/.venv/installed-live.txt"; then
+if [ "$terminal" ] && [ -f "$here/requirements-live.txt" ] && ! cmp -s "$here/requirements-live.txt" "$here/.venv/installed-live.txt"; then
   echo "Getting what draws live HTML in the terminal, once ..." >&2
   "$here/.venv/bin/python" -m pip install --disable-pip-version-check -q --only-binary :all: -r "$here/requirements-live.txt" >/dev/null 2>&1 || echo "It is not there for this computer. Such blocks stay code." >&2
   cp "$here/requirements-live.txt" "$here/.venv/installed-live.txt"

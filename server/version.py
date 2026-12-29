@@ -27,6 +27,7 @@ PARTS = [
     "calharness.sh",
     "publish.bat",
     "requirements.txt",
+    "requirements-tui.txt",
     "requirements-live.txt",
     "THIRD-PARTY-NOTICES.md",
     ".env.example",

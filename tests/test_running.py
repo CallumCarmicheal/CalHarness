@@ -167,3 +167,15 @@ def test_the_file_of_a_server_that_is_gone_says_nothing(tmp_path):
     again = running.lock(tmp_path)
     assert again
     again.close()
+
+
+def test_starting_and_stopping_need_nothing_of_the_terminal():
+    """requirements-tui.txt is only installed when the terminal is opened."""
+    code = """
+import sys
+for name in ("textual", "rich", "pygments", "markdown_it"):
+    sys.modules[name] = None  # As if it was not installed.
+import tui.__main__, server.app, server.running, server.tray
+"""
+    done = subprocess.run([sys.executable, "-c", code], cwd=starter.ROOT, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr

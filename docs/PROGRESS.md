@@ -298,3 +298,5 @@
 - [x] An icon in the tray with Open in the browser, Open the terminal and Exit (29 Dec 2026). Tried on Windows. On Linux only against a stand-in for the desktop over a real D-Bus, not yet on KDE.
 - [x] The Library can be sorted by date, newest or oldest first (29 Dec 2026). Folders go by the newest file in them. The own order stays as it was. The choice is kept in the browser. Not in the terminal yet.
 - [x] A locked workspace leaves nothing in the browser (29 Dec 2026): only the password and the button of the user are on the page, no list, title or right side. The page loads itself anew, other tabs and live views in their own tab do the same at once, and drafts from before there was a password go over to the server.
+- [x] The packages of the terminal are apart, in `requirements-tui.txt`, and installed when it is opened for the first time (29 Dec 2026). A web-only install is 112 MB, one with the terminal 200 MB.
+- [x] On Linux and macOS the Cloudflare tunnel ends with CalHarness too when that crashes (29 Dec 2026). Tried on Linux with a stand-in for cloudflared, not on macOS.

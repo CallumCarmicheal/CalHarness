@@ -260,6 +260,24 @@ def tied(pid: int):
     return job
 
 
+TIED = """exec 3<&0
+"$@" 3<&- </dev/null &
+child=$!
+trap 'kill $child' TERM
+(read -r _ <&3; kill $child) >/dev/null 2>&1 &
+watch=$!
+exec 3<&-
+wait $child
+code=$?
+kill $watch 2>/dev/null
+exit $code"""
+
+
+def leashed(command: list[str]) -> list[str]:
+    """The same as `tied` for the other systems: a shell that ends the program as soon as its input is closed, which the system does when this one is gone."""
+    return command if sys.platform == "win32" else ["/bin/sh", "-c", TIED, "sh", *command]
+
+
 async def named(host: str) -> bool:
     """Whether the internet knows the name. Asked at Cloudflare itself, so that no name server on the way learns a no."""
     async with httpx2.AsyncClient(timeout=5, trust_env=False) as client:
@@ -349,14 +367,18 @@ class Public:
             self.door = Door(self.app)
             await self.door.open()
             self.process = process = await asyncio.create_subprocess_exec(
-                *command,
-                "tunnel",
-                "--config",
-                str(empty),
-                "--no-autoupdate",
-                "--url",
-                f"http://127.0.0.1:{self.door.port}",
-                stdin=subprocess.DEVNULL,
+                *leashed(
+                    [
+                        *command,
+                        "tunnel",
+                        "--config",
+                        str(empty),
+                        "--no-autoupdate",
+                        "--url",
+                        f"http://127.0.0.1:{self.door.port}",
+                    ]
+                ),
+                stdin=subprocess.DEVNULL if sys.platform == "win32" else subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 env=env,
@@ -433,6 +455,8 @@ class Public:
         self.trouble = ""
         self.tokens.clear()
         if process and process.returncode is None:
+            if process.stdin:
+                process.stdin.close()
             with contextlib.suppress(ProcessLookupError):
                 process.terminate()
             try:

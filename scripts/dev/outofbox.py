@@ -60,6 +60,8 @@ try:
             print(path, e.code)
     js = page.decode().split('src="')[1].split('"')[0]
     print(js, len(get(js)))
+    packages = {x.name.lower() for x in (app / ".venv" / "Lib" / "site-packages").iterdir()}
+    assert "starlette" in packages and "textual" not in packages, "Only the terminal needs textual"
     print("made:", sorted(x.name for x in app.iterdir()), "| data:", sorted(x.name for x in (app / "data").iterdir()))
 finally:
     # It goes on without a window, so this also tries the command that ends it.
@@ -78,3 +80,13 @@ finally:
         p.kill()
     print((d / "out.txt").read_text()[:600])
 assert stopped, "calharness stop did not stop it"
+# The terminal gets its own packages when it is asked for.
+done = subprocess.run(
+    ["cmd.exe", "/c", str(app / "calharness.bat"), "-h"],
+    env=env,
+    stdin=subprocess.DEVNULL,
+    capture_output=True,
+    text=True,
+)
+print("terminal:", done.returncode, done.stderr.strip())
+assert (app / ".venv" / "Lib" / "site-packages" / "textual").is_dir() and "serve" in done.stdout

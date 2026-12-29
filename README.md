@@ -2,15 +2,15 @@
 
 # CalHarness
 
-A chat app for the models that run on your own computer, in the browser and in the terminal. It is a small alternative to Open WebUI and similar apps: installed, it takes up about 130 MB.
+A chat app for the models that run on your own computer, in the browser and in the terminal. It is a small alternative to Open WebUI and similar apps: installed, it takes up about 110 MB.
 
 <img src="docs/media/chat.png" alt="A chat about a project. The reply is a dashboard with a list, a warning and three charts, and one slice of the pie chart has its menu open. The settings of the chat are on the right.">
 
 CalHarness sits between you and a model server such as [LM Studio](https://lmstudio.ai). It keeps your chats, decides what goes into the context and runs tools for the model, and it asks you before a tool does something you might regret. There is no cloud part and no telemetry.
 
-It started as a chat window that showed exactly what the model gets to read. A lot has been added since, but I try to keep it small. The app itself is 13 MB and the Python packages it installs are about 120 MB. You need neither Docker nor PyTorch.
+It started as a chat window that showed exactly what the model gets to read. A lot has been added since, but I try to keep it small. The app itself is 13 MB and the Python packages it installs are about 100 MB. The terminal gets another 80 MB the first time you open it, most of it for drawing live HTML there. Running, the server uses about 100 MB of memory, the tray icon 30 MB and each open terminal 60 MB. You need neither Docker nor PyTorch.
 
-For comparison, the standard Docker image of [Open WebUI](https://github.com/open-webui/open-webui) is a 1.6 GB download, and the slim one about 270 MB. It can do things that CalHarness cannot, so it depends on what you need. My numbers leave out Python itself and the model server.
+There is a [comparison with other apps](#compared-with-other-apps) below, with what CalHarness cannot do.
 
 ## Getting started
 
@@ -130,6 +130,31 @@ The chats in the pictures are examples, but the images in them really came from 
 - Data only leaves your computer through things you turn on: web search, online tools, or links you share.
 
 [.env.example](.env.example) lists the settings that are read at startup, such as the port, the data folder and HTTPS. If you find a security hole, [SECURITY.md](SECURITY.md) says how to report it.
+
+## Compared with other apps
+
+| | CalHarness | [Open WebUI](https://github.com/open-webui/open-webui) | [OpenCode](https://github.com/anomalyco/opencode) | [OpenChamber](https://github.com/openchamber/openchamber) | [Pi](https://github.com/earendil-works/pi) |
+|---|---|---|---|---|---|
+| Made for | Chat | Chat | Coding | Coding | Coding |
+| Size | 110 MB, or 200 MB once the terminal was opened | Docker image, 270 MB (slim) or 1.6 GB to download | 213 MB | 430 MB | 125 MB |
+| Also needs | Python | Docker | Nothing | Node | Node |
+| In the browser | Yes | Yes | Yes | Yes | ? |
+| In the terminal | Yes | ? | Yes | ? | Yes |
+| Desktop app | No | Yes | Beta | Yes | ? |
+| Phone app | No, but the page works on a phone | ? | ? | Beta | ? |
+| Accounts for several people | Yes | Yes, also roles and groups | One password | One password | ? |
+| Asks before a tool runs | Yes | ? | If you set it up | Depends on the mode | No |
+
+A question mark means that I did not find it in their documentation, not that it is missing. I looked at it on 29 December 2026. The sizes are for Windows, from what each project publishes, and leave out Python, Node, Docker and the model server. Pi and OpenChamber are the npm packages, OpenCode is the terminal program. Open WebUI can also be installed with pip, which I did not measure.
+
+What CalHarness cannot do yet:
+
+- No voice, in or out. Open WebUI has both.
+- No search by meaning in your documents. The model searches them by words, or reads them whole.
+- No sandbox for commands.
+- No video.
+- For coding there is no Git or GitHub integration and no editor. If that is your main use, take one of the coding tools.
+- Tasks cannot run on a schedule.
 
 ## Status
 

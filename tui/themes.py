@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from textual.theme import Theme
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from textual.theme import Theme
 
 # Name, then the light and the dark side: background, side background, text, accent, and the code colours for keyword, string, number, function, type, comment.
 THEMES: dict[str, tuple[str, str, str]] = {
@@ -299,6 +302,8 @@ def from_account(look: object) -> dict:
 
 def theme_for(c: dict[str, str]) -> Theme:
     """Textual works its own colours out of these. The names of the page are there as variables too: $bg, $side, $muted and so on."""
+    from textual.theme import Theme  # Only here: "calharness start" has to work without what the terminal needs.
+
     return Theme(
         name="calharness",
         primary=c["accent"],

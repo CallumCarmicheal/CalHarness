@@ -1,0 +1,2 @@
+# What the terminal needs beside requirements.txt. Installed when it is opened for the first time.
+textual==8.2.8

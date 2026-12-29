@@ -28,6 +28,7 @@ SINGLE = [
     "calharness.bat",
     "calharness.sh",
     "requirements.txt",
+    "requirements-tui.txt",
     "requirements-live.txt",
     "docs/PLUGINS.md",
     "THIRD-PARTY-NOTICES.md",

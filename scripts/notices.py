@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "THIRD-PARTY-NOTICES.md"
-SOURCES = ("web/pnpm-lock.yaml", "requirements.txt", "requirements-live.txt")
+SOURCES = ("web/pnpm-lock.yaml", "requirements.txt", "requirements-tui.txt", "requirements-live.txt")
 # What these packages say of themselves is no name of a licence, or nothing.
 NAMED = {
     "colorama": "BSD-3-Clause",
@@ -75,7 +75,7 @@ def python_packages() -> list[tuple[str, str, str]]:
             if "extra ==" not in other:
                 add(other)
 
-    for file in ("requirements.txt", "requirements-live.txt"):
+    for file in ("requirements.txt", "requirements-tui.txt", "requirements-live.txt"):
         for line in (ROOT / file).read_text("utf-8").splitlines():
             if line.strip() and not line.startswith("#"):
                 add(line)

@@ -38,6 +38,14 @@ Kept for later by the user: a small `#` on everything attached, with `#attachmen
 - Recommendations of auto-approve, and its judging after reading the web and for pictures, on the real model.
 - "Smart" and the mixer on the real model and Forge (8zi), a real chat longer than the context in `/fork-with-edits` (8zd, 8zj).
 
+### Temporary chats (asked for on 29 Dec 2026)
+- [ ] **Easier to find.** The user found no way to begin one and typed `/temporary`. There is a ghost at the top of a new chat, beside its title, which is easy to miss. A clear switch in or at the message box of a new chat, with an icon like the one of a private window (ChatGPT has it at the top right of the box), and it is plain to see while it is on.
+- [ ] **They end by themselves after 12 hours at most.** A setting changes that. Today they stay until they are deleted or CalHarness closes. Decide whether it counts from the start or from the last message, and say in the chat how long it has left. Not in the middle of a reply.
+- [ ] **At the top of the list of chats, above the mounts.** Today they are below them. The same in the terminal.
+- [ ] **"All" in the gallery**: the pictures of the temporary chat together with those of the workspace and the Library. Today "Chat" shows the former and "Workspace" and "Library" the latter, never both.
+- [ ] **After a crash** the pictures of a temporary chat can stay in `data/media` without a chat. Check that the next start or the clean-up takes them, and add a test with a picture that a plugin made. Deleting one was looked up on 29 Dec 2026 and works: the chat is only in memory, and its attachments and pictures go from the disk too, unless another chat uses them (`test_a_temporary_chat_leaves_nothing`).
+      What Forge keeps in its own output folder is Forge's business. CalHarness never looks there or deletes there.
+
 ### 7. Mounts, permissions, auto-approve, users (asked for on 26 Dec 2026)
 Mounts, permissions, auto-approve, users, sharing, the admin center and the ways in from outside are built, see ARCHITECTURE.md and AUTO-APPROVE.md.
 

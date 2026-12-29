@@ -27,6 +27,12 @@ if errorlevel 1 (
 if "%~1"=="start" goto run
 if "%~1"=="serve" goto run
 if "%~1"=="stop" goto run
+fc /b "%HERE%requirements-tui.txt" "%HERE%.venv\installed-tui.txt" >nul 2>nul
+if errorlevel 1 (
+  echo Getting what the terminal needs, once ... 1>&2
+  "%HERE%.venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r "%HERE%requirements-tui.txt" 1>&2 || exit /b 1
+  copy /y "%HERE%requirements-tui.txt" "%HERE%.venv\installed-tui.txt" >nul
+)
 rem Draws live HTML in the terminal. Not made for every computer, so it is tried once and may be missing.
 fc /b "%HERE%requirements-live.txt" "%HERE%.venv\installed-live.txt" >nul 2>nul
 if errorlevel 1 if exist "%HERE%requirements-live.txt" (

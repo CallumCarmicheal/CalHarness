@@ -1,4 +1,4 @@
-# Direct imports, pinned to the tested versions. mcp brings in the rest.
+# Direct imports, pinned to the tested versions. mcp brings in the rest. Those of the terminal are in requirements-tui.txt.
 mcp==2.4.1
 starlette==1.11.2
 uvicorn==0.58.0
@@ -13,6 +13,5 @@ pypdf==7.4.2
 bcrypt==5.1.0
 cryptography==51.0.1
 pycloudflared==0.3.0
-textual==8.2.8
 pystray==0.19.5; sys_platform == "win32"
 jeepney==0.9.0; sys_platform == "linux"
