@@ -261,7 +261,8 @@ def test_very_many_options_in_every_size(painter):
     async def story(s: Screen):
         await s.until(lambda: s.app.main.query(PartCard), "the card")
         card = s.app.main.query_one(PartCard)
-        assert len([r for r in card.query(Row) if r.item[1].get("part")]) == 18
+        # The card is there a moment before its rows.
+        await s.until(lambda: len([r for r in card.query(Row) if r.item[1].get("part")]) == 18, "all options")
         for size in ((200, 50), (40, 16), (24, 10), (120, 36)):
             await s.pilot.resize_terminal(*size)
             await s.pilot.pause(0.2)
