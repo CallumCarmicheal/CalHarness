@@ -249,6 +249,17 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 ### Licences in the app (asked for on 29 Dec 2026)
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
 
+### Updating from GitHub releases (asked for on 29 Dec 2026)
+The repository will be https://github.com/CallumCarmicheal/CalHarness.git. The version and commit of a release are in `server/release.json`.
+- [ ] Look for a newer release at the start and once a day, and from a button in Settings, About. It shows the version and what is new. A setting turns it off: it is a request to the internet, which the app otherwise does not make by itself. README says so then ("Nothing leaves the computer unless you turn it on").
+- [ ] A notice at the top right when there is one, only for administrators; the server does not tell anyone else. Its buttons: "Update", "Later" (it comes back the next day) and "Ignore this version" (it comes back with a newer one). Nobody has to update. Settings, About still shows an ignored version.
+- [ ] "Update" fetches the zip, compares it with the checksum GitHub gives, unpacks it beside the app and puts it in place at a restart, by the starter and not by the running server. `data/`, `.env`, `.venv` and the user's own plugins stay. The old files and a copy of the database are kept, to go back when the new version does not start, as a migration cannot be undone.
+- [ ] It waits for running replies and pictures, as the restart does. Never without an administrator pressing it.
+- [ ] A clone is not touched: it only says that there is something new, and `git pull` does it.
+- [ ] Releases have to be made on GitHub first: `publish.bat` makes the zip, and the version in `web/package.json` has to go up each time, as versions are compared.
+- [ ] Tests use a stand-in for GitHub, never the real one.
+- [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
+
 ### 8zw. The workspace window with a sidebar, like the settings (asked for on 28 Dec 2026)
 "Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.
 - [ ] A list of its sections at the left, as `SettingsDialog.tsx` has it, with the same look and the same parts where they fit. On a phone as the settings do it.

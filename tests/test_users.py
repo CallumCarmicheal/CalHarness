@@ -776,3 +776,13 @@ def test_the_look_of_a_workspace_is_each_users_own(client):
     }  # As the chat looks there, without their CSS.
     client.call("DELETE", f"/api/workspaces/{work}")
     assert "Work" not in every(bob)
+
+
+def test_only_administrators_are_offered_a_restart(client):
+    again = []
+    client.served.app.state.restart = lambda *_: again.append(1)
+    bob = visitor(client, "Bob")
+    assert client.call("GET", "/api/about")["can_restart"] is True
+    assert bob.call("GET", "/api/about")["can_restart"] is False
+    bob.call("POST", "/api/restart", {"force": True}, expect=403)
+    assert not again

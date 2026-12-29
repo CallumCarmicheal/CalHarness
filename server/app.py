@@ -384,7 +384,7 @@ class Api:
                 **await asyncio.to_thread(about),
                 "data": str(self.config.data_dir),
                 "started": self.started,
-                "can_restart": callable(getattr(request.app.state, "restart", None)),
+                "can_restart": users.current().admin and callable(getattr(request.app.state, "restart", None)),
             }
         )
 
