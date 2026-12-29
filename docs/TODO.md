@@ -255,7 +255,21 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 ### Videos for models that can watch them (asked for on 29 Dec 2026)
 - [ ] MP4 files can be attached when the model takes videos, as Qwen4 does. The model server says so: `/v1/models` has `"video"` in `architecture.input_modalities` of the model. `server/providers/base.py` already reads `"image"` from there for `vision`.
 - [ ] With a model that does not take them, or a server that does not tell, say so plainly when one is attached, as with pictures.
-- [ ] To look into first: in what form each server wants a video in a message, how much of the context one takes, and how large it may be.
+What Strata wants, as its developer chat told the user (29 Dec 2026). Tried there on a test build only. The installed Strata is older and has no video yet, so look for `"video"` in the list and never assume it.
+- A clip is a part of `messages[].content` in `POST /v1/chat/completions`, beside the text: `{"type": "video_url", "video_url": {"url": "data:video/mp4;base64,<bytes>"}}`.
+- **Limits:** 16 seconds and 16 MiB for each clip, frames up to 4096 × 4096, and two clips in one request. **Clips in the history that is sent again count too.**
+- It takes 2 frames a second and scales them to fit into 768 × 768 by itself. So there is no need to scale a clip that is within the limits.
+- It does not read sound. Taking the sound out here makes the upload smaller and keeps the sound with the user.
+- It counts the time of each clip from zero.
+
+To build:
+- [ ] A clip within the limits goes as it is, only without its sound.
+- [ ] Short enough but too large: make it smaller and send it as one part. `ffmpeg -i input.mp4 -map 0:v:0 -an -vf "scale=854:480:force_original_aspect_ratio=decrease:force_divisible_by=2" -c:v libx264 -crf 23 -pix_fmt yuv420p output.mp4`
+- [ ] Too long: let the user trim it, or split it into clips of 16 seconds or less. Two go in one request, a third needs the next one. What the model saw in the earlier clips is carried on as text.
+- [ ] Beside each clip of a split video, a text says where in the whole video it starts.
+- [ ] Clips further back in the chat become text, so that no request has more than two. This belongs with "Attachments and compaction" (8zk).
+- [ ] To decide: where ffmpeg comes from. The app does not bring it, so without it only clips within the limits would work, and with their sound.
+- [ ] To look into: how other servers than Strata want a video, and how much of the context one takes.
 
 ### Licences in the app (asked for on 29 Dec 2026)
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
