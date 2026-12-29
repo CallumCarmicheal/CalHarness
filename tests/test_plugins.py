@@ -935,9 +935,7 @@ def test_pictures_have_ids(forged, forge, requests):
     for copy in (branch, brought):
         reply = path_of(forged.state(copy))[1]
         assert [e["tag"] for e in reply["extras"]] == tags
-        assert start(forged, reply["id"], "tower", id="old-tower")["tag"] == (
-            "forge:old-tower-1.3" if copy == branch else "forge:old-tower-2"
-        )  # A file does not say which card a picture belongs to.
+        assert start(forged, reply["id"], "tower", id="old-tower")["tag"] == "forge:old-tower-1.3"
 
 
 def test_a_named_picture_is_sent_again_after_compaction():
