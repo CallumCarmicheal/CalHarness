@@ -323,6 +323,7 @@ def test_side_by_side(page, client, tmp_path):
         box.get_by_role("button", name="Send", exact=True).bounding_box(),
     )
     assert abs(row["x"] + row["width"] - send["x"] - send["width"]) < 2
+    expect(box.get_by_role("button", name="Send", exact=True).locator("svg")).to_have_css("opacity", "1")
     page.screenshot(path=SHOTS / "text-desk-start.png")
     page.evaluate(
         "() => { Object.assign(document.documentElement.dataset, { backdrop: 'glow', composer: 'line', theme: 'dark', openuiTheme: 'dark' }); }"

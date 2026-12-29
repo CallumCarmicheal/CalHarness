@@ -819,7 +819,7 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .composer-row > .round.away.away { visibility: hidden; width: 0; overflow: hidden; opacity: 0; scale: 0.6; }
 .submit { display: grid; place-items: center; }
 .submit > svg { grid-area: 1 / 1; transition: opacity 0.2s, transform 0.25s ease; }
-.submit:not(.to-queue) > svg:last-child { opacity: 0; transform: translateY(6px); }
+.submit:not(.to-queue) > svg:nth-child(2) { opacity: 0; transform: translateY(6px); }
 .submit.to-queue > svg:first-child { opacity: 0; transform: translateY(-8px); }
 .icon-button.round.to-queue { background: transparent; color: var(--muted); }
 .icon-button.round.to-queue:hover:not(:disabled) { background: var(--hover); color: var(--text); }
