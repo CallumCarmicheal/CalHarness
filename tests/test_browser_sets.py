@@ -58,6 +58,16 @@ def test_a_card_with_sets(page, client, forge_on, forge):
     page.wait_for_timeout(400)
     card.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sets-made.png")
+    # In a chat that was exported and imported, they are in the card as well, and not below it.
+    here = page.url
+    file = client.call("GET", f"/api/chats/{here.rsplit('/', 1)[1]}/export.json")
+    copy = client.call("POST", "/api/chats/import", file, expect=201)["id"]
+    page.goto(f"{client.base}/#/chat/{copy}")
+    expect(page.get_by_role("button", name="Only the one that failed")).to_have_count(0)  # It is the other chat.
+    expect(side.locator("img[alt^=Made]")).to_have_count(4)
+    expect(page.locator("article img[alt^=Made]")).to_have_count(4)
+    page.goto(here)
+    expect(page.get_by_role("button", name="Only the one that failed")).to_be_visible()
     side.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sets-side.png")
     # No empty bands around a picture that is wider than its column.

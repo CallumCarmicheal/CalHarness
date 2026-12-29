@@ -993,7 +993,7 @@ export function Sidebar({
                         onClick={onMonitor}
                     >
                         <i className={connection.ok ? "on" : ""} />
-                        <span>{connection.text}</span>
+                        <span>{connection.ok ? connection.text : "Not connected"}</span>
                     </button>
                 )}
             </footer>

@@ -81,7 +81,9 @@ def test_first_other_user(page, client):
     page.locator(".rail").get_by_role("button", name="Library").click()
     expect(page.get_by_role("complementary", name="Library")).to_contain_text("Files you attach")
     page.locator(".rail").get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_text("Model server")).to_have_count(0)
+    expect(page.locator(":not(.connection) > :text-is('Model server')")).to_have_count(
+        0
+    )  # The status in the sidebar says it too.
     expect(page.get_by_text("Colours and theme").first).to_be_visible()
     page.wait_for_timeout(300)
     page.screenshot(path=SHOTS / "users-bob-settings.png")

@@ -400,7 +400,7 @@ def brought(client, name: str = "scenery") -> str:
 
 @pytest.mark.parametrize(
     ("name", "to", "model", "high"),
-    [("scenery", "forge", LIVE, 1440), ("versions", "forge-sets", MODEL, 1480), ("mixer", "forge-mixer", MODEL, 1520)],
+    [("scenery", "forge", LIVE, 1440), ("versions", "forge-sets", MODEL, 1860), ("mixer", "forge-mixer", MODEL, 1520)],
 )
 def test_forge(page, client, monkeypatch, name, to, model, high):
     monkeypatch.setitem(fake_lmstudio.LOADED, "fake-good", {"context_length": 65536})

@@ -33,6 +33,7 @@ MESSAGE_KEYS = (
     "created_at",
 )
 MESSAGE_LIMIT = 50_000
+PLUGIN = re.compile(r"[\w.-]{1,60}")
 AGENT_LIMIT = 1000
 Scrub = Callable[[str], str]
 
@@ -69,6 +70,8 @@ def _extras(m: dict) -> list[dict]:
         {
             k: e[k]
             for k in (
+                "plugin",
+                "source",
                 "title",
                 "label",
                 "note",
@@ -116,10 +119,14 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
     out = []
     for e in given if isinstance(given, list) else []:
         if isinstance(e, dict) and isinstance(e.get("images"), list):
+            # Both together say which card of the reply it belongs to.
+            plugin, card = _text(e.get("plugin")) or "", _text(e.get("source"), 300)
+            plugin = plugin if PLUGIN.fullmatch(plugin) else ""
             out.append(
                 {
                     "id": store.new_id(),
-                    "plugin": "",
+                    "plugin": plugin,
+                    **({"source": card} if plugin and card else {}),
                     "status": "done",
                     "title": _text(e.get("title"), 100) or "",
                     "label": _text(e.get("label"), 100) or "",

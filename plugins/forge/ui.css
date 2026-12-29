@@ -207,6 +207,10 @@
 .forge-prompt > .forge-all { margin: 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .forge-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); align-items: start; gap: 12px; margin: 0 6px; }
 .forge-side:not(:has(> :not([hidden]))) { display: none; }
+.forge-side:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+/* Beside each other there is no room for the words and all the buttons in one line. */
+.forge-side .made { flex-wrap: wrap; }
+.forge-side .made > .link:first-child { flex: 1 0 100%; text-align: left; }
 .forge-side > div { min-width: 0; }
 .forge-side > div > .link { max-width: 100%; font-size: var(--small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .forge-side .fold-pictures[aria-expanded="true"] { display: none; }
