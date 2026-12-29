@@ -590,7 +590,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | **Project instructions** (`AGENTS.md` or `CLAUDE.md` of the mount) | Built. Only at the top of a mount |
 | **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
 | **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
-| Sandbox for commands | Missing. A command can do what the user can. On Windows: a restricted account, a container or WSL. This also decides how far auto-approve can go |
+| Sandbox for commands | Missing. A command can do what the user can. Planned with Docker (8zzc). This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Missing, planned (section 9) |
 | Memory across chats | Planned (8c). There: memories of one chat, the Library and the Knowledge Base |
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
@@ -631,6 +631,15 @@ An access control list (ACL), maybe with roles. Today there are two rights for a
 - [ ] Discuss first: which rights are worth having one by one (mounts, commands, tool servers, plugins, models, links to the internet, settings), and whether roles that bundle them are enough.
 - [ ] One place that decides. `RULES` in `users.py` names the right for each route already, so it should grow from there and take the switches of 8zza and `load_by` with it.
 - [ ] Goes together with the audit of who can see what.
+
+### 8zzc. A sandbox for commands (asked for on 29 Dec 2026, not a priority)
+Commands of the model run in a container that only sees the folders of the chat, instead of on the computer itself. The user leans towards Docker.
+- [ ] One Linux container per user, with the user's mounts in it. It starts with the first command, stays up between commands, and stops after a short while without any.
+- [ ] A read-only mount is read-only in there too. Nothing else of the computer can be seen, above all not the data folder of CalHarness or the Docker socket.
+- [ ] An option, off at first: Docker is not needed to run CalHarness. When it is on and Docker does not run, the command fails and says so. It never runs outside instead.
+- To decide: whether it may use the internet, which image and who may change it, limits for memory and CPU, whether installed programs stay, and whether auto-approve may allow more in there. Deleting in a mount still deletes the real file.
+- Commands are then Linux ones, also on Windows, and the model has to be told. Files of Windows are slower in a container.
+- The other way: a WSL distribution of its own. It needs no Docker, but by itself sees all drives and can start Windows programs, so both must be turned off, and there is no simple one per user.
 
 ### 8zr. Encrypted workspaces (asked for on 28 Dec 2026, a stretch goal)
 "Enable encryption" for a workspace, as encrypted shared chats have it (8zg, `server/seal.py`): its data lies encrypted in the database and on the disk, and the browser decrypts it with the password. It costs a lot of speed and work, so first find out whether it is worth it. A very complex refactor, so only later.

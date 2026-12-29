@@ -305,9 +305,9 @@ function tiles(live: Live, card: number | null, only: ProgramUse | undefined): T
             unit: reads.length ? "tok/s" : asked ? "tok/s, this prompt" : "tok/s, last prompt",
             none: live.log
                 ? "No prompt yet"
-                : live.server?.features.includes("log") === false
-                  ? "Not told by the server"
-                  : "Needs LM Studio's log",
+                : live.server?.features.includes("log")
+                  ? "Needs LM Studio's log"
+                  : "Not told by the server",
             sub: readSub
         },
         {

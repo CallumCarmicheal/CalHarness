@@ -1,11 +1,12 @@
 """A chat for README.md with a picture in it: the real model writes the prompt, the real Forge makes the picture. readme_pictures.py then shows it.
 
-Call: python -X utf8 -u scripts/dev/readme_live.py <chat.db to read the addresses and presets from>
+Call: python -X utf8 -u scripts/dev/readme_live.py <chat.db to read the addresses and presets from> [scenery | versions | mixer]
 The app runs with a database of its own. It uses the user's model server, Forge and graphics card, so ask them first. Nothing is loaded or unloaded.
 It does not use the helpers of the tests: their guard rightly keeps every test away from the real programs.
-The chat goes to test-output/readme/scenery.zip."""
+The chat goes to test-output/readme/<name>.zip."""
 
 import json
+import re
 import secrets
 import socket
 import sqlite3
@@ -24,7 +25,26 @@ sys.path.insert(0, str(ROOT))
 from server.app import create_app
 from server.config import Config
 
-ASKED = "Write me an image prompt for a desktop picture in 4:3: rain clearing over a mountain lake at sunset. Only the scenery, with nobody in it."
+# For each: the title of the chat, what is asked, and the button that makes the pictures.
+CHATS = {
+    "scenery": (
+        "Rain over the lake",
+        "Write me an image prompt for a desktop picture in 4:3: rain clearing over a mountain lake at sunset. Only the scenery, with nobody in it.",
+        re.compile("^Generate$"),
+    ),
+    "versions": (
+        "One lake, four times",
+        "Write me one image prompt of a mountain lake with pine trees, only the scenery with nobody in it. Put four sets into the same block: clear sunset, thunderstorm, winter with snow, and a starry night. Keep the prompt short, and change only what each one needs.",
+        re.compile("^Generate all"),
+    ),
+    "mixer": (
+        "Cabin by the lake",
+        "Make me a prompt mixer for a wooden cabin by a mountain lake, only the scenery with nobody in it. I want to pick the season, the time of day, the weather and the camera angle, with four short options each that go with each other.",
+        re.compile("^Generate$"),
+    ),
+}
+NAME = sys.argv[2] if len(sys.argv) > 2 else "scenery"
+TITLE, ASKED, BUTTON = CHATS[NAME]
 WIDTH, HEIGHT = 1472, 1104
 EMPTY = "person, people, human, figure, silhouette, animal, bird, boat, building, vehicle, text, watermark, signature"
 
@@ -86,7 +106,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
         model = next(m["id"] for m in call("GET", "/api/status")["models"] if m["loaded"])
         print("model:", model)
         call("PATCH", "/api/settings", {"default_model": model})
-        chat = call("POST", "/api/chats", {"title": "Rain over the lake", "model": model})["id"]
+        chat = call("POST", "/api/chats", {"title": TITLE, "model": model})["id"]
         message = call("POST", f"/api/chats/{chat}/send", {"text": ASKED})["message_id"]
         began = time.time()
         while call("GET", f"/api/chats/{chat}")["running"]:
@@ -105,16 +125,20 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
             page = browser.new_page(viewport={"width": 1440, "height": 1100})
             page.context.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in http.cookies.jar])
             page.goto(f"{base}/#/chat/{chat}")
-            page.get_by_role("button", name="Generate", exact=True).first.click(timeout=15_000)
+            page.get_by_role("button", name=BUTTON).first.click(timeout=15_000)
             page.wait_for_timeout(2000)
-            page.screenshot(path=out / "pressed.png")
+            page.screenshot(path=out / f"{NAME}-pressed.png")
             browser.close()
-        while (extra := message_now(chat, message)["extras"][-1])["status"] == "running":
+        extras = message_now(chat, message)["extras"]
+        while any(e["status"] == "running" for e in extras):
             time.sleep(0.5)
-        print(extra["status"], extra.get("error"), json.dumps(extra.get("data"))[:500])
-        (out / "scenery.png").write_bytes(http.get(extra["images"][0]).content)
+            extras = message_now(chat, message)["extras"]
+        pictures = [url for e in extras for url in e["images"]]
+        print([(e["status"], e.get("label"), e.get("note")) for e in extras], len(pictures), "pictures")
+        for n, url in enumerate(pictures, 1):
+            (out / f"{NAME}-{n}.png").write_bytes(http.get(url).content)
         answer = http.post(f"/api/chats/{chat}/export", json={"pack": True})
-        (out / "scenery.zip").write_bytes(answer.content)
+        (out / f"{NAME}.zip").write_bytes(answer.content)
         print("zip:", len(answer.content))
     finally:
         server.should_exit = True

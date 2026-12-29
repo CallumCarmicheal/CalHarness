@@ -3096,7 +3096,7 @@ export function App() {
                                 connection={
                                     status && {
                                         ok: status.connected,
-                                        text: status.connected ? "LM Studio" : "LM Studio is not connected"
+                                        text: status.connected ? "Model server" : "Model server is not connected"
                                     }
                                 }
                                 onOpen={(id, message) => {
