@@ -683,6 +683,8 @@ export interface ModelServer {
     /** What it can do, see server/providers/base.py. */
     features: ("load" | "at_use" | "log" | "timings" | "thinks" | "slots")[];
     load_options: string[];
+    /** A build that adds to the API of the usual one. */
+    patched?: boolean;
     /** Whether it can do more shows once a model is loaded. */
     unsure?: boolean;
 }

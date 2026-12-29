@@ -203,6 +203,7 @@ class Provider(ABC):
     load_options: tuple[str, ...] = ()  # What `load` takes, of the options in models.py.
     programs: tuple[str, ...] = ()  # Names of its processes, for the monitor.
     start = "Start its local server."  # What to do when nothing answers.
+    patched = False  # A build that adds to the API of the usual one. Only the settings tell them apart.
     unsure = False  # Whether it can do more than `features` shows only later, for Strata once a model is loaded.
 
     def __init__(self, client: httpx2.AsyncClient, url: str, token: str):

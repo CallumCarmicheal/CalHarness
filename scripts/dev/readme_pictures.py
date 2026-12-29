@@ -243,7 +243,7 @@ def measured() -> dict:
                 "cpu": near(17, 4) if busy else near(5, 2),
                 "ram": near(27.4, 0.2) * GB,
                 "disk": (near(40, 9) if read else near(1.5, 0.6)) * 1024**2,
-                "programs": {"Strata Patched": [19.6 * GB, 5.8 * GB], "CalHarness": [None, 0.2 * GB]},
+                "programs": {"Strata": [19.6 * GB, 5.8 * GB], "CalHarness": [None, 0.2 * GB]},
             }
         )
 
@@ -285,9 +285,9 @@ def measured() -> dict:
         "cache": None,
         "log": True,
         "others": False,
-        "server": {"id": "strata", "name": "Strata Patched", "features": ["load", "timings", "thinks", "slots"], "load_options": []},
+        "server": {"id": "strata", "name": "Strata", "features": ["load", "timings", "thinks", "slots"], "load_options": []},
         "programs": [
-            program("Strata Patched", 19.6, 5.8, 2, True),
+            program("Strata", 19.6, 5.8, 2, True),
             program("CalHarness", None, 0.2, 2, True),
             program("Firefox", 0.6, 3.9, 14),
             program("Visual Studio Code", 0.3, 2.1, 11),

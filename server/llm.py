@@ -63,6 +63,7 @@ class LLM:
                 "name": p.name,
                 "features": sorted(p.features),
                 "load_options": list(p.load_options),
+                "patched": p.patched,
                 "unsure": p.unsure,
             }
             if p

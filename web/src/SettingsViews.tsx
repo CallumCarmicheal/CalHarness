@@ -1241,7 +1241,7 @@ function ServerExtras({ log }: { log: boolean }) {
     }
 
     const { there, missing } = extrasOf(status);
-    const { id, name } = status.server;
+    const { id, name, patched } = status.server;
     const known = id !== "standard";
 
     return (
@@ -1249,7 +1249,7 @@ function ServerExtras({ log }: { log: boolean }) {
             <Icon name={known ? "check" : "info"} size={16} />
             <p>
                 {known
-                    ? `Enhanced features enabled: ${name} discovered`
+                    ? `Enhanced features enabled: ${name}${patched ? " Patched" : ""} discovered`
                     : "Enhanced features not available with this server"}
                 {there.length > 0 && <small>Available: {there.join(", ")}.</small>}
                 {missing.length > 0 && (

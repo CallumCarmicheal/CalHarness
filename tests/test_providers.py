@@ -64,6 +64,7 @@ def test_who_answers_is_found_out_and_what_it_can_do(client, strata):
         "features": ["load", "timings"],
         "load_options": [],
         "unsure": False,
+        "patched": False,
     }
     small, *rest = status["models"]
     assert (
@@ -123,13 +124,14 @@ def test_the_patched_strata_is_told_apart(strata, app):
             state.update({"reasoning": reasoning} if reasoning else {})
             await llm.models(url)
             llm.provider._state = 0.0, {}
-            seen.append((llm.provider.name, llm.provider.unsure, llm.can(THINKS) and llm.can(SLOTS)))
+            assert llm.provider.name == "Strata"  # In every message, whichever build it is.
+            seen.append((llm.provider.patched, llm.provider.unsure, llm.can(THINKS) and llm.can(SLOTS)))
         assert llm.can(TIMINGS) and llm.can(LOAD)
         return seen
 
     first, *rest = ask(look)
-    assert first == ("Strata", app, False)  # Without its app, the one model is listed all the time.
-    assert rest == [("Strata Patched", False, True)] * 2
+    assert first == (False, app, False)  # Without its app, the one model is listed all the time.
+    assert rest == [(True, False, True)] * 2
 
 
 def test_strata_without_its_app_has_one_model(strata):
@@ -196,6 +198,7 @@ def test_another_server_can_chat_and_nothing_else(client):
             "features": [],
             "load_options": [],
             "unsure": False,
+            "patched": False,
         } and [m["id"] for m in status["models"]] == ["fake-good"]
         assert status["told"] == {"timing": False, "others": False}
         chat = client.new_chat("")

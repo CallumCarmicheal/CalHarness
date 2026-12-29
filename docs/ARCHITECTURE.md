@@ -241,7 +241,7 @@ A model server only recognises calls of tools it was told of. With tools on dema
 - Strata: the desktop app is read and told through `/api/native` (models on the disk, load, unload), `strata serve` through `/v1/status`, `/v1/load` and `/v1/unload`.
   Its port per model is never used, as that changes with every load. `return_progress` asks for the progress of the prompt. It does not come yet when
   Strata runs several requests at once (0.2.44); its answer then only has the speeds, at the end. A context length cannot be chosen when loading.
-- **Strata Patched** is the user's build (branch `crc`), whose API has more: `reasoning.can_disable` at each model (`THINKS`) and the progress of each request when several run (`SLOTS`).
+- **The patched Strata** is the user's build (branch `crc`). Only the settings call it "Strata Patched", messages just say Strata. Its API has more: `reasoning.can_disable` at each model (`THINKS`) and the progress of each request when several run (`SLOTS`).
   It does not name itself, so `_tell_apart` goes by `reasoning` at a model or `vramTargetGiB` at an instance, which the original does not have. That shows once a model is loaded; until then it is `unsure`.
   When the patch adds more to the API: a feature in `base.py`, its name in `ADDED`, a line in `extrasOf`.
 

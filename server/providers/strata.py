@@ -3,7 +3,7 @@
 The app lists what is installed, loads and unloads at /api/native, the address its own page uses. A program on this computer may use it too, a
 web page may not. `strata serve` has one model and /v1/load and /v1/unload. Both tell in the answer how far the prompt was read, and timings.
 
-"Strata Patched" is the user's own build (branch `crc`), which adds to the API: `reasoning.can_disable` at each model, and the progress of every request
+The patched one is the user's own build (branch `crc`), which adds to the API: `reasoning.can_disable` at each model, and the progress of every request
 when several run at once. It does not say its name, so it is known by what only it has, and that shows once a model is loaded.
 """
 
@@ -20,7 +20,6 @@ import httpx2
 from .base import LOAD, SLOTS, THINKS, TIMINGS, LLMError, Provider, error_text, numbers
 
 APP = "/api/native"
-PATCHED = "Strata Patched"
 ADDED = frozenset({THINKS, SLOTS})
 KEEP = 1.5  # Seconds that an answer of the app counts. It is large, and several ask for it at once.
 
@@ -79,13 +78,13 @@ class Strata(Provider):
 
     def _tell_apart(self, entries: list[dict[str, Any]], state: dict[str, Any]) -> None:
         """Once it was seen to be the patched one, it stays that, also with nothing loaded."""
-        if self.name != PATCHED:
+        if not self.patched:
             running = [i for i in state.get("instances") or [] if isinstance(i, dict)]
             if any(isinstance(e.get("reasoning"), dict) for e in entries) or any("vramTargetGiB" in i for i in running):
-                self.name, self.unsure = PATCHED, False
+                self.patched, self.unsure = True, False
             elif entries:
                 self.unsure = False
-        self.features = Strata.features | (ADDED if self.name == PATCHED else frozenset())
+        self.features = Strata.features | (ADDED if self.patched else frozenset())
 
     @staticmethod
     def _can_skip(entry: dict[str, Any]) -> bool:
