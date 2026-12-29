@@ -5,7 +5,8 @@ import { Icon } from "./icons";
 import { LiveView } from "./LiveBlock";
 import { LookContext } from "./look";
 import { findBlock } from "./SidePanel";
-import type { Chat, Message } from "./types";
+import { onLockedElsewhere } from "./locking";
+import type { Chat, Message, Workspace } from "./types";
 import { Confirm, IconButton, useMedia, type ConfirmRequest } from "./ui";
 import { askToOpen, NOT_OPENED, webAddress } from "./webLink";
 
@@ -31,6 +32,29 @@ export function LivePage({ chat, message, block }: { chat: string; message: stri
             setProblem(e.message)
         );
     }, [chat]);
+
+    // This tab has no list of workspaces, so it asks whether that of the chat is still open.
+    const place = state?.chat.workspace_id;
+
+    useEffect(() => {
+        if (!place) {
+            return;
+        }
+
+        const look = () =>
+            void api<{ workspaces: Workspace[] }>("GET", "/workspaces").then(
+                ({ workspaces }) => workspaces.find((w) => w.id === place)?.locked && location.reload(),
+                () => {}
+            );
+
+        const timer = window.setInterval(look, 30_000);
+        const stop = onLockedElsewhere(look);
+
+        return () => {
+            clearInterval(timer);
+            stop();
+        };
+    }, [place]);
 
     useEffect(() => {
         if (state) {

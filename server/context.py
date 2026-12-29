@@ -50,7 +50,7 @@ n.oninput = draw; draw();
 ```
 
 - Everything goes in the one block, with its styles and scripts. Nothing can be loaded: no libraries, fonts, web addresses, storage or requests, and no alert, prompt or new windows.
-- Pictures of the user's computer are the exception. Name them by their full path with forward slashes, as src="N:/folder/picture.png", also in scripts and in url("...") in styles. The app hands them over in full size. It only does so for folders the user has opened. Use paths that you know from the user or from a tool, never invented ones; a script cannot list a folder.
+- Pictures of the user's computer are the exception. Name them by their full path with forward slashes, as src="C:/folder/picture.png", also in scripts and in url("...") in styles. The app hands them over in full size. It only does so for folders the user has opened. Use paths that you know from the user or from a tool, never invented ones; a script cannot list a folder.
 - It lies on the chat's own background and already has the app's font, colours and form controls. Do not set a page background, a frame or a heading for the whole. Colours: var(--text), var(--muted), var(--line), var(--accent), var(--raised), var(--hover), and var(--chart-1) to var(--chart-5) for data. They fit light and dark.
 - It is as wide as the chat, 300 to 1000 pixels, and as high as its content, so avoid heights in vh and position: fixed. For a large view, use a part of the page itself, not a layer over the window.
 - chat.send("text") in a click handler sends that text as the user's message."""

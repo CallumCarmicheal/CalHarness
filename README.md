@@ -14,7 +14,7 @@ It started as a chat window that showed exactly what the model gets to read. A l
 
 You need [Python 3.11](https://www.python.org/downloads/) or newer and a running model server.
 
-1. Download a release and unpack it into its own folder.
+1. Download a [release](https://github.com/CallumCarmicheal/CalHarness/releases) and unpack it into its own folder.
 2. Double-click `start-web.bat` for the browser or `start-terminal.bat` for the terminal. On Linux and macOS, run `sh start-web.sh` or `sh calharness.sh`.
 3. Open <http://127.0.0.1:8765> if it does not open by itself. It asks for a name, a password and the address of the model server.
 

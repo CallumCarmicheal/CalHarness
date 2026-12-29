@@ -668,8 +668,9 @@ export function UserButton({
     onError
 }: {
     workspace?: Workspace;
-    onSettings: () => void;
-    onAdmin: () => void;
+    /** Missing on the page that asks for a password. */
+    onSettings?: () => void;
+    onAdmin?: () => void;
     onError: (e: unknown) => void;
 }) {
     const me = useMe();
@@ -679,8 +680,8 @@ export function UserButton({
 
     const items: MenuItem[] = [
         { heading: loginOf(me) },
-        { label: "Your account", icon: "user", onSelect: onSettings },
-        ...(me.admin ? [{ label: "Admin center", icon: "shield" as const, onSelect: onAdmin }] : []),
+        ...(onSettings ? [{ label: "Your account", icon: "user" as const, onSelect: onSettings }] : []),
+        ...(me.admin && onAdmin ? [{ label: "Admin center", icon: "shield" as const, onSelect: onAdmin }] : []),
         ...(me.looking
             ? []
             : [
@@ -695,7 +696,7 @@ export function UserButton({
                       icon: "branch" as const,
                       onSelect: () => go()
                   },
-                  ...(me.admin
+                  ...(me.admin && onAdmin
                       ? [
                             {
                                 label: "Add a user…",

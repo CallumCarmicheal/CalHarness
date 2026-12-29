@@ -228,18 +228,51 @@ def test_a_locked_workspace(page, client):
     expect(page.get_by_role("button", name="Change or remove the password")).to_be_visible()
     page.screenshot(path=SHOTS / "workspace-password.png")
     page.get_by_role("button", name="Close", exact=True).click()
-    page.locator(".workspace-button").click()
-    page.get_by_role("menuitem", name="Lock it now").click()
-    expect(page.get_by_role("heading", name="Home has a password")).to_be_visible()
+    # A draft from before there was a password, a search at the side, and a second tab.
+    page.evaluate("chat => sessionStorage.setItem(`draft:${chat}`, 'an old secret')", chat)
     side = page.get_by_role("navigation", name="Chats")
-    expect(side.locator("li")).to_have_count(0)
-    expect(page.locator("#composer")).to_have_count(0)
+    second = page.context.new_page()
+    second.goto(client.base)
+    for tab in (page, second):
+        tab.get_by_role("searchbox").first.fill("secret")
+        expect(tab.get_by_text("a secret").first).to_be_visible()
+    page.locator(".workspace-button").click()
+    with page.expect_event("load"):  # Loaded anew, so nothing is left in its memory either.
+        page.get_by_role("menuitem", name="Lock it now").click()
+    for tab in (page, second):
+        expect(tab.get_by_role("heading", name="Home has a password")).to_be_visible()
+        for gone in (".app", ".topbar", ".rail", "nav", "#composer", "dialog"):
+            expect(tab.locator(gone)).to_have_count(0)
+        kept = tab.evaluate(
+            "document.documentElement.outerHTML + document.title + location + JSON.stringify([{...localStorage}, {...sessionStorage}])"
+        )
+        assert "secret" not in kept and chat not in kept
+    second.close()
     page.screenshot(path=SHOTS / "workspace-locked.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "workspace-locked-phone.png")
+    page.emulate_media(color_scheme="light")
+    page.set_viewport_size({"width": 1500, "height": 950})
+    # Keys that open something do nothing here.
+    page.keyboard.press("Control+p")
+    expect(page.locator("dialog")).to_have_count(0)
+    # The page with all workspaces has neither side.
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(page.get_by_role("article", name="Home")).to_be_visible()
+    for gone in ("nav", ".rail", ".sidebar"):
+        expect(page.locator(gone)).to_have_count(0)
+    page.wait_for_timeout(500)
+    page.screenshot(path=SHOTS / "workspace-locked-all.png")
+    page.locator(".place-open").click()
     page.get_by_label("Password of Home").fill("pw")
     page.get_by_role("button", name="Open", exact=True).click()
     expect(side.get_by_role("button", name="a secret", exact=True)).to_be_visible()
     expect(page.locator("#composer")).to_be_visible()
     assert not page.evaluate("fetch('/api/workspaces').then(r => r.json())")["workspaces"][0]["locked"]
+    side.get_by_role("button", name="a secret", exact=True).click()
+    expect(page.locator("#composer")).to_have_value("an old secret")  # The server kept it.
 
 
 def test_the_menu_of_the_first_user(page, client):

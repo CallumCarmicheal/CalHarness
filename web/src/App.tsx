@@ -55,9 +55,8 @@ import { AccessButton, ApprovalButton } from "./Access";
 import { PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
-import { dropDrafts } from "./drafts";
 import { usePresence } from "./presence";
-import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe } from "./Users";
+import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe, UserButton } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { WebButton } from "./WebAccess";
@@ -125,6 +124,7 @@ import {
 } from "./tags";
 import { markFor, readSeen, saveSeen, seenIn, type Mark } from "./unread";
 import { useChat } from "./useChat";
+import { chatBefore, forget, forgetChatBefore, onLockedElsewhere, startAnew, tellLocked } from "./locking";
 import { Unfinished } from "./Unfinished";
 import { Welcome } from "./Welcome";
 import { WorkspaceHome, workspaceUsed } from "./WorkspaceHome";
@@ -446,7 +446,9 @@ export function App() {
     });
 
     // A chat whose workspace was locked, by its own time or elsewhere. It opens again with the password.
-    const waiting = useRef<string | null>(null);
+    const waiting = useRef<string | null>(chatBefore());
+
+    useEffect(forgetChatBefore, []);
 
     const shut = (id: string) => {
         if (cover === "workspaces") {
@@ -491,13 +493,48 @@ export function App() {
         return () => clearTimeout(timer);
     }, [workspaces, loadChats, loadWorkspaces]);
 
+    useEffect(
+        () =>
+            onLockedElsewhere(() => {
+                loadWorkspaces();
+                loadChats();
+            }),
+        [loadChats, loadWorkspaces]
+    );
+
+    /** The workspaces that were open in this page, and where each chat was seen. */
+    const wasOpen = useRef(new Set<string>());
+    const seenIds = useRef(new Map<string, string>());
+
+    useEffect(() => {
+        for (const c of chats) {
+            seenIds.current.set(c.id, c.workspace_id);
+        }
+    }, [chats]);
+
     useEffect(() => {
         for (const w of workspaces) {
-            if (w.locked) {
-                dropDrafts(w.id);
+            if (!w.locked) {
+                wasOpen.current.add(w.id);
+            } else if (wasOpen.current.delete(w.id)) {
+                const its = [...seenIds.current].filter(([, place]) => place === w.id).map(([id]) => id);
+
+                tellLocked();
+                void (w.id === workspace?.id ? startAnew(w.id, its, () => waiting.current) : forget(w.id, its));
             }
         }
     }, [workspaces]);
+
+    const shutOut = !!workspace?.locked && cover !== "workspaces";
+
+    // What a key opens would come up behind the password otherwise.
+    useEffect(() => {
+        if (shutOut) {
+            setPalette(null);
+            setAllSettings(null);
+            setPlacing(null);
+        }
+    }, [shutOut, palette, allSettings, placing]);
 
     const soon =
         !!workspace &&
@@ -3063,12 +3100,47 @@ export function App() {
         ];
     };
 
+    // Nothing else is on the page, so that nothing of it can be found there.
+    if (shutOut) {
+        return (
+            <ContextMenus>
+                <main className="shut">
+                    <Unlock
+                        key={workspace.id}
+                        workspace={workspace}
+                        onCancel={places.home}
+                        onOpen={() => {
+                            loadWorkspaces();
+                            loadChats();
+
+                            if (waiting.current) {
+                                open(waiting.current);
+                            }
+
+                            waiting.current = null;
+                        }}
+                    />
+                    <UserButton onError={fail} />
+                </main>
+                {notice && (
+                    <div className="toast" role="alert">
+                        {notice}
+                        <IconButton icon="close" label="Dismiss" onClick={() => setNotice(null)} />
+                    </div>
+                )}
+            </ContextMenus>
+        );
+    }
+
+    /** All workspaces, while the last one is locked. */
+    const alone = !!workspace?.locked;
+
     return (
         <LookPlaceContext.Provider value={lookPlace}>
             <LookContext.Provider value={lookForScripts}>
                 <ContextMenus>
-                    <div className={`app ${sidebarOpen ? "" : "no-sidebar"}`}>
-                        {sidebarOpen && (
+                    <div className={`app ${alone ? "alone" : sidebarOpen ? "" : "no-sidebar"}`}>
+                        {sidebarOpen && !alone && (
                             <Sidebar
                                 workspaces={workspaces}
                                 workspace={workspace}
@@ -3133,7 +3205,7 @@ export function App() {
                                 onDelete={removeChat}
                             />
                         )}
-                        {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
+                        {sidebarOpen && !alone && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
                         {cover === "texts" && me.admin && ownTexts ? (
                             <OwnTexts
                                 key={JSON.stringify(ownTexts)}
@@ -3183,7 +3255,7 @@ export function App() {
                                         setPlacing("settings");
                                     }}
                                     onShare={(w) => places.share("workspace", w.id, w.name)}
-                                    onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)}
+                                    onChats={sidebarOpen || alone ? undefined : () => setSidebarOpen(true)}
                                 />
                             </div>
                         ) : cover === "pictures" ? (
@@ -3643,54 +3715,25 @@ export function App() {
                                                                                                     }
                                                                                                 />
                                                                                             )}
-                                                                                        {!chatId &&
-                                                                                        workspace?.locked ? (
-                                                                                            <Unlock
-                                                                                                key={workspace.id}
-                                                                                                workspace={workspace}
-                                                                                                onCancel={places.home}
-                                                                                                onOpen={() => {
-                                                                                                    loadWorkspaces();
-                                                                                                    loadChats();
-
-                                                                                                    if (
-                                                                                                        waiting.current
-                                                                                                    ) {
-                                                                                                        open(
-                                                                                                            waiting.current
-                                                                                                        );
-                                                                                                    }
-
-                                                                                                    waiting.current =
-                                                                                                        null;
-                                                                                                }}
+                                                                                        {!path.length && !loading && (
+                                                                                            <Welcome
+                                                                                                temporary={temporary}
+                                                                                                chats={chats.filter(
+                                                                                                    (c) =>
+                                                                                                        !workspace ||
+                                                                                                        c.workspace_id ===
+                                                                                                            workspace.id
+                                                                                                )}
+                                                                                                model={
+                                                                                                    status?.connected
+                                                                                                        ? activeModel
+                                                                                                        : undefined
+                                                                                                }
+                                                                                                onPick={composerText}
+                                                                                                onOpen={(id) =>
+                                                                                                    void openHit(id)
+                                                                                                }
                                                                                             />
-                                                                                        ) : (
-                                                                                            !path.length &&
-                                                                                            !loading && (
-                                                                                                <Welcome
-                                                                                                    temporary={
-                                                                                                        temporary
-                                                                                                    }
-                                                                                                    chats={chats.filter(
-                                                                                                        (c) =>
-                                                                                                            !workspace ||
-                                                                                                            c.workspace_id ===
-                                                                                                                workspace.id
-                                                                                                    )}
-                                                                                                    model={
-                                                                                                        status?.connected
-                                                                                                            ? activeModel
-                                                                                                            : undefined
-                                                                                                    }
-                                                                                                    onPick={
-                                                                                                        composerText
-                                                                                                    }
-                                                                                                    onOpen={(id) =>
-                                                                                                        void openHit(id)
-                                                                                                    }
-                                                                                                />
-                                                                                            )
                                                                                         )}
                                                                                     </div>
                                                                                 </div>
@@ -3807,14 +3850,11 @@ export function App() {
                                                                                         onOpen={() => setView("queue")}
                                                                                     />
                                                                                 )}
-                                                                                {!mayWrite ||
-                                                                                (!chatId && workspace?.locked) ? (
+                                                                                {!mayWrite ? (
                                                                                     <p className="no-writing">
-                                                                                        {workspace?.locked
-                                                                                            ? ""
-                                                                                            : chatId
-                                                                                              ? "You can read this chat, but not write in it."
-                                                                                              : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}
+                                                                                        {chatId
+                                                                                            ? "You can read this chat, but not write in it."
+                                                                                            : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}
                                                                                     </p>
                                                                                 ) : (
                                                                                     <Composer
@@ -4352,58 +4392,64 @@ export function App() {
                                 {agentsList(() => showAgents())}
                             </AgentsDrop>
                         )}
-                        <Rail
-                            rewriting={!!state?.chat.rewrite}
-                            agents={
-                                family && agents.length && !cover
-                                    ? { count: agents.length, busy: agents.some((a) => a.running), onHover: peekAgents }
-                                    : null
-                            }
-                            work={work}
-                            made={
-                                !(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview)
-                                    ? "none"
-                                    : path.some((m) => m.extras?.some((e) => e.status === "running"))
-                                      ? "working"
-                                      : "there"
-                            }
-                            aside={!!aside}
-                            notes={state?.compacting ? "writing" : notesAt ? "there" : "none"}
-                            queued={state?.queue.length ?? 0}
-                            monitor={cover === "monitor"}
-                            onMonitor={toggleMonitor}
-                            view={view === "visual" && !panelBlock ? null : view}
-                            visual={!!anyBlock}
-                            onView={(v) => {
-                                if (cover) {
-                                    open(chatId);
-                                    setView(v ?? view);
-                                } else {
-                                    setView(v);
+                        {!alone && (
+                            <Rail
+                                rewriting={!!state?.chat.rewrite}
+                                agents={
+                                    family && agents.length && !cover
+                                        ? {
+                                              count: agents.length,
+                                              busy: agents.some((a) => a.running),
+                                              onHover: peekAgents
+                                          }
+                                        : null
                                 }
-                            }}
-                            onVisual={() => {
-                                if (cover) {
-                                    open(chatId);
+                                work={work}
+                                made={
+                                    !(chatPlugins ?? plugins)?.plugins.some((p) => p.ready && p.overview)
+                                        ? "none"
+                                        : path.some((m) => m.extras?.some((e) => e.status === "running"))
+                                          ? "working"
+                                          : "there"
                                 }
+                                aside={!!aside}
+                                notes={state?.compacting ? "writing" : notesAt ? "there" : "none"}
+                                queued={state?.queue.length ?? 0}
+                                monitor={cover === "monitor"}
+                                onMonitor={toggleMonitor}
+                                view={view === "visual" && !panelBlock ? null : view}
+                                visual={!!anyBlock}
+                                onView={(v) => {
+                                    if (cover) {
+                                        open(chatId);
+                                        setView(v ?? view);
+                                    } else {
+                                        setView(v);
+                                    }
+                                }}
+                                onVisual={() => {
+                                    if (cover) {
+                                        open(chatId);
+                                    }
 
-                                setView("visual");
-                            }}
-                            onSettings={() => {
-                                if (docked) {
-                                    setView(null);
-                                } else {
-                                    openSettings();
-                                }
-                            }}
-                            onPalette={() => openPalette(">")}
-                        />
+                                    setView("visual");
+                                }}
+                                onSettings={() => {
+                                    if (docked) {
+                                        setView(null);
+                                    } else {
+                                        openSettings();
+                                    }
+                                }}
+                                onPalette={() => openPalette(">")}
+                            />
+                        )}
 
                         <PictureToolsContext.Provider value={pictureTools}>
                             <PictureViewer
                                 own
                                 acts={pictureActs}
-                                attachable={mayWrite && !workspace?.locked}
+                                attachable={mayWrite && !alone}
                                 onLeave={backToChat}
                                 made={madeAll}
                                 onEdit={edits?.edit}

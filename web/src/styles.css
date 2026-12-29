@@ -100,6 +100,8 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .app { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr) 46px; height: 100dvh; background: var(--side); }
 .app.no-sidebar { grid-template-columns: minmax(0, 1fr) 46px; }
 .app.no-sidebar .stage { margin-left: 8px; }
+.app.alone { grid-template-columns: minmax(0, 1fr); }
+.app.alone .stage { margin: 0; }
 .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-bottom: 8px; }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 50px 0 8px; }
 .rail .icon-button { padding: 8px; }
@@ -2001,6 +2003,9 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .unlock input { flex: 1; }
 .unlock { display: grid; justify-items: center; gap: 14px; margin: 18vh auto 0; }
 .unlock h2 { margin: 0; }
+.shut { display: grid; grid-template-rows: 1fr auto; justify-items: center; height: 100dvh; padding: 16px; text-align: center; background: var(--bg); }
+.shut > .unlock { align-self: center; margin: 0; }
+.shut > .user-button { width: auto; text-align: left; }
 .unlock > svg { color: var(--muted); }
 .people { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .people li:not(.hint) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 10px; }

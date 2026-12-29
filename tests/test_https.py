@@ -157,6 +157,9 @@ def test_without_it_nothing_changes(door):
 
 
 def test_the_settings(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("")
+    monkeypatch.setenv("CALHARNESS_ENV", str(tmp_path / ".env"))  # Not the one of whoever runs the tests.
+
     def config(**given):
         for key in (
             "HOST",

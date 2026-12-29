@@ -11,7 +11,7 @@ const NEW = "new";
 const held = new Map<string, Map<string, Draft>>();
 const loaded = new Map<string, Promise<void>>();
 
-const waiting = new Map<string, { timer: number; save: (last?: boolean) => void }>();
+const waiting = new Map<string, { timer: number; save: (last?: boolean) => Promise<unknown> }>();
 
 const of = (workspace: string) => held.get(workspace) ?? held.set(workspace, new Map()).get(workspace)!;
 
@@ -66,7 +66,7 @@ export function holdDraft(workspace: string, chat: string | null, draft: Draft, 
         clearTimeout(waiting.get(key)?.timer);
         waiting.delete(key);
 
-        void fetch(`/api/workspaces/${workspace}/drafts`, {
+        return fetch(`/api/workspaces/${workspace}/drafts`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ chat, ...draft }),
@@ -77,17 +77,14 @@ export function holdDraft(workspace: string, chat: string | null, draft: Draft, 
     waiting.set(key, { save, timer: window.setTimeout(save, 800) });
 }
 
-export const flushDrafts = (last?: boolean) => {
-    // Saving takes one out of the map, so this goes through a copy.
-    // oxlint-disable-next-line unicorn/no-useless-spread
-    for (const { save } of [...waiting.values()]) {
-        save(last);
-    }
-};
+/** Saving takes one out of the map, so this goes through a copy. */
+export const flushDrafts = (last?: boolean) => Promise.all([...waiting.values()].map(({ save }) => save(last)));
 
 /** Its password is needed again. */
-export function dropDrafts(workspace: string) {
-    flushDrafts();
+export function dropDrafts(workspace: string): Promise<unknown> {
+    const saved = flushDrafts();
+
     held.delete(workspace);
     loaded.delete(workspace);
+    return saved;
 }

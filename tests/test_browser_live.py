@@ -63,6 +63,27 @@ def test_a_live_block_works_and_looks_like_the_page(page, client):
     finished(page, "You said: I chose 6")
 
 
+def test_a_live_view_in_its_own_tab_goes_when_the_workspace_is_locked(page, client):
+    show(page, client, CLOCK)
+    work = client.call("GET", "/api/workspaces")["workspaces"][0]["id"]
+    page.evaluate(
+        "work => fetch(`/api/workspaces/${work}/password`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'pw' }) })",
+        work,
+    )
+    page.reload()
+    with page.context.expect_page() as opened:
+        last(page).get_by_role("button", name="Open in a new tab").click()
+    view = opened.value
+    expect(view.locator(".live-page")).to_be_visible()
+    # The first tab locks it, and tells this one.
+    page.locator(".workspace-button").click()
+    page.get_by_role("menuitem", name="Lock it now").click()
+    expect(page.get_by_label("Password of Home")).to_be_visible()
+    expect(view.get_by_role("alert")).to_be_visible()
+    expect(view.locator(".live-page")).to_have_count(0)
+    assert "Polygon" not in view.content()
+
+
 def test_a_send_that_is_not_certain_goes_to_the_message_box(page, client):
     frame = show(page, client, "```html-live\n<button onclick=\"chat.send('a guess')\">Go</button>\n```")
     page.locator("#composer").press("End")

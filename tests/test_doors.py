@@ -159,6 +159,9 @@ def test_without_a_ticket_nobody_gets_in(door):
 
 
 def test_the_env_file(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("")
+    monkeypatch.setenv("CALHARNESS_ENV", str(tmp_path / ".env"))  # Not the one of whoever runs the tests.
+
     def config(**given):
         for key in ("HOST", "HTTP_HOST", "HTTPS_HOST", "AUTO_LOGIN", "AUTO_LOGIN_USER", "AUTO_LOGIN_USER_ID"):
             monkeypatch.setenv(f"CALHARNESS_{key}", given.get(key, ""))
