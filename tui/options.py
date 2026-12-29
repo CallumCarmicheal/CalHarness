@@ -44,6 +44,12 @@ CHOICES: dict[str, tuple[str, Any, Any, str]] = {
         "List at the other side, with the Library, images, sub-agents and tasks. auto: in a very wide window",
     ),
     "page_links": ("Layout", True, bool, "Library and Images at the right end of the first line"),
+    "library_sort": (
+        "Layout",
+        "own",
+        ["own", "newest", "oldest"],
+        "What the Library goes by: your own order, or when something was last changed",
+    ),
     "text_width": ("Layout", 110, (40, 400), "Widest a line of the chat gets"),
     "align": ("Layout", "left", ["left", "centre"], "Where the chat stands in a wide window"),
     "spacing": ("Layout", "roomy", ["compact", "roomy"], "Room between messages"),
@@ -215,6 +221,13 @@ class Options:
             raise ValueError(f"{CHOICES[key][3]} cannot be {value!r}")
         self.values[key] = good
         self.save()
+
+    def keep(self, key: str, value: Any) -> None:
+        """For what is chosen in passing: without a file it is only for now."""
+        try:
+            self.set(key, value)
+        except OSError:
+            self.values[key] = value
 
     def save(self) -> None:
         if self.broken:

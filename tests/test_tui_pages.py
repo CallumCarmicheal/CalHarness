@@ -257,6 +257,58 @@ def test_everything_by_mouse(client):
     assert "todo.txt" not in items(client)
 
 
+def test_the_library_by_date(client):
+    shelf(client)
+    client.call("POST", "/api/library/folders", {"path": "Empty"})
+    client.call("POST", "/api/library", {"name": "last.txt", "folder": "", "text": "last"})
+
+    def names(s: Screen) -> list[str]:
+        return [w if k == "folder" else w["path"] for k, w in s.app.page.shown]
+
+    async def story(s: Screen):
+        s.app.open_library()
+        await s.shows("last.txt")
+        own = names(s)
+        await s.press("o")
+        await s.shows("Newest first")
+        await s.press(*"newest", "enter")
+        await s.until(lambda: names(s) != own or s.app.options["library_sort"] == "newest", "the new order")
+        files = [i for i in s.app.page.all["items"] if "/" not in i["path"]]
+        dates = {i["path"]: i["updated_at"] for i in files}
+        shown = [n for n in names(s) if n in dates]
+        assert shown[0] == "last.txt" and [dates[n] for n in shown] == sorted(dates.values(), reverse=True)
+        folders = names(s)[: -len(shown)]
+        assert folders.index("Recipes") < folders.index("Empty")
+        await go_to(s, "last.txt")
+        await s.press("alt+up")
+        await s.until(lambda: any("your own order" in n.message for n in s.app._notifications), "the reason")
+        # The same by mouse, and back.
+        x, y = next((line.index("O sort") + 2, y) for y, line in enumerate(s.text().split("\n")) if "O sort" in line)
+        await s.pilot.click(offset=(x, y))
+        await s.shows("My order")
+        await s.press(*"my order", "enter")
+        await s.until(lambda: names(s) == own, "the own order")
+
+    play(client, story)
+
+
+def test_the_list_of_the_library_stays_where_it_is(client):
+    """A click that came while the list moved up hit nothing."""
+    shelf(client)
+
+    async def story(s: Screen):
+        s.app.open_library()
+        await s.until(lambda: s.app.page.query(Choices), "the page")
+        rows, tops = s.app.page.query_one(Choices), set()
+        while not s.app.page.known or len(tops) < 1:
+            await s.pilot.pause()
+            tops |= {rows.region.y} if rows.region.height else set()
+        await s.pilot.pause(0.2)
+        assert tops == {rows.region.y}
+
+    play(client, story)
+
+
 def test_several_files_at_once(client):
     shelf(client)
     client.call("POST", "/api/library", {"name": "old.txt", "folder": "", "text": "old"})

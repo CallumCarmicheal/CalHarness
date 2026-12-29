@@ -281,6 +281,9 @@ class Buttons(Static, can_focus=True):
             self.post_message(self.Pressed(id, event.screen_offset, event.button == 3))
 
 
+OFFLINE = "Model server not connected"
+
+
 class Side(Vertical):
     """The list of chats with what is above and below it."""
 
@@ -291,6 +294,7 @@ class Side(Vertical):
         yield Buttons("side-view")
         yield Rows(id="list")
         yield Static(id="side-hint")
+        yield Buttons("side-offline")
         yield Buttons("side-foot")
 
     def on_descendant_focus(self) -> None:
@@ -565,6 +569,10 @@ class Siding(Around):
         )
         me = Content(one_line(self.me.get("name") or "You")).truncate(max(1, room - 15), ellipsis=True)
         fine = not self.trouble and not self.model_problem
+        offline = self.main.query_one("#side-offline", Buttons)
+        offline.display = bool(self.model_problem)
+        words = Content(f"{signs['bad']} {OFFLINE}").truncate(room, ellipsis=True)
+        offline.put(("server", Content.styled(words.plain, "$danger"), False))
         put(
             "#side-foot",
             ("user", Content.assemble((me.plain, "$ink"), (f" {signs['open']}", "$muted")), False),
@@ -589,6 +597,7 @@ class Siding(Around):
             ("m", "menu", "menu"),
             ("u", "user", "you"),
             ("s", "settings", "settings"),
+            *([("o", "server", "model server")] if self.model_problem else []),
             ("h", "hide", "hide"),
         ]
         for key, id, name in words:
@@ -836,10 +845,7 @@ class Siding(Around):
                 self.run_command("models")
 
     def show_view(self: Any, view: str) -> None:
-        try:
-            self.options.set("chats_view", view)
-        except OSError:
-            self.options.values["chats_view"] = view  # Then it is only for now.
+        self.options.keep("chats_view", view)
         self.draw_list()
 
     def fold_place(self: Any, id: str) -> None:
@@ -923,6 +929,8 @@ class Siding(Around):
             self.delete(chat)
             return True
         done = {"n": "new", "w": "place", "slash": "find", "r": "view", "u": "user", "s": "settings"}.get(key)
+        if key == "o" and self.model_problem:
+            done = "server"
         if done and not isinstance(side, Side) and not self.shown_list():
             return False
         if done:

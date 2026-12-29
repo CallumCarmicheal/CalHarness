@@ -813,6 +813,9 @@ class Shelf(Page):
         return [*out, Command("drop", "", "Delete the folder…" if count else "Delete the folder", drop, keys="X")]
 
 
+SORTS = {"own": "My order", "newest": "Newest first", "oldest": "Oldest first"}
+
+
 class Folder(Shelf):
     """A folder of the Library, or all of it."""
 
@@ -826,14 +829,14 @@ class Folder(Shelf):
         self.wide = 0
 
     def compose(self) -> ComposeResult:
-        yield Input(placeholder="Search names, tags and contents", compact=True, classes="page-search")
-        yield Static(classes="page-line", id="shelf-note")
+        search = Input(placeholder="Search names, tags and contents", compact=True, classes="page-search")
+        note = Static(classes="page-line", id="shelf-note")
+        # Not there from the start, or the list would jump up under the mouse once it is filled.
+        search.display = note.display = False
+        yield search
+        yield note
         yield Choices(classes="page-body")
         yield Hint()
-
-    def on_mount(self) -> None:
-        self.query_one(Input).display = False
-        super().on_mount()
 
     def target(self) -> Widget:
         search = self.query_one(Input)
@@ -868,9 +871,11 @@ class Folder(Shelf):
                 ("item", {**items[h["id"]], "hit": h}) for h in self.found if h["id"] in items
             ]
         else:
-            shown = [("folder", f) for f in self.all["folders"] if same(folder_of(f), self.folder)] + [
-                ("item", i) for i in items.values() if same(folder_of(i["path"]), self.folder)
-            ]
+            folders = [f for f in self.all["folders"] if same(folder_of(f), self.folder)]
+            files = [i for i in items.values() if same(folder_of(i["path"]), self.folder)]
+            if self.sort != "own":
+                folders, files = self.by_date(folders, files)
+            shown = [("folder", f) for f in folders] + [("item", i) for i in files]
         self.keep_choice()  # The event of the last key can still be on its way.
         stay, self.shown = self.chosen_key, shown
         self.marked &= {w["id"] for k, w in shown if k == "item"}
@@ -910,6 +915,26 @@ class Folder(Shelf):
 
     last = 0
     chosen_key = ""
+
+    @property
+    def sort(self) -> str:
+        return self.app.options["library_sort"]  # type: ignore[attr-defined]
+
+    def by_date(self, folders: list[str], files: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
+        """A folder is as new as what is in it. What all workspaces share stays at the top, and an empty one comes last."""
+        way = -1 if self.sort == "newest" else 1
+
+        def place(folder: str) -> tuple[int, float]:
+            if folder == SHARED:
+                return 0, 0
+            dates = [i["updated_at"] for i in self.all["items"] if below(i["path"], folder)]
+            return (1, way * max(dates)) if dates else (2, 0)
+
+        return sorted(folders, key=place), sorted(files, key=lambda i: way * i["updated_at"])
+
+    def sort_by(self, sort: str) -> None:
+        self.app.options.keep("library_sort", sort)  # type: ignore[attr-defined]
+        self.fill()
 
     def row(self, kind: str, what: Any, width: int) -> Content:
         signs, sep = self.app.signs, f" {self.app.signs['sep']} "  # type: ignore[attr-defined]
@@ -1026,6 +1051,7 @@ class Folder(Shelf):
                 ("A", "add files", "add"),
                 ("T", "text", "text"),
                 ("F", "folder", "folder"),
+                ("O", "sort", "sort"),
                 *([("Space", "choose", "mark")] if kind == "item" else []),
                 ("/", "search", "search"),
             ]
@@ -1153,12 +1179,15 @@ class Folder(Shelf):
 
     def shift(self, by: int) -> None:
         """Up or down among those of its kind, as folders stay above files."""
+        if self.sort != "own":
+            return self.app.tell("The files stand by date. O goes back to your own order.")  # type: ignore[attr-defined]
         kind, what = self.chosen  # type: ignore[misc]
         names = [name_of(w if k == "folder" else w["path"]) for k, w in self.shown]
         at = names.index(name_of(what if kind == "folder" else what["path"]))
         if 0 <= at + by < len(names) and self.shown[at + by][0] == kind:
             names[at], names[at + by] = names[at + by], names[at]
             self.act(("PUT", "/order", {"folder": self.folder, "items": names}))
+        return None
 
     # --- what can be done ---
 
@@ -1242,9 +1271,25 @@ class Folder(Shelf):
             Command(
                 "sort",
                 place,
-                "Sort by name",
-                lambda: self.act(("PUT", "/order", {"folder": here, "items": []})),
-                hint="Alt+↑ and Alt+↓ move one",
+                "Sort…",
+                keys="O",
+                list=lambda: [
+                    Command(f"sort-{id}", "", name, lambda id=id: self.sort_by(id), on=self.sort == id)
+                    for id, name in SORTS.items()
+                ],
+            ),
+            *(
+                [
+                    Command(
+                        "by-name",
+                        place,
+                        "Put my order in that of the names",
+                        lambda: self.act(("PUT", "/order", {"folder": here, "items": []})),
+                        hint="Alt+↑ and Alt+↓ move one",
+                    )
+                ]
+                if self.sort == "own"
+                else []
             ),
             Command("unused", place, "Clean up unused files…", lambda: app.go(Cleaning(self.place)), keys="U"),
             Command("disk", place, "Clean up removed files…", lambda: app.go(Cleaning(self.place, disk=True))),

@@ -463,7 +463,7 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "Read timings from LM Studio's log",
                 "switch",
                 "LM Studio only writes there how far it is with reading a prompt and how much it could reuse. This also shows the time left in a chat. Only timings are read, never what was written. It works when LM Studio runs on this computer.",
-                {"only": "admin"},
+                {"only": "admin", "feature": "log"},
             ),
             (
                 "monitor_seconds",
@@ -563,6 +563,12 @@ def web_of(servers: list[dict[str, Any]]) -> dict[str, Any] | None:
     return next((s for s in servers if s["id"] == WEB), None)
 
 
+def possible(app: Any, more: dict[str, Any]) -> bool:
+    """Not what the model server cannot do, once it is known which one it is."""
+    server = app.model_server
+    return not server or "feature" not in more or more["feature"] in server.get("features", [])
+
+
 class Section(Form):
     """One part of the settings, for the user or for the open chat."""
 
@@ -616,6 +622,7 @@ class Section(Form):
             or only == "admin"
             and not app.me.get("admin")
             or how == "hidden"
+            or not possible(app, more)
             or key not in settings
             or more.get("when")
             and not settings.get(more["when"])
@@ -885,6 +892,7 @@ class Settings(Form):
                 if fixed.get(key) != "hidden"
                 and not (more.get("only") == "admin" and not admin)
                 and not (self.chat and more.get("only"))
+                and possible(app, more)
             ]
             if mine or name == "Sampling" and fixed.get("sampling") != "hidden" or name == "Files" and self.chat:
                 out.append((group, name, about))
@@ -1011,6 +1019,7 @@ class Settings(Form):
                 for k, label, _, hint, more in next(s[3] for s in SECTIONS if s[1] == name)
                 if not (self.chat and more.get("only"))
                 and not (more.get("only") == "admin" and not app.me.get("admin"))
+                and possible(app, more)
             ]
             fields = [(k, label, more.get("hint", "")) for k, label, more in SAMPLING] if name == "Sampling" else fields
             rows += [

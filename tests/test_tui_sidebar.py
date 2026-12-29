@@ -10,10 +10,10 @@ from textual.geometry import Offset
 from textual.widgets import Input, Static
 
 from tui.box import Box
-from tui.sidebar import age, day_of, listed, marked
+from tui.sidebar import OFFLINE, age, day_of, listed, marked
 from tui.windows import Choose, Line, Menu, Palette, SignIn
 
-from .conftest import MAIL, PASSWORD
+from .conftest import MAIL, PASSWORD, free_port
 from .test_tui import Screen, home, play
 
 NOW = time.mktime((2026, 12, 23, 15, 0, 0, 0, 0, -1)) * 1000  # A Wednesday.
@@ -407,6 +407,41 @@ def test_the_list_at_the_right(client, tmp_path):
         )
 
     play(client, story, chat=chat)
+
+
+def test_the_model_server_does_not_answer(client):
+    client.new_chat(title="One")
+
+    async def story(s: Screen):
+        async def look():
+            s.app._take_status(await s.app.client.call("GET", "/status"))
+            s.app.say()
+            await s.pilot.pause()
+
+        await s.until(lambda: rows(s), "the list")
+        assert OFFLINE not in s.text()
+        address = client.call("GET", "/api/settings")["lmstudio_url"]
+        client.call("PATCH", "/api/settings", {"lmstudio_url": f"http://127.0.0.1:{free_port()}/v1"})
+        await look()
+        await s.shows(OFFLINE)
+        assert s.text().count(OFFLINE) == 1
+        await click(s, OFFLINE, inside="#side-offline")
+        await s.shows("Settings › Model server")
+        s.app.back_to(0)
+        await s.press("ctrl+b")
+        await s.shows("o model server")
+        await s.press("o")
+        await s.shows("Settings › Model server")
+        s.app.back_to(0)
+        await s.press("ctrl+x", "left_square_bracket")
+        await s.until(lambda: not s.app.shown_list(), "the list to be gone")
+        s.app.say()
+        await s.shows(OFFLINE)  # Now in the bottom line.
+        client.call("PATCH", "/api/settings", {"lmstudio_url": address})
+        await look()
+        await s.until(lambda: OFFLINE not in s.text(), "the end of it")
+
+    play(client, story)
 
 
 def test_a_locked_workspace_shows_nothing(client):

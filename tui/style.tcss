@@ -16,10 +16,11 @@ Side > Buttons, Right > Buttons { height: 1; width: 100%; text-wrap: nowrap; }
 #side-view { margin: 0 0 1 0; }
 .finding #side-view { display: none; }
 #right-top { margin: 0 0 1 0; }
-#side-hint { height: auto; max-height: 3; padding: 0 1; margin: 1 0 0 0; color: $muted; link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
+#side-hint { height: auto; max-height: 4; padding: 0 1; margin: 1 0 0 0; color: $muted; link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
+#side-offline { margin: 1 0 0 0; display: none; }
 #side-foot { margin: 1 0 0 0; }
 .-low #side-view, .-low #side-hint { display: none; }
-.-low #side-place, .-low #side-find, .-low #side-foot { margin: 0; }
+.-low #side-place, .-low #side-find, .-low #side-offline, .-low #side-foot { margin: 0; }
 #list, #right-list { height: 1fr; background: transparent; border: none; padding: 0; scrollbar-size-vertical: 1; }
 #list > .option-list--option-highlighted, #list:focus > .option-list--option-highlighted, #right-list:focus > .option-list--option-highlighted { background: $hover; color: $ink; text-style: none; }
 #right-list > .option-list--option-highlighted { background: transparent; text-style: none; }

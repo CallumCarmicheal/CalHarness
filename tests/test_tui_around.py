@@ -314,6 +314,26 @@ def test_settings_for_all_chats_and_for_one(client):
     play(client, story, chat=a)
 
 
+def test_the_log_of_lm_studio_is_only_offered_where_there_is_one(client):
+    log = "Read timings from LM Studio's log"
+
+    async def story(s: Screen):
+        s.app._take_status = lambda status: None  # What the fake says about itself.
+        for server, offered in (
+            ({}, True),  # Nobody knows yet which program it is.
+            ({"id": "strata", "features": ["load", "timings"]}, False),
+            ({"id": "lmstudio", "features": ["load", "log"]}, True),
+        ):
+            s.app.back_to(0)
+            await s.until(lambda: "Seconds between" not in s.text(), "the chat")
+            s.app.model_server = server
+            s.app.show_section("Monitor")
+            await s.shows("Seconds between measurements")
+            assert (log in s.text()) == offered
+
+    play(client, story)
+
+
 def test_every_part_of_the_settings_opens(client):
     a = client.new_chat(title="One")
 

@@ -39,7 +39,7 @@ from .parts import ASCII, UNICODE, Log
 from .pictures import Pictures
 from .places import place_name
 from .settings import WEB, WEB_SEARCH, web_of
-from .sidebar import BESIDE, Right, Side, Siding, listed
+from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
 from .windows import Choose, Line, Look, Palette, SignIn, Write
 
@@ -77,6 +77,7 @@ class Terminal(Siding):
         self.settings: dict[str, Any] = {}
         self.models: list[dict[str, Any]] = []
         self.model_problem = ""
+        self.model_server: dict[str, Any] = {}  # The program that runs the models, as it was last known.
         self.workspaces: list[dict[str, Any]] = []
         self.plugins: list[dict[str, Any]] = []
         self.chats: list[dict[str, Any]] = []
@@ -439,10 +440,14 @@ class Terminal(Siding):
             self.tell(said, bad=True)
 
     def _take_status(self, status: dict[str, Any]) -> None:
+        before = self.model_problem
         self.models, self.model_problem = (
             status.get("models") or [],
             "" if status.get("connected") else clean(status.get("error") or "The model server does not answer."),
         )
+        self.model_server = status.get("server") or self.model_server
+        if self.model_problem != before:
+            self.draw_list()
 
     @work(exclusive=True, group="chats")
     async def watch_chats(self) -> None:
@@ -753,6 +758,8 @@ class Terminal(Siding):
         said: dict[str, str] = {}
         model, choose = self.model
         said["model"] = "Choose a model: /model" if choose else self.name_of(model) or self.model_problem or "No model"
+        if self.model_problem and not self.shown_list():  # The list of chats says it otherwise.
+            said["model"] = OFFLINE
         size = next((m["size"] for m in reversed(self.chat.path) if m.get("size")), None)
         if size and size.get("context_length"):
             said["context"] = f"{tokens(size['tokens'])} of {tokens(size['context_length'])}"

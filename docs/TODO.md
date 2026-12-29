@@ -56,7 +56,7 @@ What it is for: clearing it out should feel natural. Sorting by date is built, i
 - [ ] **Filters, also in the panel**: kind (picture, text, other), who made it (user, model, Forge), when, size, and used in a chat or not. They work together with the search and the order.
 - [ ] For clearing out: how much space the folder and what is chosen take, the largest first, and "not used in any chat" as one click. Before deleting it says how many files, how large, and which chats use them. It is for good, as everywhere.
 - [ ] Look at what the gallery (8zx) and "Clean up" already have, so that the same thing is not built twice.
-- [ ] Sorting and filters in the Library of the terminal too.
+- [ ] The filters in the Library of the terminal too.
 
 ### The dialog that deletes a chat (asked for on 29 Dec 2026)
 - [ ] It says how many pictures go and how many of those were made in Forge: "12 images will be deleted, 8 of them made in Forge".
