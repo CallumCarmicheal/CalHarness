@@ -9,6 +9,7 @@ import pytest
 from textual.widgets import Input, OptionList, TextArea
 
 from tui.client import Failed
+from tui.parts import MessageView
 from tui.places import tree
 from tui.sharing import random_password, read_chat, when
 from tui.tools import PluginPage, server_from
@@ -371,6 +372,29 @@ def test_the_prompt_of_an_attached_picture_is_a_switch(client, requests, tmp_pat
             await s.until(lambda told=told: bool(s.app.files[0].get("told")) == told, "the switch")
         await command(s, "look")
         await s.until(lambda: any("a fox in the snow" in str(r["messages"]) for r in requests), "the prompt")
+        await s.done()
+
+        # The same for one that was sent, by its keys and then by mouse.
+        def told() -> bool:
+            part = next(p for m in client.state(chat)["messages"] for p in m["parts"] if p["type"] == "image")
+            return bool(part.get("told"))
+
+        assert told()
+        await s.press("ctrl+x", "g", "up")
+        await s.until(lambda: s.app.chosen == s.app.chat.path[0]["id"], "the message")
+        await s.press("a")
+        await pick(s, "fox")
+        await pick(s, "not give the model")
+        await s.until(lambda: not told(), "it without its prompt")
+        await s.until(lambda: len(s.app.screen_stack) == 1, "no window")
+        sent = next(v for v in s.app.query(MessageView) if v.message["role"] == "user")
+        await s.pilot.click(sent, offset=(6, 0), button=3)
+        await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
+        await s.press("a")
+        await pick(s, "fox")
+        await s.shows("Read how it was made")
+        await s.press("enter")
+        await s.until(told, "it with its prompt")
 
     play(client, story, chat=chat)
 

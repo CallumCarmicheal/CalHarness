@@ -79,6 +79,15 @@ def counted(n: int, one: str) -> str:
     return f"{n} {one}" + ("" if n == 1 else "s")
 
 
+def has_prompt(part: dict[str, Any]) -> bool:
+    """A picture that says how it was made. The server knows it by its id."""
+    return part.get("type") == "image" and bool(part.get("prompt") and part.get("id"))
+
+
+def told_or_not(picture: dict[str, Any]) -> str:
+    return "The model gets its prompt" if picture.get("told") else "Has a prompt"
+
+
 def shareable(extras: list[dict[str, Any]]) -> list[tuple[dict[str, Any], bool]]:
     """Pictures the model can still get or not, and whether it does. While one is made only what the user chose counts."""
     return [
@@ -392,7 +401,7 @@ class Acting(App[int]):
             ),
             *(
                 [Command("files", "", "Attached files…", list=lambda: self.sent_files(m), keys="A")]
-                if any(p.get("type") == "file" for p in m["parts"])
+                if any(p.get("type") == "file" or has_prompt(p) for p in m["parts"])
                 else []
             ),
             *(
@@ -999,20 +1008,9 @@ class Acting(App[int]):
                         f"{n}",
                         "",
                         name,
-                        hint="The model gets its prompt" if f.get("told") else "Has a prompt",
+                        hint=told_or_not(f),
                         list=lambda f=f, name=name: [
-                            Command(
-                                "told",
-                                "",
-                                "Do not give the model its prompt" if f.get("told") else "Give the model its prompt",
-                                lambda: flag(f, told=not f.get("told")),
-                            ),
-                            Command(
-                                "read",
-                                "",
-                                "Read how it was made",
-                                lambda: self.push_screen(Reader(name, lambda: f["prompt"])),
-                            ),
+                            *self.prompt_commands(f, name, lambda told: flag(f, told=told)),
                             Command("remove", "", "Take it out", lambda: take_out(f)),
                         ],
                     )
@@ -1079,11 +1077,31 @@ class Acting(App[int]):
         self.attach(files)
         return None
 
+    def prompt_commands(self: Any, f: dict[str, Any], name: str, tell: Callable[[bool], None]) -> list[Command]:
+        """For a picture that says how it was made: whether the model gets that."""
+        return [
+            Command(
+                "told",
+                "",
+                "Do not give the model its prompt" if f.get("told") else "Give the model its prompt",
+                lambda: tell(not f.get("told")),
+            ),
+            Command(
+                "read", "", "Read how it was made", lambda: self.push_screen(Reader(name, lambda: clean(f["prompt"])))
+            ),
+        ]
+
     def sent_files(self: Any, m: Message) -> list[Command]:
-        """The files of a message that was sent, and how much of them the model gets."""
+        """The files of a message that was sent, and how much of them the model gets. Also its pictures that have a prompt."""
 
         def flag(p: dict[str, Any], **flags: bool) -> None:
             self.do("PUT", f"/messages/{m['id']}/whole", {"file": p["id"], **flags})
+
+        def called(p: dict[str, Any]) -> str:
+            return one_line(p.get("name") or p.get("tag") or "Picture", 100)
+
+        def of_picture(p: dict[str, Any]) -> list[Command]:
+            return self.prompt_commands(p, called(p), lambda told: flag(p, told=told))
 
         def of(p: dict[str, Any]) -> list[Command]:
             rows = [
@@ -1123,12 +1141,14 @@ class Acting(App[int]):
             Command(
                 str(i),
                 "",
-                one_line(p["name"], 100),
-                hint=self.size_of(p.get("size") or len(p["text"]), p) + (", changed since" if p.get("newer") else ""),
-                list=lambda p=p: of(p),
+                called(p),
+                hint=self.size_of(p.get("size") or len(p["text"]), p) + (", changed since" if p.get("newer") else "")
+                if p["type"] == "file"
+                else told_or_not(p),
+                list=lambda p=p: of(p) if p["type"] == "file" else of_picture(p),
             )
             for i, p in enumerate(m["parts"])
-            if p.get("type") == "file"
+            if p.get("type") == "file" or has_prompt(p)
         ]
 
     # --- drafts ---
