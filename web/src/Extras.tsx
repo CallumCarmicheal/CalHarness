@@ -8,7 +8,7 @@ import { Confirm, IconButton, Picture } from "./ui";
 
 type Share = (extra: string, shared: boolean) => void;
 
-interface Progress {
+export interface Progress {
     /** From 0 to 1. */
     share?: number;
     note?: string;
@@ -59,6 +59,71 @@ export function useProgress(message = "", extra = ""): Progress | null {
     return now;
 }
 
+/** The same of everything in these messages, by its id, with one question for each message however much waits. */
+export function useProgressOf(messages: string[]): Record<string, Progress> {
+    const [now, setNow] = useState<Record<string, Progress>>({});
+    const which = [...new Set(messages)].sort().join();
+
+    useEffect(() => {
+        if (!which) {
+            return;
+        }
+
+        let timer = 0;
+        let here = true;
+
+        const ask = async () => {
+            if (!document.hidden) {
+                const all = await Promise.all(
+                    which
+                        .split(",")
+                        .map((id) => api<Record<string, Progress>>("GET", `/messages/${id}/progress`).catch(() => ({})))
+                );
+
+                if (here) {
+                    setNow(Object.assign({}, ...all) as Record<string, Progress>);
+                }
+            }
+
+            if (here) {
+                timer = window.setTimeout(() => void ask(), 1000);
+            }
+        };
+
+        void ask();
+
+        return () => {
+            here = false;
+            clearTimeout(timer);
+        };
+    }, [which]);
+
+    return now;
+}
+
+export const shareOf = (now?: Progress | null) =>
+    typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
+
+/** Stops one that is being made or waits. */
+export function useStop(message: string, extra: string) {
+    const [stopping, setStopping] = useState(false);
+    const [problem, setProblem] = useState("");
+
+    const stop = () => {
+        setStopping(true);
+
+        api("POST", `/messages/${message}/extras/${extra}/stop`).then(
+            () => setProblem(""),
+            (e: Error) => {
+                setStopping(false);
+                setProblem(e.message);
+            }
+        );
+    };
+
+    return { stop, stopping, problem };
+}
+
 /** Tells the large view what came of a picture it was opened on while that was being made. */
 export const DONE = "made-done";
 
@@ -91,9 +156,7 @@ export function useTellDone(extras: Extra[]) {
 
 export function Running({ message, extra, onShare }: { message: string; extra: Extra; onShare?: Share }) {
     const now = useProgress(message, extra.id);
-
-    const [stopping, setStopping] = useState(false);
-    const [problem, setProblem] = useState("");
+    const { stop, stopping, problem } = useStop(message, extra.id);
 
     const write = useContext(WriteContext);
 
@@ -102,19 +165,7 @@ export function Running({ message, extra, onShare }: { message: string; extra: E
 
     useEffect(() => setSees(!!extra.wanted), [extra.wanted]);
 
-    const stop = () => {
-        setStopping(true);
-
-        api("POST", `/messages/${message}/extras/${extra.id}/stop`).then(
-            () => setProblem(""),
-            (e: Error) => {
-                setStopping(false);
-                setProblem(e.message);
-            }
-        );
-    };
-
-    const share = typeof now?.share === "number" ? Math.min(1, Math.max(0, now.share)) : null;
+    const share = shareOf(now);
 
     return (
         <div className="making">

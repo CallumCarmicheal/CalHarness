@@ -843,6 +843,9 @@ back. The server only hands out the two files named in plugin.json, and only whi
   `tags.unfinished` says what it is. "Run it again" makes another picture beside it. When CalHarness is closed while a picture is made, nothing of it is kept.
 - "Generated" (`MadeView.tsx`) shows the `extras` of a chat (`/api/chats/{id}/made`) or of all chats in the workspace the user sees (`/api/workspaces/{id}/made`). It asks again every few seconds, since
   other chats tell the page nothing. An index holds the few messages that have some.
+  What is being made or waits always comes, whatever `limit` is, or a long queue would hide the finished ones. `MadeQueue.tsx` draws the top of it: the one at work in a frame that keeps its height, and a line for each that waits.
+  `useProgressOf` asks once for each message, not once for each picture.
+- **Suggested messages** (`Suggestions.tsx`) are lines with `role="button"` and not buttons, so that their text can be selected. While the mouse is down, only the line where it went down can be selected.
 - **Stop**: Forge's interrupt hits whatever it works on, whoever started it. So it is only sent while Forge says that our own picture is the current one. A picture that still waits cannot be taken out of its queue:
   the card says "Stopped" at once, and `drop` interrupts it when its turn comes. If CalHarness is closed before that, Forge makes it.
 - **Forge's API has all a preset needs**, so there is no extension for Forge: checkpoint and modules through `override_settings`, which Forge puts back afterwards, and Shift as `distilled_cfg_scale`.

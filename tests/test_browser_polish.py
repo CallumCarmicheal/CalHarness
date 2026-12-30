@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -130,6 +132,47 @@ def test_follow_up_suggestions(page, client):
     offered.get_by_role("button", name="What else").click()
     finished(page, "You said: What else can you do?")
     expect(offered).to_have_count(1)
+
+
+def test_a_suggestion_is_selected_like_text(page, client):
+    client.call("PATCH", "/api/settings", {"suggestions": True})
+    say(page, "hello")
+    offered = page.get_by_role("region", name="Suggested messages")
+    expect(offered.get_by_role("button")).to_have_count(3)
+    page.wait_for_timeout(500)
+    boxes = [b.bounding_box() for b in offered.get_by_role("button").all()]
+    one, middle = boxes[1], boxes[1]["y"] + boxes[1]["height"] / 2
+    selected = lambda: page.evaluate("getSelection().toString().trim()")  # noqa: E731
+
+    def drag(*points) -> list[str]:
+        page.mouse.move(*points[0])
+        page.mouse.down()
+        seen = []
+        for point in points[1:]:
+            page.mouse.move(*point, steps=8)
+            seen.append(selected())
+        page.mouse.up()
+        return [*seen, selected()]
+
+    right, left = one["x"] + one["width"] + 60, one["x"] + 3
+    assert drag((right, middle), (left, middle)) == ["Tell me more"] * 2
+    assert drag((right, middle + 9), (left, middle)) == ["Tell me more"] * 2
+    assert drag((left, middle), (right, middle)) == ["Tell me more"] * 2
+    # Over the next ones it still is only this one.
+    below = boxes[2]["y"] + boxes[2]["height"] / 2
+    seen = drag((right, middle), (right - 20, below), (left, middle))
+    assert seen[-1] == "Tell me more" and "table" not in "".join(seen)
+    page.screenshot(path=SHOTS / "suggestion-selected.png")
+    # From the text to its end lets go on the text, which is no press.
+    drag((left + 40, middle), (one["x"] + one["width"] - 4, middle))
+    assert selected() and page.locator("article").count() == 2
+    page.evaluate("getSelection().removeAllRanges()")
+    offered.get_by_role("button", name="Tell me more").click(button="right")
+    expect(page.get_by_role("menuitem", name="Copy")).to_be_visible()
+    page.keyboard.press("Escape")
+    offered.get_by_role("button", name="Tell me more").focus()
+    page.keyboard.press("Enter")
+    finished(page, "You said: Tell me more")
 
 
 def test_menus_look_alike_and_mark_the_pointer(page):

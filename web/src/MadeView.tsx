@@ -2,7 +2,8 @@ import { openWith } from "./GalleryPage";
 import { nameOf } from "./tags";
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { Again, DeletePicture, Running, useTellDone } from "./Extras";
+import { MadeNow, MadeQueue } from "./MadeQueue";
+import { Again, DeletePicture, shareOf, useProgressOf, useTellDone } from "./Extras";
 import { Icon } from "./icons";
 import type { Use } from "./tags";
 import type { Extra, Message } from "./types";
@@ -11,7 +12,7 @@ import { ago } from "./unread";
 
 // What plugins made, such as pictures from Forge: all of this chat, or of the whole workspace.
 
-type Made = Extra & { message: string; chat_id: string; chat_title: string };
+export type Made = Extra & { message: string; chat_id: string; chat_title: string };
 
 interface Page {
     items: Made[];
@@ -112,6 +113,10 @@ export function MadeView({
     const items = page?.items ?? [];
     const running = items.filter((e) => e.status === "running").reverse();
     const done = items.filter((e) => e.status !== "running");
+    const progress = useProgressOf(running.map((e) => e.message));
+
+    /** The one at work. Before anything is known of them that is the oldest. */
+    const current = running.find((e) => progress[e.id]?.picture || shareOf(progress[e.id])) ?? running[0];
 
     const pictures = done.reduce((n, e) => n + e.images.length, 0);
     const gone = (id: string) => setGot((g) => g && { ...g, items: g.items.filter((e) => e.id !== id) });
@@ -130,40 +135,55 @@ export function MadeView({
 
     return (
         <div className="page">
-            <div
-                className="slide"
-                role="radiogroup"
-                aria-label="Of which chats"
-                data-at={here ? "chat" : "recent"}
-                onKeyDown={(e) => {
-                    if (e.key.startsWith("Arrow") && chat) {
-                        e.preventDefault();
-                        pick(here ? "all" : "chat");
-                        (e.currentTarget.querySelector('[aria-checked="false"]') as HTMLElement).focus();
-                    }
-                }}
-            >
+            <div className="made-head">
+                <div
+                    className="slide"
+                    role="radiogroup"
+                    aria-label="Of which chats"
+                    data-at={here ? "chat" : "recent"}
+                    onKeyDown={(e) => {
+                        if (e.key.startsWith("Arrow") && chat) {
+                            e.preventDefault();
+                            pick(here ? "all" : "chat");
+                            (e.currentTarget.querySelector('[aria-checked="false"]') as HTMLElement).focus();
+                        }
+                    }}
+                >
+                    <button
+                        type="button"
+                        role="radio"
+                        aria-checked={here}
+                        tabIndex={here ? 0 : -1}
+                        disabled={!chat}
+                        onClick={() => pick("chat")}
+                    >
+                        <Icon name="chats" size={14} />
+                        This chat
+                    </button>
+                    <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!here}
+                        tabIndex={here ? -1 : 0}
+                        disabled={!workspace}
+                        onClick={() => pick("all")}
+                    >
+                        <Icon name="layers" size={14} />
+                        Workspace
+                    </button>
+                </div>
                 <button
                     type="button"
-                    role="radio"
-                    aria-checked={here}
-                    tabIndex={here ? 0 : -1}
-                    disabled={!chat}
-                    onClick={() => pick("chat")}
+                    className="view-all"
+                    title="All finished pictures over the whole page"
+                    disabled={!of}
+                    onClick={() => {
+                        openWith(here ? "chat" : "workspace");
+                        onAll();
+                    }}
                 >
-                    <Icon name="chats" size={14} />
-                    This chat
-                </button>
-                <button
-                    type="button"
-                    role="radio"
-                    aria-checked={!here}
-                    tabIndex={here ? -1 : 0}
-                    disabled={!workspace}
-                    onClick={() => pick("all")}
-                >
-                    <Icon name="layers" size={14} />
-                    Workspace
+                    <Icon name="expand" size={14} />
+                    View all
                 </button>
             </div>
             {problem && (
@@ -171,27 +191,17 @@ export function MadeView({
                     {problem}
                 </p>
             )}
-            {running.map((e) => (
-                <section key={e.id} className="made-now" aria-label={`Working on ${e.label}`}>
-                    <header>
-                        <b>{e.label}</b>
-                        {where(e)}
-                    </header>
-                    <Running message={e.message} extra={e} />
-                </section>
-            ))}
+            {current && <MadeNow key={current.id} made={current} now={progress[current.id]} where={where(current)} />}
+            {running.length > 1 && (
+                <MadeQueue
+                    made={running.filter((e) => e !== current)}
+                    progress={progress}
+                    chats={!here}
+                    onGoTo={onGoTo}
+                />
+            )}
             {pictures > 0 && (
                 <p className="hint made-count">
-                    <button
-                        type="button"
-                        className="link"
-                        onClick={() => {
-                            openWith(here ? "chat" : "workspace");
-                            onAll();
-                        }}
-                    >
-                        Show them large
-                    </button>
                     {pictures} {pictures === 1 ? "picture" : "pictures"}
                     {times.length > 0 &&
                         `, about ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} s each time`}
