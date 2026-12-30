@@ -14,7 +14,7 @@ The user chose this order on 28 Dec 2026, by what makes chatting better:
 2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
 3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there.
 4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
-5. **Commands in the background**, and **plan first** (both in "Features of an agent harness").
+5. **Commands in the background**, and **plan first** (both in "Features of an agent harness"). The first belongs to **8zzd**, agents in the background.
 
 After that, in this order:
 
@@ -691,7 +691,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | **Undo of file changes** | Built, off by default. Only for the app's own file tools: what a command changes is not covered |
 | **Project instructions** (`AGENTS.md` or `CLAUDE.md` of the mount) | Built. Only at the top of a mount |
 | **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
-| **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
+| **Commands in the background**: start, look at the output, stop | Missing, designed in 8zzd. A command holds the turn until it ends or its time is up |
 | Sandbox for commands | Missing. A command can do what the user can. Planned with Docker (8zzc). This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Missing, planned (section 9) |
 | Memory across chats | Built (8c): memories on four levels, the Library and the Knowledge Base |
@@ -703,6 +703,26 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | Errors of linters and language servers after an edit | Missing |
 | Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
 | A log of what tools did, across chats | Partly: in each chat and the monitor |
+
+### 8zzd. Agents and commands in the background (asked for on 30 Dec 2026, looked into, not built)
+The wish: the model starts an agent and does not wait. The user can go on talking. The result reaches the model at its next step, or starts a new reply when the chat is idle.
+
+What is there: an agent is a chat of its own that runs by itself, only the call waits for it (`ChatTools._finish`). A finished picture already goes into a running reply between two steps
+(`Agent._give_pictures`, `store.give_wanted`), and lets the queue go on when nothing runs (`Outbox.go_on`). Strata answers two requests at once (tried). LM Studio was not tried.
+
+1. **Agents**
+- [ ] `run_agent` gets `background`. The call returns at once with the name of the agent, and says: you will be told, do not wait, do not guess the result.
+- [ ] A table of jobs (migration 061): chat, message and call that started it, kind, state, result, and whether the model was told. After a restart a job that was running is told as interrupted.
+- [ ] Given to the model between two steps, beside `_give_pictures`, as a `context` part. Never inside a thought: no template can take it there. At the end of a reply with something untold, one more turn.
+- [ ] When the chat is idle a turn starts by itself. What ends within two seconds goes together. The user's own messages go first and take the result along. Nothing starts while the queue is paused.
+- [ ] Stop ends the reply, not the agents. Each has its own stop, on its card and in Tasks, and "Stop all". Deleting the chat stops them.
+- [ ] Limits: how many at once (2), and how many turns in a row without the user (`hops`, 3 today).
+- [ ] What an agent asks the user shows in the chat above too, or it waits unseen.
+- [ ] A result belongs to the branch that started it. On another branch it only shows on the card.
+- [ ] Two small tools: look at an agent (how far it is), and stop it. Later: send it a message.
+- [ ] Page and terminal: the card says running, done or failed, a line above the message box says what still runs, and the bell rings when a result came in a chat that is not open.
+2. **Commands**: the same jobs with `background` for commands, their output so far, and stop.
+3. **Speaking during a reply**: a queued message can go in at the next step in place of after the reply. Needs only the giving of number 1.
 
 ## Not tried yet
 - [ ] `test_a_link_for_the_whole_internet` failed at its end in the terminal chat's worktree (28 Dec 2026): the browser reported a 404 for the made-up trycloudflare address, as if a request got past `page.route`. Not seen in the runs here. No test may reach the internet, so close every way out in the `page` fixture, for example with a proxy for all other hosts that refuses.
