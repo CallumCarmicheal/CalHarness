@@ -80,9 +80,9 @@ finally:
         p.kill()
     print((d / "out.txt").read_text()[:600])
 assert stopped, "calharness stop did not stop it"
-# Alone it says what it can do, and fetches nothing. The terminal gets its own packages when it is asked for.
+# The help fetches nothing. The terminal gets its own packages when it is asked for.
 done = subprocess.run(
-    ["cmd.exe", "/c", str(app / "bin" / "calharness.bat")],
+    ["cmd.exe", "/c", str(app / "bin" / "calharness.bat"), "--help"],
     env=env,
     stdin=subprocess.DEVNULL,
     capture_output=True,

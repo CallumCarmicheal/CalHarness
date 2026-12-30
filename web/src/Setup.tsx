@@ -132,7 +132,7 @@ function You({ short, onNext }: { short: boolean; onNext: (name: string) => void
             {asksCode && (
                 <Field
                     label="Code"
-                    hint="So that nobody else can be first. “Open in the browser” at the icon beside the clock fills it in, and “calharness start” shows it."
+                    hint="So that nobody else can be first. “Open in the browser” at the icon beside the clock fills it in, and “calharness serve” shows it."
                 >
                     <input
                         className="code"

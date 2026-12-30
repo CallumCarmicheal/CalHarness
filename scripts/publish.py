@@ -55,7 +55,7 @@ The first start downloads the Python packages it needs and takes about a minute.
 Started with start-web, CalHarness goes on without a window, with an icon beside the clock where there is one. "Exit" in its menu ends it, and so does bin\\calharness stop.
 Opened in the terminal only, it ends by itself soon after the last terminal is closed.
 
-The folder "bin" has the command calharness, which says what it can do. Add that folder to your PATH to use it from everywhere.
+The folder "bin" has the command calharness, which opens the terminal. "calharness --help" says what else it can do. Add that folder to your PATH to use it from everywhere.
 
 If your LM Studio uses another port than 1234, change its address in the settings.
 

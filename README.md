@@ -83,13 +83,13 @@ git diff | calharness ask "Write a commit message for this"
 
 | Command | |
 |---|---|
-| `calharness` | Shows what it can do |
-| `calharness tui` | Opens the terminal. `start-terminal` does the same |
-| `calharness serve` | Starts the server and opens the page. `start-web` does the same |
-| `calharness start` | Runs only the server, in a window that shows what it does. Press T there for the terminal, B for the browser. `start-server` does the same |
-| `calharness stop` | Stops it |
+| `calharness` | Opens the terminal. `start-terminal` does the same |
+| `calharness web` | Opens the page in the browser. `start-web` does the same |
+| `calharness serve` | Runs only the server, in a window that shows what it does. Press T there for the terminal, B for the browser. `start-server` does the same |
+| `calharness stop` | Stops the server |
+| `calharness --help` | Shows everything it can do |
 
-All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `start` it runs until you close its window. With `serve` it keeps running without one, and there is an icon in the system tray that shows its title and addresses, and opens, restarts or stops it. GNOME needs an extension for tray icons.
+All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `serve` it runs until you close its window. With `web` it keeps running without one, and there is an icon in the system tray that shows its title and addresses, and opens, restarts or stops it. GNOME needs an extension for tray icons.
 
 The terminal is newer than the page. The monitor and the admin center are only in the browser so far.
 

@@ -1187,7 +1187,7 @@ class Users:
         self.tries.note("setup", right)
         if not right:
             raise Forbidden(
-                'This is not the code, which is another one after each start. "calharness start" shows it, also while CalHarness runs.'
+                'This is not the code, which is another one after each start. "calharness serve" shows it, also while CalHarness runs.'
             )
         password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
 

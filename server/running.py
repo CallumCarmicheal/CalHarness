@@ -1,7 +1,7 @@
 """Starting CalHarness without a window, stopping it, and letting it end by itself.
 
 Opening the terminal starts a server that ends soon after the last terminal and page are gone. One that was started with
-`calharness serve` or start-web stays until it is stopped. `calharness start` keeps it in the window at hand instead.
+`calharness web` or start-web stays until it is stopped. `calharness serve` keeps it in the window at hand instead.
 
 The commands and the server talk through small files in the data folder. So only who can use that folder can stop
 CalHarness, and there is no door for it over HTTP.
@@ -327,7 +327,7 @@ def show(config: Config, what: str) -> int:
     icon = tray.Tray(config)
     if what == "terminal":
         if not icon.open_terminal():
-            print("No program for a new terminal window was found. Open one and run: calharness tui", flush=True)
+            print("No program for a new terminal window was found. Open one and run: calharness", flush=True)
             return 1
         return 0
     if _page_is_old() and subprocess.call([sys.executable, str(ROOT / "scripts" / "build_page.py")], cwd=ROOT):

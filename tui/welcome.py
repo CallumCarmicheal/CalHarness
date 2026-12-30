@@ -28,7 +28,7 @@ FIELDS = [("name", "Your name"), ("login", "Email"), ("password", "Password"), (
 def problem_of(given: dict[str, str]) -> tuple[str, str]:
     """The field that is not right yet, and why. The same words as checkAccount() of the page."""
     if not given["code"].strip():
-        return "code", "Give the code, so that nobody else can be first. “calharness start” shows it."
+        return "code", "Give the code, so that nobody else can be first. “calharness serve” shows it."
     if not given["name"].strip():
         return "name", "Tell us your name."
     if not re.fullmatch(r"\S+@\S+", given["login"].strip()):
@@ -90,7 +90,7 @@ class Welcome(Window):
         with Horizontal(classes="first-row", id="code-row") as row:
             row.display = not self.code  # Known already when the server is one of this computer.
             yield Label("Code")
-            yield Field(self.code, placeholder="“calharness start” shows it", id="code")
+            yield Field(self.code, placeholder="“calharness serve” shows it", id="code")
         for id, name in FIELDS:
             with Horizontal(classes="first-row"):
                 yield Label(name)
