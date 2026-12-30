@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 import uuid
@@ -14,6 +15,7 @@ from typing import Any
 
 from . import (
     attachments,
+    background_agents,
     context,
     efforts,
     knowledge,
@@ -147,6 +149,7 @@ class Run:
         self.waited = 0.0  # Seconds that calls waited for the user.
         self.refused = 0  # Calls in a row that it did not approve.
         self.timers: dict[str, asyncio.TimerHandle] = {}  # Of a question that does not wait for ever.
+        self.places: asyncio.Semaphore | None = None  # Of an agent: it waits for one of these before it begins.
         self.tools: list[tuple[str, str]] = []  # Server and name of every tool this chat may use.
 
 
@@ -372,12 +375,13 @@ class Agent:
         if chat_id in self.runs:
             raise Busy("A reply is still being written in this chat. Stop it first.")
 
-    def start(self, message: dict[str, Any], resume: bool = False) -> None:
-        """Begin writing into an assistant message. The caller holds the chat's lock."""
+    def start(self, message: dict[str, Any], resume: bool = False, places: asyncio.Semaphore | None = None) -> None:
+        """Begin writing into an assistant message. The caller holds the chat's lock. `places`: it begins once one of them is free."""
         self.ensure_idle(message["chat_id"])
         self.background.stop(message["chat_id"])  # The reply comes first.
         self.background.make_way()
         run = Run(message)
+        run.places = places
         self.runs[run.chat_id] = run
         run.task = asyncio.create_task(self._run(run, message, resume))
 
@@ -403,7 +407,10 @@ class Agent:
     async def _run(self, run: Run, message: dict[str, Any], resume: bool) -> None:
         outcome: dict[str, Any]
         try:
-            outcome = await (self._continue(run, message) if resume else self._reply(run, message))
+            if run.places and run.places.locked():
+                await self._set_phase(run, "queued")
+            async with run.places or contextlib.nullcontext():
+                outcome = await (self._continue(run, message) if resume else self._reply(run, message))
         except asyncio.CancelledError:
             outcome = {"status": "stopped" if run.stopping else "interrupted", "error": None}
         except LLMError as error:
@@ -832,9 +839,15 @@ class Agent:
         run.usage["finish_reason"] = "max_steps"
         return {"status": "done", "error": None}
 
-    async def _give_pictures(self, run: Run) -> None:
-        """What was finished since the last step and the user wants the model to see. At the first step the question brings it."""
-        if run.parts and (new := await self.db.run(store.give_wanted, run.message, run.has)):
+    async def _give(self, run: Run) -> None:
+        """What was finished since the last step: pictures that the user wants the model to see, and results of agents in the background.
+        At the first step the question brings it."""
+
+        def work(c):
+            agents = background_agents.take(c, run.chat_id, run.message_id)
+            return [*store.give_wanted(c, run.message, run.has), *({**p, "given": True} for p in agents)]
+
+        if run.parts and (new := await self.db.run(work)):
             run.parts += new
             await self._save_now(run)
             await self.publish_state(run.chat_id)
@@ -842,7 +855,7 @@ class Agent:
     async def _turn(self, run: Run, request: Request, last: str = "") -> list[dict[str, str]]:
         """One answer of the model, and the tools it wants to call. `last`: what it is told when it may not call any more."""
         await self._set_phase(run, "waiting")
-        await self._give_pictures(run)
+        await self._give(run)
         # Tool results can fill the context in the middle of a reply.
         before, run.left_out = run.left_out, await self.fit(request, run.parts)
         if run.left_out > before and request.settings["compact"]:
@@ -999,12 +1012,6 @@ class Agent:
 
         run.advise = advise
         together: list[asyncio.Task[None]] = []
-        places = asyncio.Semaphore(settings["agents_at_once"])
-
-        async def beside(part: dict[str, Any]) -> None:
-            async with places:
-                await self._run_call(run, request, part)
-
         try:
             for part in parts:
                 beside_others = part.get("tool") in getattr(self.sources.get(part.get("server")), "together", ())
@@ -1029,7 +1036,7 @@ class Agent:
                 if part["status"] in ("approval", "waiting"):
                     await self._set_phase(run, "tool")
                     if beside_others:
-                        together.append(asyncio.create_task(beside(part)))
+                        together.append(asyncio.create_task(self._run_call(run, request, part)))
                     else:
                         await self._run_call(run, request, part)
             await asyncio.gather(*together)
@@ -1420,8 +1427,8 @@ class Agent:
                 return outcome
             # There is no text to join, so go on from the last tool result, or from the start.
             await self.db.run(store.update_message, run.message_id, undo=undo)
-            last_tool = max((i for i, p in enumerate(run.parts) if p["type"] == "tool"), default=-1)
-            run.parts = store.settle(run.parts[: last_tool + 1])
+            last = max((i for i, p in enumerate(run.parts) if p["type"] == "tool" or p.get("given")), default=-1)
+            run.parts = store.settle(run.parts[: last + 1])
             await self.publish_state(run.chat_id)
             return await self._reply(run, message)
 

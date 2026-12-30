@@ -704,35 +704,21 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
 | A log of what tools did, across chats | Partly: in each chat and the monitor |
 
-### 8zzd. Sub-agents looked at again, and work in the background (asked for on 30 Dec 2026, A and B are built)
+### 8zzd. Sub-agents looked at again, and work in the background (asked for on 30 Dec 2026, agents are built)
 Compared with Claude Code, OpenCode, Codex and Gemini CLI. The base is right and simple: an agent is a chat of its own, with the tools and settings of its chat, that the user can watch and go on with.
 What makes it less useful than it could be, in the order to build it:
 
 - [x] **A. A limit of their own**, and a last turn that sums up. **B. Several at once.** Both built on 30 Dec 2026, see ARCHITECTURE.
-- [ ] **C. Going on with an agent.** Today every task starts from nothing. `run_agent` gets `agent`, the id of an earlier one of this chat, and the task becomes its next message. The result says its id.
-- [ ] **D. In the background**, below. The largest part, and it uses A to C.
+- [x] **C. Going on with an agent** (`agent`) and **D. in the background** (`background`). Both built on 30 Dec 2026, see ARCHITECTURE.
 
 Left out on purpose: files that define kinds of agents, agents that start agents, and a model of its own for each. Agents inherit everything, which is what the user wants.
 `ask` stays as it is: a question to another chat is a chat to look at, and stands below the agent that asked.
 
-#### In the background
-The wish: the model starts an agent and does not wait. The user can go on talking. The result reaches the model at its next step, or starts a new reply when the chat is idle.
-
-What is there: an agent is a chat of its own that runs by itself, only the call waits for it (`ChatTools._finish`). A finished picture already goes into a running reply between two steps
-(`Agent._give_pictures`, `store.give_wanted`), and lets the queue go on when nothing runs (`Outbox.go_on`). Strata answers two requests at once (tried). LM Studio was not tried.
-
-1. **Agents**
-- [ ] `run_agent` gets `background`. The call returns at once with the name of the agent, and says: you will be told, do not wait, do not guess the result.
-- [ ] A table of jobs (migration 061): chat, message and call that started it, kind, state, result, and whether the model was told. After a restart a job that was running is told as interrupted.
-- [ ] Given to the model between two steps, beside `_give_pictures`, as a `context` part. Never inside a thought: no template can take it there. At the end of a reply with something untold, one more turn.
-- [ ] When the chat is idle a turn starts by itself. What ends within two seconds goes together. The user's own messages go first and take the result along. Nothing starts while the queue is paused.
-- [ ] Stop ends the reply, not the agents. Each has its own stop, on its card and in Tasks, and "Stop all". Deleting the chat stops them.
-- [ ] Limits: how many at once (2), and how many turns in a row without the user (`hops`, 3 today).
-- [ ] What an agent asks the user shows in the chat above too, or it waits unseen.
-- [ ] A result belongs to the branch that started it. On another branch it only shows on the card.
-- [ ] Two small tools: look at an agent (how far it is), and stop it. Later: send it a message.
-- [ ] Page and terminal: the card says running, done or failed, a line above the message box says what still runs, and the bell rings when a result came in a chat that is not open.
-2. **Commands**: the same jobs with `background` for commands, their output so far, and stop.
+#### What is left
+1. **Agents in the background**
+- [ ] "Stop all" for the agents of a chat, and the bell when a result came in a chat that is not open.
+- [ ] The line above the message box in the terminal too. There the sidebar shows who works.
+2. **Commands**: as the agents (`background_agents.py`), with `background` for commands, their output so far, and stop.
 3. **Speaking during a reply**: a queued message can go in at the next step in place of after the reply. Needs only the giving of number 1.
 
 ## Not tried yet

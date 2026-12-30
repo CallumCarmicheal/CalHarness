@@ -2,7 +2,7 @@ import { useNow } from "./hooks";
 import { useNames } from "./modelNames";
 import { copyText } from "./clipboard";
 import { Fragment, lazy, memo, Suspense, useCallback, useContext, useState, type ReactNode } from "react";
-import { FromChat } from "./ChatLinks";
+import { AgentResult, FromChat } from "./ChatLinks";
 import { olderQuote, Quoted } from "./Quoted";
 import { MenuContext } from "./ContextMenu";
 import type { Appearance } from "./appearance";
@@ -90,7 +90,8 @@ const WAITING: Record<NonNullable<Message["phase"]>, string> = {
     approval: "",
     checking: "",
     tool: "",
-    compacting: "Compacting: writing notes on the older messages…"
+    compacting: "Compacting: writing notes on the older messages…",
+    queued: "Waiting for another sub-agent to finish…"
 };
 
 /** How far the model is with the prompt. Between two reports it goes on at the speed measured in this request. */
@@ -294,6 +295,14 @@ export const MessageView = memo(function MessageView({
                 </p>
             );
         }
+
+        if (part.type === "context" && part.agent) {
+            return <AgentResult key={i} agent={part.agent} />;
+        }
+
+        if (part.type === "context" && part.from?.kind === "result") {
+            return null;
+        } // The results beside it say why this turn began.
 
         if (part.type === "context" && part.from) {
             return <FromChat key={i} from={part.from} />;

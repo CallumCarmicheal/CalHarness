@@ -346,3 +346,4 @@
 - [x] Continue goes on where a reply stopped (30 Dec 2026): it now asks the server to write on inside the last message, and a stopped thought, also one that was edited, is continued and no longer thrown away. Tried on the real Strata. Not tried with LM Studio.
 - [x] What a sub-agent asked another chat stands below that agent, a little to the right, in the sidebar and in the list of sub-agents, on the page and in the terminal (30 Dec 2026).
 - [x] Sub-agents have a step limit of their own (100) and sum up when they reach it, and those started in one step work side by side, two at once. Both are settings under Limits (30 Dec 2026).
+- [x] Sub-agents in the background: the user goes on talking, and the result comes between two steps, with the next message or in a turn of its own. An earlier agent can get another task (30 Dec 2026).

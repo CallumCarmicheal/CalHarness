@@ -63,6 +63,15 @@ def assistant_messages(
             elif isinstance(out[-1]["content"], str):  # The notes on what came before.
                 out[-1]["content"] = [*_as_list(out[-1]["content"]), told]
             out[-1]["content"] += _user_part(part, load_image, [])
+        elif part.get("given") and part["type"] == "context":  # What an agent in the background gave back.
+            flush()
+            said = _user_part(part, load_image, [])[0]["text"]
+            if not out or out[-1]["role"] != "user":
+                out.append({"role": "user", "content": said})
+            elif isinstance(out[-1]["content"], str):
+                out[-1]["content"] += f"\n\n{said}"
+            else:
+                out[-1]["content"].append({"type": "text", "text": said})
         elif part["type"] == "reasoning" and thoughts:
             if calls:
                 flush()

@@ -1,7 +1,8 @@
 """Chats that reach each other: the model looks into other chats, asks them, sends to them, and starts agents.
 
 An agent is a chat of its own below the one it works for, with the same settings and tools. The call that started it waits
-for it and gets its last message. Agents that are started in one step work side by side, as many as the user allows.
+for it and gets its last message, or goes on and gets it later (`background`, see background_agents.py). Several work side by side, as many as
+the user allows, and the others wait for a place.
 """
 
 from __future__ import annotations
@@ -11,10 +12,12 @@ import json
 import sqlite3
 from datetime import datetime
 from typing import Any
+from weakref import WeakValueDictionary
 
 from . import project, store, temporary, users, workspaces
-from .agent import Agent
+from .agent import Agent, Run
 from .asking import Ask, Call
+from .background_agents import BackgroundAgents, add, answer, outcome
 from .db import unsaved
 from .outbox import Outbox
 from .search import search
@@ -68,14 +71,6 @@ def children(c: sqlite3.Connection, chat_id: str) -> list[str]:
     return [r["id"] for r in c.execute("SELECT id FROM chats WHERE parent_id = ? ORDER BY rowid", (chat_id,))]
 
 
-def _answer(message: dict[str, Any]) -> str:
-    """What was written after the last tool."""
-    last = max((i for i, p in enumerate(message["parts"]) if p["type"] == "tool"), default=-1)
-    return "\n\n".join(
-        p["text"].strip() for p in message["parts"][last + 1 :] if p["type"] == "text" and p["text"].strip()
-    )
-
-
 def _text(call: Call, key: str) -> str:
     text = call.args.get(key)
     if not isinstance(text, str) or not text.strip():
@@ -90,8 +85,10 @@ class ChatTools:
     patient = True  # These take as long as the model needs for its replies.
     together = ("run_agent",)  # Calls in one step that need not wait for each other.
 
-    def __init__(self, agent: Agent, outbox: Outbox):
-        self.agent, self.db, self.outbox = agent, agent.db, outbox
+    def __init__(self, agent: Agent, outbox: Outbox, behind: BackgroundAgents):
+        self.agent, self.db, self.outbox, self.behind = agent, agent.db, outbox, behind
+        # Of the agents of a chat, for as long as one of them works or waits.
+        self.places: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 
     def tools(self) -> list[Tool]:
         chat = {"type": "string", "description": "Its id, as find gives it"}
@@ -146,6 +143,26 @@ class ChatTools:
                             "type": "boolean",
                             "description": "It knows this whole chat up to now. Default: false",
                         },
+                        "agent": {
+                            "type": "string",
+                            "description": "The id of an agent you had before. It goes on with this task and still knows what it did.",
+                        },
+                        "background": {
+                            "type": "boolean",
+                            "description": "You go on and do not wait. The result comes to you by itself, also after your reply. For long work, so that the user can go on talking. Default: false",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "agents",
+                "How the agents of this chat are doing. Not needed to get a result, which comes by itself.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "stop": {"type": "string", "description": "The id of an agent that is to stop its work"}
                     },
                 },
                 free=True,
@@ -178,6 +195,8 @@ class ChatTools:
         chat, origin = await self.db.run(lambda c: (store.get_chat(c, call.chat_id), _origin(c, run.message_id)))
         if call.tool == "run_agent":
             return await self._run_agent(call, chat, origin)
+        if call.tool == "agents":
+            return await self._agents(call, chat)
         if call.tool == "ask":
             return await self._ask(call, chat, origin)
         if call.tool == "send" and chat["temporary"]:
@@ -259,7 +278,8 @@ class ChatTools:
                 c, {**chat, "id": chat["parent_id"] or chat["id"]}, child, run.message["model"], question, note, who
             )
 
-        text, done, shown = await self._finish(call, await self.db.run(begin))
+        done, shown = await self._finish(call, await self.db.run(begin))
+        text = answer(done)
         if done["status"] == "done" and text:
             return ToolResult(f"The chat “{other['title']}” answers:\n\n{text}", data=shown)
         why = {
@@ -299,15 +319,16 @@ class ChatTools:
             raise ToolError("There are no agents for a question on the side.")
         if origin.get("hops", 0) >= HOPS:
             raise ToolError("Chats have started work in each other several times without the user. Do it yourself.")
-        run = self.agent.runs[call.chat_id]
+        run, background = self.agent.runs[call.chat_id], call.args.get("background") is True
+        hops = origin.get("hops", 0) + 1
         note = {
             "type": "context",
             "text": AGENT.format(title=chat["title"]),
-            "from": {"chat": chat["id"], "title": chat["title"], "kind": "agent", "hops": origin.get("hops", 0) + 1},
+            "from": {"chat": chat["id"], "title": chat["title"], "kind": "agent", "hops": hops},
         }
         title, who = store.short_title(task), users.current()
 
-        def begin(c):
+        def make(c):
             if with_context:
                 path = store.path_to(c, run.message_id)
                 step = run.parts[-1]["step"]
@@ -316,34 +337,79 @@ class ChatTools:
                 ]  # Without the calls that are not answered yet, this one among them.
                 if not any(p["type"] in ("text", "tool") for p in above):
                     above.append({"type": "text", "text": "I give a part of this to an agent."})
-                child = store.copy_chat(
+                return store.copy_chat(
                     c, chat, [*path[:-1], {**path[-1], "parts": above, "status": "done", "usage": None}], title
                 )
-            else:
-                fields = {
-                    k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides", *store.MEMORY_SWITCHES)
-                }
-                fields = {
-                    **fields,
-                    "overrides": {**fields["overrides"], "live_html": False},
-                    "ui_mode": "off",
-                    "title": title,
-                }
-                child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
-            if not with_context:
-                project.copy(c, chat["id"], child["id"])
-            return self._below(c, chat, child, run.message["model"], task, note, who)
+            fields = {k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides", *store.MEMORY_SWITCHES)}
+            fields["overrides"] = {**fields["overrides"], "live_html": False}
+            fields = {**fields, "ui_mode": "off", "title": title}
+            child = temporary.create(c, fields) if chat["temporary"] else store.create_chat(c, **fields)
+            project.copy(c, chat["id"], child["id"])
+            return child
 
-        text, done, shown = await self._finish(call, await self.db.run(begin))
-        if done["status"] == "done" and text:
-            if (done["usage"] or {}).get("finish_reason") == "max_steps":
-                text += "\n\n[This is not from the agent. It was cut off at its limit of tool steps, so its work may not be complete.]"
-            return ToolResult(text, data=shown)
-        why = {
-            "stopped": "The user stopped the agent.",
-            "error": f"The agent failed: {(done['error'] or '').split(': ', 1)[-1]}",
-        }.get(done["status"], "The agent ended without a result.")
-        return ToolResult(why + (f" This is what it had so far:\n\n{text}" if text else ""), error=True, data=shown)
+        def begin(c):
+            if call.args.get("agent"):
+                reply = self._task(c, self._mine(c, chat, call.args["agent"], idle=True)["id"], task, note, who)
+            else:
+                reply = self._below(c, chat, make(c), run.message["model"], task, note, who)
+            if background:
+                add(c, reply, chat["id"], run.message_id, hops)
+            return reply, store.settings_for(c, chat["id"])["agents_at_once"]
+
+        reply, at_once = await self.db.run(begin)
+        id = f"Its id is {reply['chat_id'][:8]}, for another task that needs what it knows."
+        if background:
+            shown, run = await self._start(call, reply, self._places(chat["id"], at_once))
+            self.behind.watch(chat["id"], run.task)
+            return ToolResult(
+                f"The agent works in the background. {id} You get its result by itself as soon as there is one, also after this reply. "
+                "Do not wait for it and do not guess what it will say. Go on with other work, or end your reply.",
+                data=shown,
+            )
+        done, shown = await self._finish(call, reply, self._places(chat["id"], at_once))
+        text, worked = outcome(done)
+        return ToolResult(f"{text}\n\n[This is not from the agent. {id}]", error=not worked, data=shown)
+
+    def _places(self, chat_id: str, at_once: int) -> asyncio.Semaphore:
+        """For the agents of a chat. A changed setting counts once none of them works."""
+        places = self.places.get(chat_id) or asyncio.Semaphore(at_once)
+        self.places[chat_id] = places
+        return places
+
+    def _mine(self, c: sqlite3.Connection, chat: dict[str, Any], id: Any, idle: bool = False) -> dict[str, Any]:
+        """An agent that this chat had before."""
+        id = str(id or "").strip().lower()
+        found = [known for known in children(c, chat["id"]) if known.startswith(id)] if len(id) >= 8 else []
+        agent = store.get_chat(c, found[0]) if len(found) == 1 else None
+        if not agent or agent["asks"]:
+            raise ToolError(f"This chat has no agent with the id {id or '(none)'}. Leave it out to start a new one.")
+        if idle and agent["id"] in self.agent.runs:
+            raise ToolError("This agent is still at work. Give it another task when it has ended, or start a new one.")
+        return agent
+
+    async def _agents(self, call: Call, chat: dict[str, Any]) -> ToolResult:
+        if call.args.get("stop"):
+            agent = await self.db.run(self._mine, chat, call.args["stop"])
+            stopped = await self.agent.stop(agent["id"])
+            return ToolResult(f"“{agent['title']}” {'was stopped' if stopped else 'does not work any more'}.")
+
+        def read(c):
+            return [a for id in children(c, chat["id"]) if not (a := store.get_chat(c, id))["asks"]]
+
+        lines = []
+        for agent in (await self.db.run(read))[-20:]:
+            run = self.agent.runs.get(agent["id"])
+            steps = sum(p["type"] == "tool" for p in run.parts) if run else 0
+            state = (
+                "has ended"
+                if not run
+                else "waits for a place"
+                if run.phase == "queued"
+                else f"at work, {steps} tool calls so far"
+                + (", waits for an answer of the user" if self.agent.waits_for(agent["id"]) else "")
+            )
+            lines.append(f"- {agent['title']} (id {agent['id'][:8]}): {state}")
+        return ToolResult("\n".join(lines) or "This chat had no agents yet.")
 
     def _below(
         self,
@@ -361,24 +427,36 @@ class ChatTools:
             (chat["id"], *(chat[k] for k in workspaces.KEYS), json.dumps(chat["access"]), chat["made_by"], child["id"]),
         )
         store.update_chat(c, child["id"], {"model": model})
-        reply = self.outbox.compose(c, child["id"], task, [note], who.id if who else users.FIRST)
+        return self._task(c, child["id"], task, note, who)
+
+    def _task(
+        self, c: sqlite3.Connection, agent_id: str, task: str, note: dict[str, Any], who: users.Who | None
+    ) -> dict[str, Any]:
+        reply = self.outbox.compose(c, agent_id, task, [note], who.id if who else users.FIRST)
         # Its task is never forgotten, however long it works.
         store.update_message(c, reply["parent_id"], pinned=True)
         return reply
 
-    async def _finish(self, call: Call, reply: dict[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
-        """Lets the new chat work, which the user can watch, and waits for it."""
+    async def _start(
+        self, call: Call, reply: dict[str, Any], places: asyncio.Semaphore | None = None
+    ) -> tuple[dict[str, Any], Run]:
+        """Lets the new chat work, which the user can watch. Returns what the page shows of it, and the work."""
         id = reply["chat_id"]
         shown = {"chat": {"id": id, "title": (await self.db.run(store.get_chat, id))["title"], "agent": True}}
         if call.tell:
             await call.tell(shown)
         async with self.agent.locks[id]:
-            self.agent.start(reply)
-        working = self.agent.runs[id]
+            self.agent.start(reply, places=places)
+            return shown, self.agent.runs[id]
+
+    async def _finish(
+        self, call: Call, reply: dict[str, Any], places: asyncio.Semaphore | None = None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The same, and waits for it. Returns the reply as it ended, and what the page shows."""
+        shown, run = await self._start(call, reply, places)
         try:
-            await asyncio.wait([working.task])
+            await asyncio.wait([run.task])
         finally:
-            if self.agent.runs.get(id) is working:
-                await self.agent.stop(id)  # The caller was stopped.
-        done = await self.db.run(store.get_message, reply["id"])
-        return _answer(done), done, shown
+            if self.agent.runs.get(run.chat_id) is run:
+                await self.agent.stop(run.chat_id)  # The caller was stopped.
+        return await self.db.run(store.get_message, reply["id"]), shown

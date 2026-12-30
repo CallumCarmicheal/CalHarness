@@ -227,10 +227,18 @@ async def tool_calls(calls: list[str], thought: str = "", read: int = 42):
     yield "data: [DONE]\n\n"
 
 
+def came_between(message: dict) -> bool:
+    said = text_of(message.get("content") or "")
+    return message["role"] == "user" and said.startswith("<context>\nThe agent “") and said.endswith("</context>")
+
+
 async def completions(request: Request):
     body = await request.json()
     AUTH.append(request.headers.get("authorization"))
     request.app.state.requests.append(body)
+    # What came in the middle of a reply is no new question.
+    body["messages"], sent = [m for m in body["messages"] if not came_between(m)], body["messages"]
+    request.app.state.requests[-1] = {**body, "messages": sent}
     messages, model = body["messages"], body["model"]
     prompt, full = full_reply(messages)
     last = messages[-1]

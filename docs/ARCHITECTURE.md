@@ -553,7 +553,7 @@ among the messages that are sent. So a memory shows up there by itself once its 
 ## Chats that reach each other, and agents
 - `GET /api/chats/{id}/agents` is the list for the view of sub-agents. In a copy (`copies.make`, option `agents`) each is called `agent-1` and so on, never by its id, and the call that started it points there.
 
-- `server/chat_tools.py`, four tools: `find`, `ask`, `send` and `run_agent`. The first three touch other chats of the user, so they ask first as all tools do.
+- `server/chat_tools.py`, five tools: `find`, `ask`, `send`, `run_agent` and `agents` (how they stand, and stop one). The first three touch other chats of the user, so they ask first as all tools do.
 - `reachable` is the one place that says which chats a chat may know of. Workspaces will narrow it there. Any other id gets the answer of one that does not exist.
 - **ask** makes a sub-agent (`_ask`) that holds only the question, the thinking and the answer, so it can be watched, stopped and gone on with. `chats.asks` (051) names the other chat, and `behind` in `agent.py` reads that one anew for each reply,
   with the rights of whoever writes. Nothing of it is copied: who sees the asking chat, or a link to it, must not get to read all of the other one. It has no tools, uses the model of the caller, and says so when the other chat is gone. The other chat is never changed.
@@ -562,7 +562,11 @@ among the messages that are sent. So a memory shows up there by itself once its 
 - **An agent** is a chat with `parent_id`, with the settings and tools of its chat, and its task pinned. It is started as any reply, and the call waits for it
   (`patient`: no limit for tools there). Stopping the caller stops it. What it asks the user is asked in its own chat. It starts no agents itself, gets no
   title, recap or suggestions, and is deleted with its chat. It can `ask`, and that question has the same `parent_id`. Which agent asked is read from the question (`store.owners`), only for the lists.
-- Agents that are started in one step work side by side, `agents_at_once` of them, and the others wait (`together` of a source, `_run_calls`). All other calls keep their order.
+- Agents work side by side, `agents_at_once` for each chat, and the others wait in the phase `queued` (`ChatTools.places`, `Run.places`). Those of one step start together (`together` of a source, `_run_calls`). All other calls keep their order.
+- With `agent` an earlier agent of this chat gets another task as its next message. Each result says the id for that.
+- With `background` the call returns at once and the result comes later, see `server/background_agents.py` and the table `background_agents` (061). It is given once, to the branch that started the agent:
+  between two steps of a running reply (`Agent._give`, a `context` part that is `given`), with the next message of the user (`_compose`), or in a turn that starts by itself when the chat is idle (`deliver`).
+  Nothing starts by itself while the queue is paused, a goal is on, or after a reply that was stopped or failed. Stopping the chat leaves these agents alone. `hops` ends chains without the user.
 - An agent has `agent_steps`, not `max_steps`. At the limit it gets one last turn with `tool_choice: none` and `SUM_UP`, and its chat is told that it was cut off. Continue takes that summary away and gives it more steps.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 

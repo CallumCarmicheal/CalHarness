@@ -237,10 +237,12 @@ export interface ContextPart {
     from?: {
         chat: string;
         title: string;
-        kind: "agent" | "chat";
+        kind: "agent" | "chat" | "result";
         /** The chat that is asked. */
         about?: { id: string; title: string };
     };
+    /** What an agent in the background gave back. */
+    agent?: { id: string; title: string; worked: boolean };
 }
 
 /** In a copy: one line for all the work, or only the pictures it made. */
@@ -479,7 +481,7 @@ export interface Message {
     } | null;
     form_state: Record<string, Record<string, unknown>> | null;
     created_at: number;
-    phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "checking" | "tool" | "compacting";
+    phase?: "waiting" | "thinking" | "writing" | "calling" | "approval" | "checking" | "tool" | "compacting" | "queued";
     /** While waiting: how far the model is with the prompt, and when that was. */
     reading?: Reading & { at: number };
     /** How full the context is, while the reply is written. */

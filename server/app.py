@@ -36,6 +36,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import (
     attachments,
+    background_agents,
     certificate,
     chat_tools,
     compress,
@@ -265,7 +266,8 @@ class Api:
                 c, chat_id, text, files, store.get_chat(c, chat_id)["active_leaf_id"], user=user
             ),
         )
-        self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox)
+        self.background_agents = background_agents.BackgroundAgents(self.agent, self.outbox)
+        self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox, self.background_agents)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.after_reply
         self.goals = self.agent.goals = goals.Goals(self.agent)
         self.rewriter = rewriting.Rewriter(self.agent)
@@ -1439,6 +1441,7 @@ class Api:
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if news := plan.news(store.path_to(c, parent)):
             parts.append({"type": "context", "text": news[1], "plan_at": news[0], "quiet": True})
+        parts += background_agents.take(c, chat_id, parent)
         if extra.strip() or about:
             parts.append(
                 {
@@ -1473,7 +1476,7 @@ class Api:
             chat_id,
             tags.readable(re.sub(r"^/\w+:\w+\s+(?=\S)", "", text), tags.titles([asked]))
             if text.strip()
-            else files[0]["name"] or "Image",
+            else next((f["name"] for f in files if f.get("name")), "Image"),
         )
         return store.add_message(c, chat_id, asked["id"], "assistant", [], status="streaming")
 
@@ -3068,6 +3071,7 @@ def create_app(config: Config) -> Starlette:
             await api.describer.close()
             await api.prompts.close()
             await api.outbox.close()
+            await api.background_agents.close()
             await api.goals.close()
             await api.rewriter.close()
             await api.agent.shutdown()

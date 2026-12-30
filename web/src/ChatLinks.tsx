@@ -62,6 +62,47 @@ export function LinkedChats({ parts }: { parts: ToolPart[] }) {
     ) : null;
 }
 
+/** Where the chat got what an agent in the background gave back. */
+export function AgentResult({ agent }: { agent: NonNullable<ContextPart["agent"]> }) {
+    const { chats, open } = useContext(ChatsContext);
+    const title = chats.find((c) => c.id === agent.id)?.title ?? agent.title;
+
+    return (
+        <button type="button" className="from-chat" title={`Open ${title}`} onClick={() => open(agent.id)}>
+            <Icon name="robot" size={14} />
+            <span>
+                {agent.worked ? "Result of" : "No result from"} {title}
+            </span>
+        </button>
+    );
+}
+
+/** Above the message box: agents that work while the chat is free. */
+export function AgentsAtWork({ chat }: { chat: string }) {
+    const { chats, open } = useContext(ChatsContext);
+    const working = chats.filter((c) => c.parent_id === chat && c.running);
+
+    return working.length ? (
+        <section className="queue-bar at-work" aria-label="Sub-agents at work">
+            {working.map((c) => (
+                <button
+                    key={c.id}
+                    type="button"
+                    className="from-chat"
+                    title={`Open ${c.title}`}
+                    onClick={() => open(c.id)}
+                >
+                    <span className={c.needs_answer ? "running-dot asks" : "spinner"} />
+                    <span>
+                        {c.title}
+                        {c.needs_answer ? " needs your answer" : " works in the background"}
+                    </span>
+                </button>
+            ))}
+        </section>
+    ) : null;
+}
+
 /** Above a message that the model in another chat wrote. */
 export function FromChat({ from }: { from: NonNullable<ContextPart["from"]> }) {
     const { open } = useContext(ChatsContext);

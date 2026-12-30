@@ -45,6 +45,7 @@ def test_every_table_is_shared_or_in_memory(tmp_path):
         "file_changes",
         "project_notes",
         "picture_numbers",
+        "background_agents",
         "chat_pages",
         "made_folders",
         "rewrite_items",

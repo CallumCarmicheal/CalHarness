@@ -101,7 +101,7 @@ import type {
 import { WholeContext } from "./Attachments";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { askToOpen, NOT_OPENED, webAddress } from "./webLink";
-import { ChatsContext } from "./ChatLinks";
+import { AgentsAtWork, ChatsContext } from "./ChatLinks";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
 import { GoalBar } from "./GoalBar";
@@ -3989,6 +3989,11 @@ export function App() {
                                                                                                 )
                                                                                             )
                                                                                         }
+                                                                                    />
+                                                                                )}
+                                                                                {state && !running && (
+                                                                                    <AgentsAtWork
+                                                                                        chat={state.chat.id}
                                                                                     />
                                                                                 )}
                                                                                 {state && goal && (

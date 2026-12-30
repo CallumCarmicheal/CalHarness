@@ -276,7 +276,7 @@ def test_in_a_chat_that_is_not_saved(chats):
     chat = chats.call("POST", "/api/chats", {"temporary": True})["id"]
     assert "cannot send" in tool_of(chats, chat, "send", chat=saved, message="x")["result"]
     assert saved[:8] in tool_of(chats, chat, "find", query="submarine")["result"]
-    assert tool_of(chats, chat, "run_agent", task="work")["result"] == "You said: work"
+    assert tool_of(chats, chat, "run_agent", task="work")["result"].startswith("You said: work\n")
     mine = agents(chats, chat)[0]
     assert mine["temporary"] == "chat"
     chats.call("POST", f"/api/chats/{chat}/keep")
@@ -336,16 +336,16 @@ def start_agents(client, *tasks):
 
 
 def working(client, chat):
-    return [a for a in client.call("GET", f"/api/chats/{chat}/agents") if a["running"]]
+    """Without those that wait for a place."""
+    running = [a for a in client.call("GET", f"/api/chats/{chat}/agents") if a["running"]]
+    return [a for a in running if path_of(client.state(a["id"]))[-1].get("phase") != "queued"]
 
 
-def test_agents_of_one_step_work_side_by_side(chats):
+def test_agents_of_one_step_work_side_by_side(chats, fake):
+    fake.app.state.most_active = 0
     chat, reply = start_agents(chats, "slow one", "slow two", "slow three")
-    most, deadline = 0, time.time() + 60
-    while chats.state(chat)["running"] and time.time() < deadline:
-        most = max(most, len(working(chats, chat)))
-        time.sleep(0.03)
-    assert most == 2  # The third waited.
+    chats.wait(chat)
+    assert fake.app.state.most_active == 2  # The third waited.
     parts = [p for p in chats.message(chat, reply)["parts"] if p["type"] == "tool"]
     assert [p["status"] for p in parts] == ["done"] * 3
     titles = {a["id"]: a["title"] for a in agents(chats, chat)}
@@ -359,5 +359,5 @@ def test_stopping_the_chat_stops_all_its_agents(chats):
         time.sleep(0.03)
     chats.call("POST", f"/api/chats/{chat}/stop")
     message = chats.message(chat, reply)
-    assert message["status"] == "stopped" and not working(chats, chat) and len(agents(chats, chat)) == 2
+    assert message["status"] == "stopped" and not working(chats, chat) and len(agents(chats, chat)) == 3
     assert {p["status"] for p in message["parts"] if p["type"] == "tool"} == {"cancelled"}

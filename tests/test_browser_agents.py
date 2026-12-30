@@ -262,3 +262,29 @@ def test_what_an_agent_asked_stands_below_it(chats, client):
         page.emulate_media(color_scheme=scheme)
         page.wait_for_timeout(250)
         page.screenshot(path=SHOTS / f"agents-below-{scheme}.png")
+
+
+def test_an_agent_in_the_background(chats, client):
+    """The chat is free while it works, and shows where the result came."""
+    page = chats
+    task = "sl\\u006fw work " + "and more of it " * 30
+    say(page, call("chats__run_agent", task="@", background=True).replace("@", task))
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=15_000)
+    bar = page.get_by_role("region", name="Sub-agents at work")
+    expect(bar).to_contain_text("works in the background")
+    for scheme, width in (("light", 1300), ("dark", 390)):
+        page.emulate_media(color_scheme=scheme)
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(250)
+        page.screenshot(path=SHOTS / f"agents-at-work-{width}.png")
+    say(page, "hello meanwhile")
+    expect(page.locator(".message.assistant").nth(1)).to_contain_text("You said: hello meanwhile")
+    found = page.locator(".message").get_by_role("button", name="Result of")
+    expect(found).to_be_visible(timeout=20_000)
+    expect(bar).to_have_count(0)
+    expect(page.locator(".message.assistant")).to_have_count(3)
+    page.set_viewport_size({"width": 1300, "height": 800})
+    page.wait_for_timeout(400)
+    page.screenshot(path=SHOTS / "agents-result.png")
+    found.click()
+    expect(page.locator(".from-chat").filter(has_text="Task from")).to_be_visible()

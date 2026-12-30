@@ -57,6 +57,7 @@ PHASES = {
     "checking": "Checking a tool call",
     "tool": "Using a tool",
     "compacting": "Making room",
+    "queued": "Waiting for another sub-agent",
 }
 STOPPED = {
     "user": "you paused it",
