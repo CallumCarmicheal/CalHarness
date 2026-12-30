@@ -36,7 +36,7 @@ What can stand in "do":
 
 - Pick the place where it is true. Who the user is, what they like and how they want things: the workspace. Something about one project or subject: the mount or folder that is about it. Something that only matters in the open chat: that chat. Only the places of the list exist. When the right level is not there, take the nearest wider one, or else the first one.
 - When a memory is there about the same thing, change it, with what is still true of it. Never save the same thing twice.
-- One fact in each memory, at most {LONGEST} characters, that makes sense by itself: "The user likes using computers." Keep names, numbers, paths and reasons exactly. Add nothing that the user did not say. Write in the language of the user.
+- One fact in each memory, at most {LONGEST} characters, that makes sense by itself: "The user likes using computers." Keep names, numbers, paths and reasons exactly. Add nothing that the user did not say. Write <<in the language of the user>>.
 - "headline" only when the text has more than {HEADLINE} characters: what it says, in at most {HEADLINE}.
 - Forget only what the user wants gone.
 - When the user asks what is remembered, leave "do" empty and answer in "say"."""

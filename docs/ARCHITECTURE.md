@@ -185,8 +185,8 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
-| User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
-| User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
+| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
+| User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
 | User, and each workspace | `appearance` |
 
 Tool servers, permissions of tools and plugins are the server's too, in tables of their own.
@@ -419,6 +419,16 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - Pinned messages do not count as room that notes can win. If they leave no room for the question, the reply fails and says to unpin some.
 - While notes are written, `Compactor.live` holds the phase, the thoughts and the text. The state has all of it, and `notes` events bring what is new, so a
   page that is opened later shows the same. The thoughts are kept with the notes and are never sent to the model.
+
+## The language (`server/language.py`)
+
+`language` and `language_2` are names that the user typed, and `language_2_models` are models that always take the second.
+- Each prompt names its usual language in a mark, such as `<<in the language of the file>>`. `fill` puts the user's own there, and without one it only takes the marks off, so the prompt is
+  what it always was. `<<also>>` stands where a prompt names none. A new prompt that a person will read the answer of needs a mark, and has to go through `fill` or `fill_in`.
+- A chat gets a section of its own in the system prompt, right before the user's prompt. A change makes the model read the chat again.
+- The Library's worker takes the settings of whom the workspace belongs to. What is described already stays as it is until "Redescribe".
+- A name is only letters, spaces and a few signs (`NAME`), as it goes into prompts.
+- "Improve" of one's own texts (`rewriting.py`) keeps the language of the text, whatever is set.
 
 ## Memories (`server/memories.py`, `server/memories_api.py`)
 

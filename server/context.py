@@ -16,7 +16,7 @@ from datetime import datetime
 from functools import cache
 from typing import Any
 
-from . import guides, variables
+from . import guides, language, variables
 from .config import ROOT
 from .prompt import since
 from .tools import Toolbox
@@ -163,6 +163,7 @@ SECTIONS: list[tuple[str, str, Callable[[Source], str]]] = [
     ("plugins", "Plugins", lambda source: source.plugins),
     ("project", "Project instructions", lambda source: source.project),
     ("articles", "Whole articles", lambda source: source.articles),
+    ("language", "Preferred language", lambda source: language.section(source.settings, source.model)),
     ("user", "Your system prompt", lambda source: source.user_prompt.strip()),
 ]
 

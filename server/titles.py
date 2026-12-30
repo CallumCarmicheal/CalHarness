@@ -8,11 +8,11 @@ from typing import Any
 from . import tags
 
 ASK = (
-    "Write a title for this chat so far: 2 to 6 words, in the language the user writes in, specific, no quotes, no emoji. "
+    "Write a title for this chat so far: 2 to 6 words, <<in the language the user writes in>>, specific, no quotes, no emoji. "
     "Do not use tools or blocks. Answer right away without thinking it over, with the title only."
 )
 ABOUT = (
-    "Below are parts of a chat between a user and an assistant. Write a title for it: 2 to 6 words, in the language the user writes in, "
+    "Below are parts of a chat between a user and an assistant. Write a title for it: 2 to 6 words, <<in the language the user writes in>>, "
     "specific, no quotes, no emoji. Reply with the title only."
 )
 PIECE = 2400  # Characters of each message.

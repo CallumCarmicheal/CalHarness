@@ -315,6 +315,9 @@ DEFAULT_SETTINGS = {
     "default_model": "",
     "load_options": {},  # How the user loaded each model last, by its key.
     "system_prompt": "",
+    "language": "",  # What the model writes in, by its name. Empty: as each task says, mostly that of the user. See language.py.
+    "language_2": "",  # When the model is more confident in this one.
+    "language_2_models": [],  # Those that always take the second.
     "sampling": {},
     "ui_mode": "auto",
     "live_html": True,  # Tell the model that it can show HTML and SVG of its own.
@@ -425,6 +428,8 @@ USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.
 CHAT_LEVEL = {
+    "language",
+    "language_2",
     "openui_prompt",
     "live_html",
     "turn_context",

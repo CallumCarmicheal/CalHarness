@@ -19,12 +19,12 @@ SYSTEM = "You write short notes about the work of an AI assistant for the person
 THOUGHT = (
     "Below is what the assistant was thinking. Sum it up in one or two short sentences, at most 40 words, as the assistant "
     '("I\'m checking…", "I need to…"). Say what it worked out or decided and why, not that it was thinking. '
-    "Write in the language of the user's request."
+    "Write <<in the language of the user's request>>."
 )
 WORK = (
     "Below are the steps the assistant took, in order. Say in one phrase of at most 12 words what it got done, starting with a "
     'past tense verb, like "Listed the user\'s folders and showed the recent images". If it failed, say so. '
-    "Write in the language of the user's request. No full stop."
+    "Write <<in the language of the user's request>>. No full stop."
 )
 
 

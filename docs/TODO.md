@@ -104,18 +104,8 @@ The icon and a dialog (`ImportDialog.tsx`) are there: files are dropped, pasted 
 - [ ] Tie it to the Library and to messages between chats: a memory can point to an item or a chat it came from, and the search across chats finds memories too.
 - [ ] Temporary chats neither read nor write those above. A switch for it, if it is missed.
 
-### 8c2. Preferred language (asked for on 30 Dec 2026)
-Style and prompt guides that are mostly English, with some Japanese, Korean and Chinese in them, got a Japanese summary from the model, and one a Korean one. A book of Chinese proverbs
-should be summed up in the user's language, and must not pull a chat into Chinese when it is dragged in.
-- [ ] An optional setting "Preferred language" of each user. Empty at first: everything stays as it is today.
-- [ ] Up to **two languages, in order**, such as Welsh and then English. The model answers in the first one, or in the second when it is more confident in that. Never in the language of a file
-      because of the file. A model can misjudge how good its Welsh is, so also a way to say for one model that it always takes the second.
-- [ ] Given **everywhere**: chats, titles, suggestions, recaps, summaries of thoughts, compaction, the descriptions of the Library and of Knowledge Bases, memories, the editors, goals and the reasons of the judge.
-- [ ] Several prompts name a language today ("in the language of the file" in `describing.py`, of the request in `summaries.py`, of the goal in `goals.py`, of the user in `judge.py`). The setting has to
-      **replace** those words. A second, different sentence in the system prompt would not be enough. One function that gives the words, used by all of them.
-- [ ] What the user asks for counts more: "translate this to Japanese", or a question that is itself in another language. Quotes, names and code stay as they are.
-- [ ] Descriptions that are there already stay until "Redescribe". The Library is shared by the server's worker, so it takes the language of whom the Library belongs to.
-- [ ] Try it with the real model and made-up files: English with a few Japanese and Korean lines, and a text only in Chinese, each summed up and dragged into a chat.
+### 8c2. Preferred language (built on 30 Dec 2026, see "The language" in ARCHITECTURE.md)
+- [ ] When the user writes in the second language and the model knows the first, it still answers in the first. If that is not liked, the words are in `server/language.py`.
 
 ### 8d. A model for each system (asked for on 26 Dec 2026)
 - [ ] **A better judge for auto-approve** (asked for on 28 Dec 2026, after `[Destructive or Unwanted Actions]` of Claude Code stopped a dangerous test). First read online how other harnesses do it now: their categories, prompts and what they look at, on top of the comparison in AUTO-APPROVE.md. Then:

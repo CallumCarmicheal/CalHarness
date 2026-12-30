@@ -53,6 +53,27 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 {"placeholder": "Empty"},
             ),
             (
+                "language",
+                "Preferred language",
+                "text",
+                "Such as English. For replies, titles, summaries and everything else the model writes, whatever language a file is in. What you ask for counts more. Empty: the model goes by what you write.",
+                {"placeholder": "None"},
+            ),
+            (
+                "language_2",
+                "Second language",
+                "text",
+                "The model takes this one when it is not sure that it writes the first one well.",
+                {"placeholder": "None"},
+            ),
+            (
+                "language_2_models",
+                "Models that always take the second language",
+                "models",
+                "A model can think that it writes the first one better than it does.",
+                {"only": "you", "when": "language_2"},
+            ),
+            (
                 "turn_context",
                 "Tell the model the date and time",
                 "switch",
@@ -669,6 +690,14 @@ class Section(Form):
                 **app.model_field(key, out["label"], value, more["empty"], out["save"]),
                 "hint": hint,
                 "off": out["off"],
+            }
+        elif kind == "models":
+            names = {m["id"]: m["name"] for m in app.models}
+            out |= {
+                "kind": "choices",
+                "options": [
+                    {"value": id, "label": names.get(id) or app.name_of(id)} for id in dict.fromkeys([*value, *names])
+                ],
             }
         elif kind == "paths":
             out |= {

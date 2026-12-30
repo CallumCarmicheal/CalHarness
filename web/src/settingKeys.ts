@@ -2,7 +2,15 @@ import type { Settings } from "./types";
 
 /** What each user has for themselves, by the section it is in. The same ones as config.USER_LEVEL on the server. */
 export const SETTINGS_OF = {
-    "Model and prompt": ["default_model", "system_prompt", "turn_context", "project_notes"],
+    "Model and prompt": [
+        "default_model",
+        "system_prompt",
+        "language",
+        "language_2",
+        "language_2_models",
+        "turn_context",
+        "project_notes"
+    ],
     Sampling: ["sampling"],
     "Long chats": ["send_thoughts", "compact", "compact_at", "memory_budget", "attach_limit"],
     "Visual replies": ["ui_mode", "openui_prompt", "live_html", "load_remote_images"],
@@ -24,7 +32,8 @@ export const NOT_IN_CHATS = [
     "finish_jobs",
     "smart_titles",
     "attention_sound",
-    "library_shared"
+    "library_shared",
+    "language_2_models"
 ] as const satisfies readonly UserKey[];
 
 export type AppKey = (typeof NOT_IN_CHATS)[number];
@@ -37,6 +46,9 @@ export const sectionOf = new Map(
 export const nameOfSetting: Record<UserKey, string> = {
     default_model: "Default model",
     system_prompt: "System prompt",
+    language: "Preferred language",
+    language_2: "Second language",
+    language_2_models: "Models that always take the second language",
     turn_context: "Tell the model the date and time",
     project_notes: "Instructions of the project",
     sampling: "Sampling",

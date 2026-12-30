@@ -1038,6 +1038,8 @@ dialog.settings-dialog.full { width: 100vw; max-width: none; height: 100dvh; bor
 .offered legend { padding: 0; }
 .offered .switch-row { padding: 8px 0; border-top: 1px solid var(--line); }
 .set-up button { justify-self: start; }
+.picked-models { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.picked-models > span:not(.model-picker) { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 99px; }
 .offered > .hint { margin: 0; }
 .offered-all { display: flex; align-items: center; gap: 14px; }
 .offered-all span { color: var(--muted); }

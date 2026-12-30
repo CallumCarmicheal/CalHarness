@@ -13,7 +13,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any
 
-from . import compaction, store, suggestions, summaries, titles
+from . import compaction, language, store, suggestions, summaries, titles, users
 from .db import unsaved
 from .llm import LLMError
 
@@ -345,6 +345,7 @@ class Background:
         what: str,
         seconds: int = SECONDS,
     ) -> str:
+        messages = language.fill_in(messages, settings, model)
         body = {"model": model, "messages": messages, "temperature": 0.3, **await self._limits(settings, model, tokens)}
         text = ""
         async with asyncio.timeout(seconds):
@@ -371,7 +372,8 @@ class Background:
         self, model: str, kind: str, name: str, diffs: dict[str, str], originals: list[str]
     ) -> list[str]:
         """What the user could ask for next, from what they have changed in the texts of a plugin or server."""
-        settings = await self.db.run(store.get_settings)
+        who = users.current()
+        settings = await self.db.run(store.get_settings, who.id if who else None)
         return suggestions.improvements(
             await self._ask(settings, model, suggestions.about_changes(kind, name, diffs), 300, "Suggestions"),
             originals,
@@ -401,7 +403,11 @@ class Background:
             return await self._ask(settings, model, apart, 200, what)
         await self.agent.fit(request, [])
         body, text = (
-            {**request.body, "max_tokens": 1500, "messages": [*request.history, {"role": "user", "content": question}]},
+            {
+                **request.body,
+                "max_tokens": 1500,
+                "messages": [*request.history, {"role": "user", "content": language.fill(question, settings, model)}],
+            },
             "",
         )
         async with asyncio.timeout(SECONDS):
@@ -476,7 +482,7 @@ class Background:
                 path,
                 settings["summary_model"] or next((m["model"] for m in reversed(path) if m["model"]), None),
             )
-            messages = titles.ask_about(path, avoid)
+            messages = language.fill_in(titles.ask_about(path, avoid), settings, model)
             yield {"type": "ask", "model": model, "messages": messages}
             body, text = (
                 {"model": model, "messages": messages, "temperature": 0.7, **await self._limits(settings, model, 60)},

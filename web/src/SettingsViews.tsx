@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { extrasOf, useAnswer, useServer } from "./server";
 import { chime, setNotice, wantsNotice } from "./attention";
 import { api } from "./api";
@@ -16,7 +16,7 @@ import { useNames } from "./modelNames";
 import { useMe } from "./Users";
 import { Icon } from "./icons";
 import { weight } from "./compress";
-import { Field, Group, Switch } from "./ui";
+import { Field, Group, IconButton, Switch } from "./ui";
 import { WebSettings } from "./WebAccess";
 
 const UI_MODES: Record<string, string> = { auto: "Auto", always: "Always", off: "Off" };
@@ -238,6 +238,27 @@ function PerChat<K extends ChatKey>({
             )}
             {!here && <Everyone of={key} settings={settings} show={show} onSave={level.onSave} />}
         </div>
+    );
+}
+
+const LANGUAGES =
+    "Arabic,Bengali,Bulgarian,Catalan,Chinese (Simplified),Chinese (Traditional),Croatian,Czech,Danish,Dutch,English,Estonian,Finnish,French,German,Greek,Hebrew,Hindi,Hungarian,Icelandic,Indonesian,Irish,Italian,Japanese,Korean,Latvian,Lithuanian,Malay,Norwegian,Persian,Polish,Portuguese,Portuguese (Brazil),Romanian,Russian,Scottish Gaelic,Serbian,Slovak,Slovenian,Spanish,Swahili,Swedish,Thai,Turkish,Ukrainian,Urdu,Vietnamese,Welsh".split(
+        ","
+    );
+
+/** The name of a language. Any can be typed, and the usual ones are offered. */
+function Language(props: { value: string; onSave: (value: string) => void; placeholder: string }) {
+    const id = useId();
+
+    return (
+        <>
+            <Input {...props} list={id} maxLength={40} spellCheck={false} />
+            <datalist id={id}>
+                {LANGUAGES.map((name) => (
+                    <option key={name} value={name} />
+                ))}
+            </datalist>
+        </>
     );
 }
 
@@ -709,6 +730,67 @@ export function SettingsGroups({
                             />
                         )}
                     </PerChat>
+                    <PerChat of="language" level={level} show={(v) => v || "None"}>
+                        {(value, save) => (
+                            <Field
+                                label="Preferred language"
+                                hint="For replies, titles, summaries and everything else the model writes, whatever language a file is in. What you ask for counts more, such as a translation. Empty: the model goes by what you write. After a change it reads the chat again."
+                            >
+                                <Language value={value} onSave={save} placeholder="None, such as English" />
+                            </Field>
+                        )}
+                    </PerChat>
+                    <PerChat of="language_2" level={level} show={(v) => v || "None"}>
+                        {(value, save) => (
+                            <Field
+                                label="Second language"
+                                hint="The model takes this one when it is not sure that it writes the first one well."
+                            >
+                                <Language value={value} onSave={save} placeholder="None" />
+                            </Field>
+                        )}
+                    </PerChat>
+                    {!here && settings.language && settings.language_2 && (
+                        <Mine
+                            of="language_2_models"
+                            settings={settings}
+                            onSave={onSave}
+                            show={(v) => v.join(", ") || "None"}
+                        >
+                            <div className="field">
+                                <span>{`Models that always write in ${settings.language_2}`}</span>
+                                <div className="picked-models">
+                                    {settings.language_2_models.map((id) => (
+                                        <span key={id}>
+                                            {modelName(id)(id)}
+                                            <IconButton
+                                                icon="close"
+                                                size={12}
+                                                label={`Remove ${modelName(id)(id)}`}
+                                                onClick={() =>
+                                                    onSave({
+                                                        language_2_models: settings.language_2_models.filter(
+                                                            (v) => v !== id
+                                                        )
+                                                    })
+                                                }
+                                            />
+                                        </span>
+                                    ))}
+                                    <ModelPicker
+                                        value=""
+                                        models={models.filter((m) => !settings.language_2_models.includes(m.id))}
+                                        placeholder="Add a model"
+                                        label="Add a model"
+                                        onChange={(id) =>
+                                            id && onSave({ language_2_models: [...settings.language_2_models, id] })
+                                        }
+                                    />
+                                </div>
+                                <small>{`A model can think that its ${settings.language} is better than it is. Add it here, and it takes ${settings.language_2} every time.`}</small>
+                            </div>
+                        </Mine>
+                    )}
                     <PerChat of="turn_context" level={level}>
                         {(value, save) => (
                             <Switch

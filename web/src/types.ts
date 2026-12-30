@@ -749,6 +749,11 @@ export interface Settings {
     usual: Partial<Settings>;
     load_by: "admins" | "everyone";
     openui_prompt: string;
+    /** By its name, such as "Welsh". Empty is none. */
+    language: string;
+    language_2: string;
+    /** Models that always take the second. */
+    language_2_models: string[];
     turn_context: boolean;
     /** Which thoughts the model gets again. */
     send_thoughts: "all" | "reply" | "none";

@@ -44,6 +44,7 @@ from . import (
     goals,
     invites,
     judge,
+    language,
     library,
     library_tags,
     links,
@@ -175,6 +176,9 @@ async def body_of(request: Request) -> dict[str, Any]:
 
 def check_settings(values: dict[str, Any]) -> None:
     """The rules for general settings and for those of a chat."""
+    for key in ("language", "language_2"):
+        if isinstance(name := values.get(key), str) and name.strip() and not language.NAME.fullmatch(name.strip()):
+            raise HTTPException(400, "A language is a name of up to 40 letters, such as Welsh")
     for key, allowed in CHOICES.items():
         if key in values and values[key] not in allowed:
             raise HTTPException(400, f"{key} must be one of: {', '.join(allowed)}")

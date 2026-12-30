@@ -29,7 +29,7 @@ def reply(who, chat, text="hello"):
 def test_every_setting_has_one_place():
     assert SERVER_LEVEL <= DEFAULT_SETTINGS.keys() and not SERVER_LEVEL & set(CHAT_LEVEL)
     page = (ROOT / "web/src/settingKeys.ts").read_text("utf-8").split("SETTINGS_OF = {")[1].split("} as const")[0]
-    assert {k for line in re.findall(r"\[(.*?)\]", page) for k in re.findall(r'"(\w+)"', line)} == USER_LEVEL
+    assert {k for line in re.findall(r"\[(.*?)\]", page, re.S) for k in re.findall(r'"(\w+)"', line)} == USER_LEVEL
     table = (ROOT / "docs/ARCHITECTURE.md").read_text("utf-8")
     assert [k for k in DEFAULT_SETTINGS if f"`{k}`" not in table] == []
 
@@ -55,7 +55,7 @@ def test_what_was_set_stays_and_becomes_the_first_users_own():
         == 3
     )
     text = (ROOT / "server/migrations/047_user_settings.sql").read_text("utf-8")
-    since = {"memory_budget"}  # Settings that came later.
+    since = {"memory_budget", "language", "language_2", "language_2_models"}  # Settings that came later.
     assert set(re.findall(r"'(\w+)'", text)) - {"first"} == USER_LEVEL - since
 
 

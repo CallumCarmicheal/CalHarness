@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from . import context, plan, store, tags, whole
+from . import context, language, plan, store, tags, whole
 from .attachments import with_id
 from .llm import LLMError
 from .prompt import assistant_messages, build_messages, since
@@ -44,7 +44,7 @@ Names, numbers, addresses, code and wording that may be needed again, exactly as
 ## Where it stands
 What was last talked about, what is still open, and what you said you would do.
 
-Before you end, check that nothing is missing that you would have to ask the user for again. Only write what is in the chat, and say so where something was left unclear. Files the user attached can still be read later, so say what they are for and do not copy them. Write in the language of the chat, at most {words} words, as plain markdown. Do not use tools or blocks, and do not answer the user. Start right away with the first heading."""
+Before you end, check that nothing is missing that you would have to ask the user for again. Only write what is in the chat, and say so where something was left unclear. Files the user attached can still be read later, so say what they are for and do not copy them. Write <<in the language of the chat>>, at most {words} words, as plain markdown. Do not use tools or blocks, and do not answer the user. Start right away with the first heading."""
 # Notes on notes lose a little each time, unless the model is told to carry the old ones over instead of telling them again.
 OLD = """The chat starts with earlier notes. Bring those up to date:
 - Take over what is still true, in the same words. Do not shorten something only because it is old.
@@ -70,7 +70,7 @@ Every value, list, count or running total that is needed to finish, exactly as i
 ## What comes next
 The next steps, and how the answer is to look.
 
-You cannot see again what is not in the notes unless you read it again. At most {words} words, as plain markdown. Do not use tools, and do not answer the user yet. Start right away with the first heading."""
+You cannot see again what is not in the notes unless you read it again. At most {words} words, as plain markdown.<<also>> Do not use tools, and do not answer the user yet. Start right away with the first heading."""
 FACTS = """[From the app, not from the user] Your context was full in the middle of this reply, so the notes above stand for what you did in it up to here. Go on with the task from there, and do not begin again."""
 ROUNDS = 4  # A chat that does not fit at once gets its notes in pieces, each from the last notes and the next messages.
 
@@ -491,7 +491,13 @@ class Compactor:
             free = length - await asyncio.to_thread(request.tokens, run.left_out, len(request.path), done)
             text = await self._write(
                 request,
-                [*sent, {"role": "user", "content": INSIDE.format(words=max(150, min(1500, length // 45)))}],
+                [
+                    *sent,
+                    {
+                        "role": "user",
+                        "content": self._fill(request, INSIDE).format(words=max(150, min(1500, length // 45))),
+                    },
+                ],
                 round(max(500, min(8000, free - 800))),
                 lambda kind, value: None,
             )
@@ -599,6 +605,10 @@ class Compactor:
             pins=[(n, left(m)) for n, m in request.pins if not m.get("only_files")],
         )
 
+    @staticmethod
+    def _fill(request: Request, text: str) -> str:
+        return language.fill(text, request.settings, request.body["model"])
+
     async def _ask(self, request: Request, cut: int, end: int, tell: Callable[[str, Any], None]) -> str:
         length = request.context_length or 10**9
         first = (
@@ -613,7 +623,7 @@ class Compactor:
             if not m.get("only_files")
         ]
         again = sorted({p["name"] for m in request.path[:end] for p in m["parts"] if p.get("again")})
-        question = ASK.format(
+        question = self._fill(request, ASK).format(
             again=AGAIN.format(tools=" and ".join(again)) if again else "",
             upto=f'before the user\'s message that starts with "{first}"' if first else "so far",
             old=OLD if request.note else "",

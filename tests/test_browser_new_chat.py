@@ -1,9 +1,9 @@
-"""What can be chosen for a chat before its first message."""
+"""What can be chosen for a chat before its first message, and the language everything is written in."""
 
 from __future__ import annotations
 
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say
-from .test_browser_look import view
+from .test_browser_look import settings, view
 
 
 def shown(page, name: str):
@@ -69,3 +69,38 @@ def test_a_new_chat_on_a_phone(page):
         page.wait_for_timeout(200)
         page.screenshot(path=SHOTS / f"new-chat-{name.split()[0].lower()}-phone.png")
         page.get_by_role("button", name="Close sidebar").click()
+
+
+def test_the_preferred_language(page, client):
+    choose_model(page, "fake-good")
+    dialog = settings(page, chats=True)
+    first, second = dialog.get_by_label("Preferred language"), dialog.get_by_label("Second language")
+    first.fill("Welsh")
+    first.press("Tab")
+    second.fill("English")
+    second.press("Tab")
+    always = dialog.locator(".picked-models")
+    always.get_by_role("button", name="Add a model").click()
+    always.get_by_role("option", name="Fake Good").first.click()
+    expect(always.get_by_role("button", name="Remove Fake Good")).to_be_visible()
+    now = lambda: {k: v for k, v in client.call("GET", "/api/settings").items() if k.startswith("language")}  # noqa: E731
+    assert now() == {"language": "Welsh", "language_2": "English", "language_2_models": ["fake-good"]}
+    for name, width, height, scheme in (
+        ("wide", 1500, 950, "light"),
+        ("wide-dark", 1500, 950, "dark"),
+        ("phone", 390, 844, "light"),
+        ("phone-dark", 390, 844, "dark"),
+    ):
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(color_scheme=scheme)
+        page.wait_for_timeout(300)
+        always.scroll_into_view_if_needed()
+        page.wait_for_timeout(200)
+        page.screenshot(path=SHOTS / f"language-{name}.png")
+    page.set_viewport_size({"width": 1500, "height": 950})
+    always.get_by_role("button", name="Remove Fake Good").click()
+    expect(always.get_by_role("button", name="Remove Fake Good")).to_have_count(0)
+    first.fill("Be nice. Always")
+    first.press("Tab")
+    expect(page.get_by_text("A language is a name of up to 40 letters").first).to_be_visible()
+    assert now()["language"] == "Welsh"

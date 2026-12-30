@@ -16,7 +16,7 @@ import re
 import sqlite3
 from typing import Any
 
-from . import context, plan, store
+from . import context, language, plan, store
 from .asking import Call
 from .providers.base import LLMError
 from .tools import Tool, ToolError, ToolResult
@@ -56,7 +56,7 @@ Each entry with a number in "work" is one reply, with everything that is in that
 - "impossible": the work shows that it cannot be reached, or not without the user.
 - "not_yet": anything else, also when it is only claimed and nothing shows it.
 
-Answer with one line of JSON and nothing else: {"reason": "<at most 40 words, in the language of the goal: what shows it, or what is missing>", "verdict": "reached", "not_yet" or "impossible"}"""
+Answer with one line of JSON and nothing else: {"reason": "<at most 40 words, <<in the language of the goal>>: what shows it, or what is missing>", "verdict": "reached", "not_yet" or "impossible"}"""
 
 
 def get(c: Conn, chat_id: str) -> dict[str, Any] | None:
@@ -451,7 +451,7 @@ class Goals:
             else {"max_tokens": 8000}
         )
         messages = [
-            {"role": "system", "content": CHECK},
+            {"role": "system", "content": language.fill(CHECK, settings, model)},
             {"role": "user", "content": json.dumps(case, ensure_ascii=False, indent=1)},
         ]
         for _ in range(2):

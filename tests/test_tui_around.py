@@ -355,6 +355,30 @@ def test_every_part_of_the_settings_opens(client):
     play(client, story, chat=a)
 
 
+def test_the_preferred_language(client):
+    now = lambda: {k: v for k, v in client.call("GET", "/api/settings").items() if k.startswith("language")}  # noqa: E731
+
+    async def story(s: Screen):
+        await s.press("ctrl+x", "s")
+        await on(s, "Model and prompt")
+        await s.press("enter")
+        for label, said, key in (
+            ("Preferred language", "Welsh", "language"),
+            ("Second language", "English", "language_2"),
+        ):
+            await on(s, label)
+            await s.press("enter")
+            await line(s, said)
+            await s.until(lambda key=key, said=said: now()[key] == said, label)
+            await free(s)
+        await on(s, "Models that always take the second language")
+        await s.press("enter")
+        await pick(s, "Good")
+        await s.until(lambda: now()["language_2_models"] == ["fake-good"], "the model")
+
+    play(client, story)
+
+
 def test_presets_are_turned_off_in_a_chat(client):
     presets = [{"id": "d", "name": "Day"}, {"id": "n", "name": "Night"}]
     client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"presets": presets}})

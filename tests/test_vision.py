@@ -10,7 +10,7 @@ import time
 import pytest
 from PIL import Image
 
-from server import pictures, titles
+from server import language, pictures, titles
 from server.builtin import view_images
 from server.tools import ToolError
 
@@ -59,7 +59,7 @@ def test_title_asks_inside_a_chat_that_does_not_think(smart, requests):
     reply, title = requests[-2:]
     assert title["messages"][: len(reply["messages"])] == reply["messages"]  # So the model has read it already.
     assert (
-        title["messages"][-1]["content"] == titles.ASK and "reasoning_effort" not in title
+        title["messages"][-1]["content"] == language.fill(titles.ASK, {}) and "reasoning_effort" not in title
     )  # That could change the start of the prompt.
     smart.send(chat, "and dogs?")
     time.sleep(0.2)
