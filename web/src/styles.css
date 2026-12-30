@@ -896,10 +896,12 @@ kbd { margin-left: 5px; font: inherit; font-size: 0.82em; opacity: 0.75; }
 .names > div > .name-picker { flex: 1 1 160px; }
 .entry-fields .name-picker > button { height: 40px; padding: 0 12px; background: var(--raised); font-size: 1rem; }
 .name-picker .model-list > input.model-search { width: auto; }
-.suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 6px 0 0; }
-.suggestions button { max-width: 100%; padding: 5px 11px; border-color: transparent; background: none; color: var(--muted); text-align: left; }
-.suggestions button::before { content: "↳"; margin-right: 9px; opacity: 0.6; }
-.suggestions button:hover { background: var(--hover); color: var(--text); }
+.suggestions { margin: 6px 0 0; }
+.suggestions > div { padding: 1px 0; cursor: text; } /* As wide as the chat, so that a drag from beside the text begins in its own line. */
+.suggestions [role="button"] { display: inline-block; max-width: 100%; padding: 5px 11px; border-radius: calc(var(--radius) * 0.7); color: var(--muted); cursor: pointer; overflow-wrap: anywhere; user-select: text; }
+.suggestions [role="button"]::before { content: "↳"; margin-right: 9px; opacity: 0.6; }
+.suggestions [role="button"]:hover { background: var(--hover); color: var(--text); }
+.suggestions[data-one] > div:not(.from), .suggestions[data-one] > div:not(.from) [role="button"] { user-select: none; }
 .composer-row > .round:not(.submit) { margin-left: auto; }
 .meter { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; padding: 4px 6px; border-radius: calc(var(--radius) * 0.7); font-variant-numeric: tabular-nums; }
 .meter:hover { background: var(--hover); }
@@ -1251,11 +1253,42 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .tool-list li.off > div { opacity: 0.55; }
 .more > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 6px; }
 .page > .slide { margin-bottom: -8px; }
-.made-now { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
-.made-now > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.made-head { display: flex; align-items: center; gap: 8px; }
+.made-head > .slide { flex: 1; min-width: 0; margin: 0; }
+.made-head > .view-all { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 0.82rem; }
+.made-now { display: grid; grid-template-columns: minmax(0, 1fr); overflow: clip; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.finder { position: relative; display: grid; place-items: center; height: clamp(220px, 44vh, 480px); overflow: hidden; background: var(--side); }
+.finder > i { position: absolute; inset: -30px; background: center / cover no-repeat; filter: blur(22px); opacity: 0.45; }
+.finder > img { position: relative; width: 100%; height: 100%; min-height: 0; object-fit: contain; cursor: zoom-in; }
+.finder > span { display: grid; justify-items: center; gap: 10px; color: var(--muted); }
+.finder > span svg { opacity: 0.5; }
+.made-now > progress { appearance: none; display: block; width: 100%; height: 3px; border: 0; background: var(--line); }
+.made-now > progress::-webkit-progress-bar { background: var(--line); }
+.made-now > progress::-webkit-progress-value { background: var(--accent); transition: width 0.4s linear; }
+.made-now > progress::-moz-progress-bar { background: var(--accent); }
+.made-now > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 12px 0; }
+.made-now output { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.made-now > footer { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 12px 6px; font-size: var(--small); }
+.made-now > footer > small { flex: 0 1 auto; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.made-now > footer > .link { flex: 0 1 auto; min-width: 0; }
+.made-now > footer > span { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.made-now > footer > span > .link { margin-left: 10px; }
+.made-now > .failed { margin: 0; padding: 0 12px 10px; }
+.made-queue > header { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 4px 12px; font-size: var(--small); }
+.made-queue > header small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.made-queue > header .link { margin-left: auto; font-size: inherit; }
+.made-queue ol { margin: 0; padding: 0; list-style: none; }
+.made-queue li { display: flex; align-items: center; min-height: 32px; border-top: 1px solid var(--line); font-size: var(--small); }
+.made-queue li:hover { background: var(--hover); }
+.made-queue li > small { flex: none; width: 34px; padding-right: 8px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.made-queue li > button:not(.icon-button) { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 5px 0; border: 0; background: none; text-align: left; font-size: inherit; }
+.made-queue li > button > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-queue li > button > small { flex: 0 1 40%; min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.row-tools { flex: none; display: none; margin-left: 6px; }
+.made-queue li:is(:hover, :focus-within) .row-tools { display: flex; }
+.made-queue li > .icon-button { flex: none; margin-left: 8px; }
+@media (hover: none) { .made-queue li { min-height: 44px; } .made-queue li .row-tools { display: none; } .made-queue li > .icon-button { min-width: 44px; min-height: 44px; } }
 .made-now b, .made-all b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.made-now .making img { object-position: center; }
-.made-now .making img, .made-now .making progress { width: 100%; max-width: 100%; object-fit: contain; }
 .made-now .link, .made-all .link { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); }
 .made-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
 .made-all figure { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }

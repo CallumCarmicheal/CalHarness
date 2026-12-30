@@ -720,7 +720,7 @@ def leave_unfinished(c: Conn, message_id: str, extra_id: str) -> None:
 
 
 def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
-    """What plugins made in these chats, newest first."""
+    """What plugins made in these chats, newest first. All that is still being made or waits, and up to `limit` of the rest, so that a long queue hides nothing."""
     found = []
     for chat in chats:
         for row in c.execute("SELECT id, extras FROM messages WHERE chat_id = ? AND extras IS NOT NULL", (chat["id"],)):
@@ -729,7 +729,8 @@ def made(c: Conn, chats: list[dict[str, Any]], limit: int) -> dict[str, Any]:
                 for e in json.loads(row["extras"]) or []
             ]
     found.sort(key=lambda e: e.get("started") or 0, reverse=True)
-    return {"items": found[:limit], "more": len(found) > limit}
+    over = [e for e in found if e["status"] != "running"]
+    return {"items": [*(e for e in found if e["status"] == "running"), *over[:limit]], "more": len(over) > limit}
 
 
 def settle_extras(extras: list[dict] | None, closed: bool = False) -> list[dict] | None:

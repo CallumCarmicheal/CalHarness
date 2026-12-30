@@ -318,3 +318,4 @@
   The other small tasks (recaps, suggestions, summaries of thoughts, compaction, goals, the judge, the memory box) got the words in tests with the fake model only.
 - [x] The prompt of an attached picture (30 Dec 2026): a mark on the picture gives it to the model, off at first, and "Has its prompt" in the list of the Library. Read right from one real file of Forge Neo; what the model
   does with it was only tried with the fake one.
+- [x] "Generated" (30 Dec 2026): the picture being made in a large frame, the queue as slim lines, "View all" at the top, and a queue of more than 60 no longer hides the rest. Suggested messages can be selected as text. Tried with the stand-in for Forge.
