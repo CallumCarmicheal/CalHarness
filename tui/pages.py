@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from textual import on, work
+from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.content import Content
@@ -22,7 +22,7 @@ from textual.widgets.option_list import Option
 from . import files as local
 from .acting import Acting, counted
 from .box import Box
-from .chat import clean, one_line, tokens
+from .chat import clean, duration, one_line, tokens
 from .client import Failed
 from .commands import Command
 from .fields import Field
@@ -182,6 +182,39 @@ class Hint(Static):
 # --- what plugins made ---
 
 
+class Queue(Static):
+    """What is being made and what waits, each on a line that can be chosen, clicked and dragged to another."""
+
+    ALLOW_SELECT = False  # Pulling at a line moves it.
+
+    def __init__(self) -> None:
+        super().__init__(id="made-now", classes="page-line")
+        self.held = ""  # The one that the mouse went down on.
+        self.dropped = False  # The click that comes after a drag is none.
+
+    @property
+    def page(self) -> Made:
+        return next(a for a in self.ancestors if isinstance(a, Made))
+
+    def on_mouse_down(self, event: events.MouseDown) -> None:
+        self.held, self.dropped = event.style.meta.get("made", "") if event.button == 1 else "", False
+
+    def on_mouse_up(self, event: events.MouseUp) -> None:
+        held, self.held, id = self.held, "", event.style.meta.get("made", "")
+        if held and id and held != id:
+            self.dropped = True
+            self.page.drop_on(held, id)
+
+    def on_click(self, event: events.Click) -> None:
+        if self.dropped or not (id := event.style.meta.get("made", "")):
+            return
+        event.stop()
+        self.page.target().focus()
+        self.page.choose_waiting(id)
+        if event.button == 3:
+            self.app.page_menu(event.screen_offset)  # type: ignore[attr-defined]
+
+
 class Made(Page):
     """All pictures of a chat or of a whole workspace, with those that are being made."""
 
@@ -194,10 +227,13 @@ class Made(Page):
         self.all: list[Shown] = []
         self.at, self.limit, self.more, self.known = 0, 60, False, False
         self.busy: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        self.paused = False  # Whether what waits is held back.
+        self.on = ""  # The chosen one of those that are being made or wait. Without one a picture is chosen.
+        self.first = 0  # The first of them that is shown.
 
     def compose(self) -> ComposeResult:
         yield Static(id="made-of", classes="page-line")
-        yield Static(id="made-now", classes="page-line")
+        yield Queue()
         with VerticalScroll(classes="page-body"):
             yield Gallery([])
         yield Hint()
@@ -205,6 +241,10 @@ class Made(Page):
     def on_mount(self) -> None:
         super().on_mount()
         self.set_interval(2.0, lambda: self.busy and self.again())
+
+    def on_resize(self) -> None:
+        if self.known:
+            self.say()  # The lines of the queue are cut to the width.
 
     def target(self) -> Widget:
         return self.query_one(VerticalScroll)
@@ -224,8 +264,13 @@ class Made(Page):
             busy = [(e, now[e["message"]].get(e["id"]) or {}) for e in running]
         except Failed as error:
             return None if quiet else app.tell(error, bad=True)
+        chosen, was = self.picked, [e["id"] for e, _ in self.busy]
         self.items, self.more, self.busy, self.known = got["items"], got["more"], busy, True
-        chosen = self.chosen
+        self.paused = bool(got.get("paused"))
+        ids = [e["id"] for e, _ in busy]
+        if self.on and self.on not in ids:  # It is done or taken out. The one that came after it is next.
+            at = was.index(self.on) if self.on in was else 0
+            self.on = next((id for id in was[at:] if id in ids), ids[-1] if ids else "")
         self.all = [
             s
             for e in self.items
@@ -245,8 +290,110 @@ class Made(Page):
         return sorted(oldest_first, key=lambda e: e.get("turn") or 0)
 
     @property
-    def chosen(self) -> Shown | None:
+    def picked(self) -> Shown | None:
         return self.all[self.at] if self.at < len(self.all) else None
+
+    @property
+    def chosen(self) -> Shown | None:
+        """The picture that the keys are for."""
+        return None if self.on else self.picked
+
+    # --- what waits ---
+
+    @property
+    def waiting(self) -> list[dict[str, Any]]:
+        return [e for e, _ in self.busy if e.get("turn")]
+
+    def choose_waiting(self, id: str) -> None:
+        self.on = id
+        self.say()
+
+    def move(self, id: str, before: str | None) -> None:
+        """In front of another one. "" is the front of all, None the end."""
+        app: Any = self.app
+        app.then_pages(app.ask("POST", "/made/move", {"id": id, "before": before}))
+
+    def drop_on(self, id: str, on: str) -> None:
+        """Dropped on one further down it goes behind that one, else in front. As in MadeQueue.tsx."""
+        ids = [e["id"] for e in self.waiting]
+        if id not in ids:
+            return None
+        self.on = id
+        if on not in ids:  # Nothing goes before the one that is being made.
+            return self.move(id, "")
+        at = ids.index(on)
+        after = ids[at + 1] if at + 1 < len(ids) else None
+        self.move(id, after if ids.index(id) < at else on)
+        return None
+
+    def shift(self, by: int) -> None:
+        """One place earlier or later."""
+        ids = [e["id"] for e in self.waiting]
+        if self.on in ids and 0 <= (to := ids.index(self.on) + by) < len(ids):
+            self.drop_on(self.on, ids[to])
+
+    def pause(self) -> None:
+        app: Any = self.app
+        app.then_pages(app.ask("POST", "/made/pause", {"paused": not self.paused}))
+
+    @staticmethod
+    def clock(ends: float) -> str:
+        return time.strftime("%H:%M", time.localtime(ends / 1000))
+
+    def queue_lines(self) -> Content:
+        """How many wait and until when, then those around the chosen one."""
+        app: Any = self.app
+        lines, waiting, sep = [], self.waiting, f" {app.signs['sep']} "
+        if waiting or self.paused:
+            ends = waiting[-1].get("ends") if waiting else None
+            how = "Paused" if self.paused else f"All done about {self.clock(ends)}" if ends else ""
+            lines.append(
+                Content.assemble(
+                    ("Waiting ", "$ink bold"),
+                    (str(len(waiting)), "$muted"),
+                    (f"{sep}{how}" if how else "", "$accent" if self.paused else "$muted"),
+                    "   ",
+                )
+                + Content.styled("Go on" if self.paused else "Hold back", "underline").stylize(
+                    Style.from_meta({"@click": "app.page_do('pause')"})
+                )
+            )
+        ids = [e["id"] for e, _ in self.busy]
+        if self.on in ids:
+            at = ids.index(self.on)
+            self.first = min(max(self.first, at - self.QUEUE + 1), at)
+        self.first = max(0, min(self.first, len(ids) - self.QUEUE))
+        for e, how in self.busy[self.first : self.first + self.QUEUE]:
+            share, turn, ends, on = how.get("share"), e.get("turn"), e.get("ends"), e["id"] == self.on
+            other = e.get("chat_title") or "New chat" if self.whole and e.get("chat_id") != app.chat_id else ""
+            line = Content.assemble(
+                (f"{turn} " if turn else f"{app.signs['run']} ", "$muted" if turn else "$accent"),
+                (one_line(e.get("label") or e["title"], 60), "$accent bold" if on else ""),
+                (f"  {share:.0%}" if isinstance(share, (int, float)) else "", "$accent"),
+                (f"  {self.clock(ends) if turn else f'Done about {self.clock(ends)}'}" if ends else "", "$muted"),
+                (f"  {one_line(other, 40)}" if other else "", "$muted"),
+                (f"  {one_line(how.get('note') or '', 80)}" if not turn else "", "$muted"),
+            )
+            line = line.truncate(max(12, (self.size.width or 80) - 2), ellipsis=True)
+            lines.append(line.stylize(Style.from_meta({"made": e["id"]})))
+        if len(ids) > self.QUEUE:
+            lines.append(
+                Content.styled(f"  and {len(ids) - self.QUEUE} more", "").stylize(
+                    Style.from_meta({"@click": "app.page_do('more-waiting')"})
+                )
+            )
+        return Content("\n").join(lines)
+
+    def about_waiting(self, e: dict[str, Any]) -> str:
+        """What is said of the chosen one."""
+
+        name, takes = one_line(e.get("label") or e["title"], 200), e.get("takes")
+        if not takes:
+            return name
+        if takes.get("rough"):
+            return f"{name}. None like it was made yet. Others took about {duration(takes['avg'])}."
+        span = f", from {duration(takes['min'])} to {duration(takes['max'])}" if takes.get("of", 1) > 1 else ""
+        return f"{name}. Usually {duration(takes['avg'])}{span}."
 
     def say(self) -> None:
         app: Any = self.app
@@ -280,25 +427,12 @@ class Made(Page):
                 "$muted",
             )
         )
-        lines = []
-        for e, how in self.busy[: self.QUEUE]:
-            share = how.get("share")
-            lines.append(
-                Content.assemble(
-                    (f"{app.signs['run']} ", "$accent"),
-                    one_line(e.get("label") or e["title"], 60),
-                    (f"  {share:.0%}" if isinstance(share, (int, float)) else "", "$accent"),
-                    (f"  {one_line(how.get('note') or '', 80)}", "$muted"),
-                )
-            )
-        if len(self.busy) > self.QUEUE:
-            lines.append(Content.styled(f"  and {len(self.busy) - self.QUEUE} more", "$muted"))
-        now = self.query_one("#made-now", Static)
-        now.display = bool(lines)
-        now.update(Content("\n").join(lines))
+        now = self.query_one(Queue)
+        now.display = bool(self.busy or self.paused)
+        now.update(self.queue_lines())
         one = self.chosen
         for n, picture in enumerate(self.query(Picture)):
-            picture.choose(n == self.at)
+            picture.choose(n == self.at and not self.on)
         words = {
             "open": "large",
             "name": "name it",
@@ -307,18 +441,32 @@ class Made(Page):
             "again": "try again",
             "which": "this chat only" if self.whole else "whole workspace",
             "older": "older ones",
+            "next": "make it next",
+            "earlier": "earlier",
+            "later": "later",
+            "end": "to the end",
+            "stop": "stop" if any(e["id"] == self.on and not e.get("turn") for e, _ in self.busy) else "take it out",
+            "queue": "what waits",
+            "pause": "go on" if self.paused else "hold back",
         }
+        waits = next((e for e, _ in self.busy if e["id"] == self.on), None)
         self.query_one(Hint).show(
             [(c.keys, words[c.id], c.id) for c in self.commands() if c.id in words],
             f"{one.name}{sep if one.name and (one.note or one.about) else ''}{one_line(one.note or one.about, 300)}"
             if one
+            else self.about_waiting(waits)
+            if waits
             else "",
         )
 
     def step(self, across: int, down: int) -> None:
-        tiles = list(self.query(Picture))
+        tiles, ids = list(self.query(Picture)), [e["id"] for e, _ in self.busy]
+        if self.on in ids:
+            to = ids.index(self.on) + (down or across)
+            # Below the last one are the pictures.
+            return self.choose_waiting("" if to >= len(ids) and tiles else ids[max(0, min(len(ids) - 1, to))])
         if not tiles:
-            return
+            return self.choose_waiting(ids[0]) if ids else None
         if across:
             self.at = max(0, min(len(tiles) - 1, self.at + across))
         else:
@@ -332,8 +480,11 @@ class Made(Page):
                     (n for n, t in enumerate(tiles) if t.virtual_region.y == rows[0]),
                     key=lambda n: abs(tiles[n].virtual_region.center[0] - here.center[0]),
                 )
+            elif down < 0 and ids:
+                return self.choose_waiting(ids[-1])
         tiles[self.at].scroll_visible(animate=False)
         self.say()
+        return None
 
     def key(self, key: str) -> bool:
         move = {
@@ -344,6 +495,9 @@ class Made(Page):
             "home": (-len(self.all), 0),
             "end": (len(self.all), 0),
         }.get(key)
+        if key in ("shift+up", "shift+down"):
+            self.shift(1 if key == "shift+down" else -1)
+            return True
         if move:
             self.step(*move)
         elif key in ("pageup", "pagedown"):
@@ -354,12 +508,63 @@ class Made(Page):
 
     def pick(self, shown: Shown) -> None:
         if shown in self.all:
-            self.at = self.all.index(shown)
+            self.at, self.on = self.all.index(shown), ""
             self.say()
+
+    def waiting_commands(self) -> list[Command]:
+        """For the chosen one of those that are being made or wait."""
+        app: Any = self.app
+        if not (e := next((e for e, _ in self.busy if e["id"] == self.on), None)):
+            return []
+        ids = [x["id"] for x in self.waiting]
+        first, last = e["id"] == ids[0] if ids else True, e["id"] == ids[-1] if ids else True
+        return [
+            *(
+                [
+                    *(
+                        []
+                        if first
+                        else [Command("next", "", "Make this one next", lambda: self.move(e["id"], ""), keys="F")]
+                    ),
+                    *([] if first else [Command("earlier", "", "One earlier", lambda: self.shift(-1), keys="Shift+↑")]),
+                    *(
+                        []
+                        if last
+                        else [
+                            Command(
+                                "later",
+                                "",
+                                "One later",
+                                lambda: self.shift(1),
+                                keys="Shift+↓",
+                            )
+                        ]
+                    ),
+                    *([] if last else [Command("end", "", "To the end", lambda: self.move(e["id"], None), keys="E")]),
+                ]
+                if e.get("turn")
+                else []
+            ),
+            Command(
+                "go",
+                "",
+                "Go to the reply",
+                lambda: app.go_to(e["chat_id"], e["message"]),
+                keys="G",
+                hint="" if e["chat_id"] == app.chat_id else one_line(e.get("chat_title") or "", 40),
+            ),
+            Command(
+                "stop",
+                "",
+                "Take it out" if e.get("turn") else "Stop",
+                lambda: app.then_pages(app.ask("POST", f"/messages/{e['message']}/extras/{e['id']}/stop")),
+                keys="X",
+            ),
+        ]
 
     def commands(self) -> list[Command]:
         app: Any = self.app
-        one, out = self.chosen, []
+        one, out = self.chosen, self.waiting_commands()
 
         def which() -> None:
             self.whole, self.at, self.limit = not self.whole, 0, 60
@@ -435,15 +640,20 @@ class Made(Page):
                     else []
                 ),
             ]
-        out += [
-            Command(
-                f"stop {e['id']}",
-                "",
-                f"Stop {one_line(e.get('label') or e['title'], 60)}",
-                lambda e=e: app.then_pages(app.ask("POST", f"/messages/{e['message']}/extras/{e['id']}/stop")),
-            )
-            for e, _ in self.busy
-        ]
+        ids = [e["id"] for e, _ in self.busy]
+
+        def more_waiting() -> None:
+            """A click on "and 5 more": the next lines, and after the last ones the first again."""
+            self.first = 0 if self.first + self.QUEUE >= len(ids) else self.first + self.QUEUE
+            self.choose_waiting(ids[self.first])
+
+        if ids and not self.on:
+            out.append(Command("queue", "", "Choose from what waits", lambda: self.choose_waiting(ids[0]), keys="Q"))
+        if len(ids) > self.QUEUE:
+            out.append(Command("more-waiting", "", "More of what waits", more_waiting))
+        if self.waiting or self.paused:
+            words = "Go on with what waits" if self.paused else "Hold back what waits"
+            out.append(Command("pause", "", words, self.pause, keys="P"))
         if self.chat:
             out.append(Command("which", "", "Only this chat" if self.whole else "Whole workspace", which, keys="W"))
         if self.more:

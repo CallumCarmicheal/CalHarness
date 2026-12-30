@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import base64
+import re
 
 import pytest
 from textual.widgets import Input, TextArea
 
 from tui.box import Box
-from tui.pages import Cleaning, Folder, Made, ago, path_line, weight
+from tui.pages import Cleaning, Folder, Hint, Made, Queue, ago, path_line, weight
 from tui.parts import Log
 from tui.pictures import Picture
 from tui.viewer import Viewer
@@ -16,6 +17,7 @@ from tui.windows import Choices, Menu
 
 from . import fake_forge
 from .conftest import Served, free_port
+from .test_plugins import start, until
 from .test_tui import Screen, home, play
 from .test_tui_pictures import drawing
 
@@ -474,5 +476,116 @@ def test_a_long_queue_leaves_room_for_the_pictures(client):
         said = str(page.query_one("#made-now").render()).split("\n")
         assert len(said) == 5 and "Car 0" in said[0] and "40%" in said[0] and "Car 3" in said[3]
         assert said[4].strip() == "and 5 more"
+
+    play(client, story, chat=chat)
+
+
+def waiting(client, forge, count: int) -> tuple[str, str, list[str]]:
+    """One that is never done, and others that wait for it."""
+    chat, message = generated(client, forge)
+    ids = [start(client, message, f"endless {n}", "generate")["extra"] for n in range(count + 1)]
+    until(lambda: forge.app.state.now)
+    return chat, message, ids
+
+
+def order(client, chat: str) -> list[str]:
+    items = client.call("GET", f"/api/chats/{chat}/made")["items"]
+    return [e["id"] for e in sorted(items, key=lambda e: e.get("turn", 99)) if e.get("turn")]
+
+
+def queue_of(page: Made) -> list[str]:
+    return str(page.query_one(Queue).render()).split("\n")
+
+
+def test_what_waits_is_moved_by_keyboard(client, forge):
+    chat, message, ids = waiting(client, forge, 6)
+    now, a, b, c, d, e, f = ids
+
+    async def story(s: Screen):
+        await s.press("ctrl+x", "v")
+        await s.until(lambda: isinstance(s.app.page, Made) and len(s.app.page.busy) == 7, "the page")
+        page = s.app.page
+        said = queue_of(page)
+        assert said[0].startswith("Waiting 6") and "All done about" in said[0] and "Hold back" in said[0]
+        assert "Done about" in said[1] and re.search(r"^1 .*\d\d:\d\d", said[2]) and said[-1].strip() == "and 3 more"
+        await s.shows("Q what waits")
+
+        assert page.chosen and not page.on
+        await s.press("q")
+        assert page.on == now and page.chosen is None and "Usually" in page.query_one(Hint).first
+        assert "next" not in {x.id for x in page.commands()}  # It is being made already.
+        await s.press("down", "down", "down", "down")
+        assert page.on == d and queue_of(page)[4].startswith("4 ")  # The lines went along.
+        await s.press("f")
+        await s.until(lambda: page.waiting[0]["id"] == d, "the first place")
+        assert order(client, chat) == [d, a, b, c, e, f] and page.on == d
+        await s.press("shift+down")
+        await s.until(lambda: page.waiting[1]["id"] == d, "the second place")
+        await s.press("shift+down")
+        await s.until(lambda: page.waiting[2]["id"] == d, "the third place")
+        await s.press("shift+up")
+        await s.until(lambda: page.waiting[1]["id"] == d, "the second place again")
+        assert order(client, chat) == [a, d, b, c, e, f]
+        await s.press("e")
+        await s.until(lambda: page.waiting[-1]["id"] == d, "the last place")
+        await s.press("p")
+        await s.until(lambda: page.paused, "the pause")
+        assert "Paused" in queue_of(page)[0] and "Go on" in queue_of(page)[0]
+        assert client.call("GET", f"/api/chats/{chat}/made")["paused"]
+        await s.press("p")
+        await s.until(lambda: not page.paused, "the end of the pause")
+        await s.press("x")  # Taken out, and what is left at its place is chosen.
+        await s.until(lambda: len(page.waiting) == 5, "one less")
+        assert order(client, chat) == [a, b, c, e, f] and page.on == f
+        await s.press("down")  # Below the last one are the pictures, and up leads back.
+        assert page.chosen and not page.on
+        await s.press("up")
+        assert page.on == f
+        await s.press("g")
+        await s.until(lambda: not s.app.pages, "the reply")
+
+    play(client, story, chat=chat)
+
+
+def test_what_waits_is_moved_by_mouse(client, forge):
+    chat, message, ids = waiting(client, forge, 6)
+    now, a, b, c, d, e, f = ids
+
+    async def story(s: Screen):
+        await s.press("ctrl+x", "v")
+        await s.until(lambda: isinstance(s.app.page, Made) and len(s.app.page.busy) == 7, "the page")
+        page = s.app.page
+        await s.until(lambda: page.query_one(Queue).region.height == 6, "its lines")
+
+        async def on(row: int, button: int = 1) -> None:
+            await s.pilot.click(Queue, offset=(8, row), button=button)
+
+        async def drag(start: int, end: int) -> None:
+            await s.pilot.mouse_down(Queue, offset=(8, start))
+            await s.pilot.hover(Queue, offset=(8, end))
+            await s.pilot.mouse_up(Queue, offset=(8, end))
+            await s.pilot.pause()
+
+        await on(2)
+        assert page.on == a
+        await drag(2, 4)  # Down: behind it. The lines are now, a, b, c.
+        await s.until(lambda: [e["id"] for e in page.waiting][:3] == [b, c, a], "it behind the third")
+        await drag(4, 2)  # Up: in front of it.
+        await s.until(lambda: [e["id"] for e in page.waiting][:3] == [a, b, c], "it at the front again")
+        await on(3, button=3)
+        await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
+        assert page.on == b
+        await s.press("f")
+        await s.until(lambda: page.waiting[0]["id"] == b, "the first place")
+        await on(5)  # "and 3 more"
+        assert page.on == ids[4]
+        head = queue_of(page)[0]
+        await s.pilot.click(Queue, offset=(head.index("Hold back") + 2, 0))
+        await s.until(lambda: page.paused, "the pause")
+        await s.pilot.click(Queue, offset=(queue_of(page)[0].index("Go on") + 2, 0))
+        await s.until(lambda: not page.paused, "the end of the pause")
+        page.pick(page.all[0])  # A picture is chosen, so none of the lines is.
+        assert not page.on
+        assert order(client, chat) == [b, a, c, d, e, f]
 
     play(client, story, chat=chat)

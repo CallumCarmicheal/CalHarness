@@ -33,7 +33,7 @@ Side > Buttons, Right > Buttons { height: 1; width: 100%; text-wrap: nowrap; }
 #chords > Static { height: auto; width: 100%; text-wrap: nowrap; link-color: $ink; link-style: none; link-background: transparent; link-color-hover: $ink; link-background-hover: $hover; link-style-hover: none; }
 
 /* Pages in the place of the chat, and the path to them */
-#title, #status, .page-hint, #made-of { link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
+#title, #status, .page-hint, #made-of, #made-now { link-color: $muted; link-style: none; link-background: transparent; link-color-hover: $accent; link-background-hover: $hover; link-style-hover: none; }
 #talk { height: 1fr; }
 #pages { height: 1fr; display: none; }
 .page { height: 1fr; padding: 1 1 0 1; }
