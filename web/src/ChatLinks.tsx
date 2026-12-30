@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect } from "react";
+import { chatLink } from "./newTab";
 import { Icon } from "./icons";
 import type { Chat, ContextPart, ToolPart } from "./types";
 
@@ -31,7 +32,13 @@ function ChatLink({ part, at }: { part: ToolPart; at: { id: string; title: strin
             : "Chat";
 
     return (
-        <button type="button" className="wrote-item" title={`Open ${at.title}`} onClick={() => open(at.id)}>
+        <button
+            type="button"
+            className="wrote-item"
+            title={`Open ${at.title}`}
+            {...chatLink(at.id)}
+            onClick={() => open(at.id)}
+        >
             {chat?.needs_answer ? (
                 <span className="running-dot asks" />
             ) : chat?.running ? (
@@ -68,7 +75,13 @@ export function AgentResult({ agent }: { agent: NonNullable<ContextPart["agent"]
     const title = chats.find((c) => c.id === agent.id)?.title ?? agent.title;
 
     return (
-        <button type="button" className="from-chat" title={`Open ${title}`} onClick={() => open(agent.id)}>
+        <button
+            type="button"
+            className="from-chat"
+            title={`Open ${title}`}
+            {...chatLink(agent.id)}
+            onClick={() => open(agent.id)}
+        >
             <Icon name="robot" size={14} />
             <span>
                 {agent.worked ? "Result of" : "No result from"} {title}
@@ -90,6 +103,7 @@ export function AgentsAtWork({ chat }: { chat: string }) {
                     type="button"
                     className="from-chat"
                     title={`Open ${c.title}`}
+                    {...chatLink(c.id)}
                     onClick={() => open(c.id)}
                 >
                     <span className={c.needs_answer ? "running-dot asks" : "spinner"} />
@@ -108,7 +122,13 @@ export function FromChat({ from }: { from: NonNullable<ContextPart["from"]> }) {
     const { open } = useContext(ChatsContext);
 
     const link = (
-        <button type="button" className="from-chat" title={`Open ${from.title}`} onClick={() => open(from.chat)}>
+        <button
+            type="button"
+            className="from-chat"
+            title={`Open ${from.title}`}
+            {...chatLink(from.chat)}
+            onClick={() => open(from.chat)}
+        >
             <Icon name={from.kind === "agent" ? "robot" : "chats"} size={14} />
             <span>
                 {from.kind === "agent" ? (from.about ? "Question from" : "Task from") : "From"} {from.title}
@@ -123,6 +143,7 @@ export function FromChat({ from }: { from: NonNullable<ContextPart["from"]> }) {
                 type="button"
                 className="from-chat"
                 title={`Open ${from.about.title}, which this is answered from`}
+                {...chatLink(from.about.id)}
                 onClick={() => open(from.about!.id)}
             >
                 <Icon name="chats" size={14} />

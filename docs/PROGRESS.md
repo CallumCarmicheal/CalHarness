@@ -349,3 +349,4 @@
 - [x] Sub-agents in the background: the user goes on talking, and the result comes between two steps, with the next message or in a turn of its own. An earlier agent can get another task (30 Dec 2026).
 - [x] What the user writes during a reply reaches the model at its next step, and stands there in the reply. A setting sends it after the reply, as before (30 Dec 2026).
 - [x] A `#` alone says in one line what each prefix names, and choosing one lists what it has, on the page and in the terminal (30 Dec 2026).
+- [x] A middle click, or Ctrl and a click, opens a chat, a sub-agent or a found message in a new tab, and the menu of a chat has it too. A tab out of sight whose chat does nothing gives its connection back, since a browser allows only six (30 Dec 2026).

@@ -318,6 +318,8 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   `>` commands, `@` chats, `#` messages, `!` tools and servers, `:` settings, `?` the list of these.
 - **Messages are not in the search without a prefix.** On 60 chats of real prose "model" was in 35 messages and "settings" in 18, which would bury
   the commands of that name. The last line offers the same words with `#` instead.
+- **A new tab** (`web/src/newTab.ts`): what opens a chat has `{...chatLink(id, message)}`, and one listener opens it in a new tab on a middle click or Ctrl and a click. `#/chat/<id>/<message>` opens at that message.
+  Each tab holds one of the six connections a browser allows, so one out of sight whose chat does nothing stops listening (`REST` in `useChat.ts`).
 - `App.tsx` lists the actions. Servers and tools come from the API. Settings are read from the settings page itself, drawn once out of sight,
   so a new setting is found without extra work. Choosing one opens the settings at it (`start` is "section, line break, name").
 - Allowing a tool to run without asking is not offered there on purpose.

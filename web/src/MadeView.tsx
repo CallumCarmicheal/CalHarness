@@ -1,3 +1,4 @@
+import { chatLink } from "./newTab";
 import { openWith } from "./GalleryPage";
 import { nameOf } from "./tags";
 import { useEffect, useState } from "react";
@@ -149,6 +150,7 @@ export function MadeView({
             type="button"
             className="link"
             title={`Go to the reply in ${e.chat_title || "this chat"}`}
+            {...chatLink(e.chat_id, e.message)}
             onClick={() => onGoTo(e.chat_id, e.message)}
         >
             {here ? "Go to the reply" : e.chat_title || "New chat"}

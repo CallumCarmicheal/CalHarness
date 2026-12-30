@@ -1,3 +1,4 @@
+import { chatLink } from "./newTab";
 import { useUnsaved } from "./restarts";
 import { timeTaken } from "./lasts";
 import { roughly, shareOf, tokensOf, weightOf } from "./tokens";
@@ -1623,6 +1624,7 @@ function ItemPage({
                             icon="chats"
                             size={15}
                             label={`Go to its chat: ${item.chat_title}`}
+                            {...chatLink(item.chat_id!)}
                             onClick={() => onChat(item.chat_id!)}
                         />
                     )}

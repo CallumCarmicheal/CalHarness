@@ -18,6 +18,8 @@ export interface Command {
     /** Only when something is typed, so the first list stays short. */
     quiet?: boolean;
     run?: () => void;
+    /** The chat it opens, and at which message. */
+    chat?: [chat: string, message?: string];
     /** A second list. */
     list?: () => Command[];
     /** Switches to set first, which count together once they are applied. */

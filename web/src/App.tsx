@@ -1,3 +1,4 @@
+import { chatLink, watchNewTabs } from "./newTab";
 import { setNames } from "./modelNames";
 import { copyText } from "./clipboard";
 import { deviceLook, keepDeviceLook } from "./deviceLook";
@@ -163,6 +164,10 @@ const textsInUrl = () => {
 };
 
 const chatInUrl = () => location.hash.match(/^#\/chat\/(\w+)$/)?.[1] ?? null;
+
+/** A link into a chat, from a new tab. */
+const messageInUrl = () => location.hash.match(/^#\/chat\/(\w+)\/(\w+)$/);
+
 const NO_VERSIONS: string[] = [];
 const NO_PLUGINS: Plugin[] = [];
 
@@ -1509,6 +1514,18 @@ export function App() {
     );
 
     /** To a message of this chat, also one in a version that is not in view. */
+    // A new tab that was opened at a message.
+    useEffect(() => {
+        const at = messageInUrl();
+
+        if (at) {
+            history.replaceState(null, "", `#/chat/${at[1]}`);
+            void openHit(at[1], at[2]);
+        }
+
+        return watchNewTabs();
+    }, []);
+
     const openHitRef = useRef<(id: string) => unknown>(() => {});
 
     openHitRef.current = (id) => (path.some((m) => m.id === id) ? goTo(id) : openHit(chatId!, id));
@@ -3538,6 +3555,7 @@ export function App() {
                                             type="button"
                                             className="from-chat"
                                             title="An agent that works for this chat"
+                                            {...chatLink(mother.id)}
                                             onClick={() => open(mother.id)}
                                         >
                                             <Icon name="robot" size={14} />

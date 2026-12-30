@@ -1,5 +1,6 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { chatLink, openInNewTab } from "./newTab";
 import { nested, type ChatRow } from "./ChatLinks";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
@@ -388,6 +389,7 @@ export function Sidebar({
 
                 openMenu(e, [
                     { label: "Open", icon: "chats", onSelect: () => onOpen(chat.id) },
+                    { label: "Open in a new tab", icon: "popOut", onSelect: () => openInNewTab(chat.id) },
                     ...(agents
                         ? [
                               {
@@ -509,6 +511,7 @@ export function Sidebar({
                         className="chat-link"
                         aria-current={chat.id === current ? "page" : undefined}
                         aria-describedby={card?.id === chat.id ? "chat-card" : undefined}
+                        {...chatLink(chat.id)}
                         onClick={() => onOpen(chat.id)}
                         onDoubleClick={() => atLeast(chat.level, "full") && setRenaming(chat.id)}
                     >

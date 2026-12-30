@@ -1,3 +1,4 @@
+import { chatLink } from "./newTab";
 import { useClosing } from "./hooks";
 import { useNames } from "./modelNames";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -138,6 +139,7 @@ export function AgentsView({
                     type="button"
                     className={`agent-mother ${current === chat.id ? "current" : ""}`}
                     aria-current={current === chat.id ? "page" : undefined}
+                    {...chatLink(chat.id)}
                     onClick={() => onOpen(chat.id)}
                 >
                     <Icon name="chats" size={15} />
@@ -172,6 +174,7 @@ export function AgentsView({
                                 type="button"
                                 className="agent-open"
                                 aria-current={a.id === current ? "page" : undefined}
+                                {...chatLink(a.id)}
                                 onClick={() => onOpen(a.id)}
                             >
                                 {a.needs_answer ? (

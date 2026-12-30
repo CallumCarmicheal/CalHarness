@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { chatLink } from "./newTab";
 import { api } from "./api";
 import type { SearchHit } from "./types";
 
@@ -68,7 +69,13 @@ export function SearchResults({
         <ul aria-label="Search results">
             {hits.map((chat) => (
                 <li key={chat.chat_id} className="hit">
-                    <button type="button" className="chat-link" title={chat.title} onClick={() => onOpen(chat.chat_id)}>
+                    <button
+                        type="button"
+                        className="chat-link"
+                        title={chat.title}
+                        {...chatLink(chat.chat_id)}
+                        onClick={() => onOpen(chat.chat_id)}
+                    >
                         <span>
                             <Marked text={chat.title} words={words} />
                         </span>
@@ -78,6 +85,7 @@ export function SearchResults({
                             key={m.id}
                             type="button"
                             className="hit-text"
+                            {...chatLink(chat.chat_id, m.id)}
                             onClick={() => onOpen(chat.chat_id, m.id)}
                         >
                             {m.role === "user" ? "You: " : ""}

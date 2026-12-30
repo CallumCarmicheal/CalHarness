@@ -1,3 +1,4 @@
+import { chatLink } from "./newTab";
 import { useClosing } from "./hooks";
 import { useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
@@ -141,6 +142,7 @@ export function Alerts({
                                     key={c.id}
                                     title={c.title}
                                     icon={c.waits_as === "approval" ? "shield" : "chats"}
+                                    chat={c.id}
                                     onOpen={() => show(c.id)}
                                 >
                                     {c.waits_as === "approval" ? "Asks before it uses a tool: " : ""}
@@ -152,6 +154,7 @@ export function Alerts({
                                     key={c.id}
                                     title={c.title}
                                     icon={c.goal!.state === "done" ? "check" : "warning"}
+                                    chat={c.id}
                                     onOpen={() => show(c.id)}
                                 >
                                     {c.goal!.state === "done"
@@ -181,17 +184,19 @@ export function Alerts({
 function ChatAlert({
     title,
     icon,
+    chat,
     onOpen,
     children
 }: {
     title: string;
     icon: IconName;
+    chat: string;
     onOpen: () => void;
     children: ReactNode;
 }) {
     return (
         <li>
-            <button type="button" onClick={onOpen}>
+            <button type="button" {...chatLink(chat)} onClick={onOpen}>
                 <Icon name={icon} size={16} />
                 <span>
                     <b>{title}</b>

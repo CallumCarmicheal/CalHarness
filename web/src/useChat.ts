@@ -22,6 +22,9 @@ interface Handlers {
     onChange: () => void;
 }
 
+/** After so long out of sight, a tab whose chat does nothing stops listening. */
+const REST = 4000;
+
 /** Follows one chat over SSE. The first event is always the whole chat, also after a reconnect. */
 export function useChat(chatId: string | null, handlers: Handlers) {
     const [state, setState] = useState<ChatState | null>(null);
@@ -44,6 +47,8 @@ export function useChat(chatId: string | null, handlers: Handlers) {
         let later: number | undefined;
         let current: ChatState | null = null;
         let closed = false;
+        let rest: number | undefined;
+        let resting = false;
 
         // Tokens can arrive faster than the screen refreshes, so draw at most once per frame.
         // A hidden tab gets no frames, and the reader must find everything when they come back.
@@ -61,6 +66,26 @@ export function useChat(chatId: string | null, handlers: Handlers) {
         const onVisible = () => {
             setState(current);
             setVisible(!document.hidden);
+            restSoon();
+
+            if (resting && !document.hidden) {
+                resting = false;
+                connect();
+            }
+        };
+
+        // A browser allows six connections to one address, and each tab holds one. With more tabs the next would never load.
+        const restSoon = () => {
+            clearTimeout(rest);
+
+            if (document.hidden && !resting) {
+                rest = window.setTimeout(() => {
+                    if (current && !current.running && !current.compacting && source.readyState === EventSource.OPEN) {
+                        source.close();
+                        resting = true;
+                    }
+                }, REST);
+            }
         };
 
         document.addEventListener("visibilitychange", onVisible);
@@ -112,6 +137,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
                     frame = 0;
                     setState(current);
                     latest.current.onChange();
+                    restSoon();
                 } else if (event.type === "delta") {
                     patch(event.message_id, (m) => applyDelta(m, event));
                 } else if (event.type === "part") {
@@ -196,6 +222,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
             closed = true;
             source.close();
             clearTimeout(retry);
+            clearTimeout(rest);
             clearTimeout(later);
             document.removeEventListener("visibilitychange", onVisible);
             cancelAnimationFrame(frame);

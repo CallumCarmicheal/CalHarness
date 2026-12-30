@@ -1,4 +1,5 @@
 import { useContext, useState } from "react";
+import { chatLink } from "./newTab";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { greeting } from "./greeting";
 import { Icon } from "./icons";
@@ -177,7 +178,7 @@ export function WorkspaceHome({
                     <ul>
                         {list.map((c) => (
                             <li key={c.id}>
-                                <button type="button" onClick={() => onOpen(c.id)}>
+                                <button type="button" {...chatLink(c.id)} onClick={() => onOpen(c.id)}>
                                     <Icon name="chats" size={14} />
                                     <span>{c.title}</span>
                                     <time dateTime={new Date(c.updated_at).toISOString()}>{chatAge(c.updated_at)}</time>

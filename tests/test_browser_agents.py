@@ -310,3 +310,63 @@ def test_what_is_written_during_a_reply(chats, client):
         page.wait_for_timeout(300)
         mine.scroll_into_view_if_needed()
         page.screenshot(path=SHOTS / f"during-reply-{width}.png")
+
+
+def test_chats_open_in_a_new_tab(chats, client):
+    """With a middle click, or Ctrl and a click. This tab stays where it is."""
+    page, old = chats, client.new_chat(title="Harbour")
+    client.send(old, "the submarine is yellow")
+    say(page, call("chats__run_agent", task="count the boats"))
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=30_000)
+    here, side = page.url, page.get_by_role("navigation", name="Chats")
+
+    def opens(link, title, address="", **how):
+        """Closed again right away: here no tab counts as out of sight, and a browser allows six connections."""
+        with page.context.expect_page() as new:
+            link.click(**(how or {"button": "middle"}))
+        tab = new.value
+        expect(tab.get_by_role("heading", level=1)).to_contain_text(title)
+        assert page.url == here and tab.url.endswith(address)
+        return tab
+
+    harbour = side.locator(".chat-link", has_text="Harbour")
+    opens(harbour, "Harbour", f"#/chat/{old}").close()
+    opens(harbour, "Harbour", modifiers=["ControlOrMeta"]).close()
+    opens(side.locator("li.agent .chat-link"), "count the boats").close()
+    opens(last(page).locator(".wrote-item"), "count the boats").close()
+    page.locator(".agents-button").click()
+    tab = opens(page.locator(".agents .agent-open"), "count the boats")
+    opens(tab.locator(".topbar .from-chat"), "call chats__run_agent", here.partition("#")[2]).close()
+    tab.close()
+    harbour.click(button="right")
+    opens(page.get_by_role("menuitem", name="Open in a new tab"), "Harbour", button="left").close()
+    # What was found opens at its message.
+    page.keyboard.press("Control+p")
+    page.get_by_role("dialog").get_by_role("combobox").fill("#submarine")
+    tab = opens(page.get_by_role("option", name=re.compile("submarine")).first, "Harbour")
+    expect(tab.locator(".message.user")).to_contain_text("the submarine is yellow")
+    assert tab.url.endswith(f"#/chat/{old}")
+
+
+def test_tabs_out_of_sight_give_their_connection_back(chats, client):
+    """A browser allows six to one address. With more tabs than that the next would never load."""
+    page, chat = chats, client.new_chat(title="Harbour")
+    client.send(chat, "the submarine is yellow")
+    client.wait(chat)
+    hide = "(on) => { Object.defineProperty(document, 'hidden', { value: on, configurable: true });" + (
+        " document.dispatchEvent(new Event('visibilitychange')); }"
+    )
+    tabs = []
+    for _ in range(9):
+        tab = page.context.new_page()
+        tab.goto(page.url.partition("#")[0] + f"#/chat/{chat}")
+        expect(tab.locator(".message.user")).to_contain_text("submarine")
+        tab.evaluate(hide, True)
+        tabs.append(tab)
+    # What came in the meantime is there when the user looks again.
+    tabs[0].wait_for_timeout(5000)
+    client.send(chat, "and the harbour is quiet")
+    client.wait(chat)
+    expect(tabs[0].locator(".message.user")).to_have_count(1)
+    tabs[0].evaluate(hide, False)
+    expect(tabs[0].locator(".message.user")).to_have_count(2)

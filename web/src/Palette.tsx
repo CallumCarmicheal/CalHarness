@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { chatLink } from "./newTab";
 import { api } from "./api";
 import { find, forMode, MODES, split, type Command, type Mode } from "./commands";
 import { Icon } from "./icons";
@@ -219,6 +220,7 @@ export function Palette({
                 title: c.title,
                 icon: "chats",
                 quiet: i >= 6,
+                chat: [c.id],
                 run: () => onOpenChat(c.id)
             }))
         ];
@@ -285,6 +287,7 @@ export function Palette({
                         title: m.snippet,
                         hint: h.title,
                         icon: "text",
+                        chat: [h.chat_id, m.id],
                         run: () => onOpenChat(h.chat_id, m.id)
                     }))
             )
@@ -507,6 +510,7 @@ export function Palette({
                                     aria-checked={step?.form && c.on}
                                     aria-disabled={!!c.off}
                                     onPointerMove={() => c !== chosen && setAt(flat.indexOf(c))}
+                                    {...(c.chat && chatLink(...c.chat))}
                                     onClick={() => pick(c)}
                                 >
                                     {c.icon && <Icon name={c.icon} size={15} />}

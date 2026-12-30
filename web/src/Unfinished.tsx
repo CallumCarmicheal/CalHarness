@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chatLink } from "./newTab";
 import { api } from "./api";
 import { IconButton } from "./ui";
 
@@ -99,7 +100,7 @@ export function Unfinished({
             <span>
                 {cut.length === 1 ? "A picture was" : `${cut.length} pictures were`} not finished when CalHarness
                 closed, in{" "}
-                <button type="button" className="link" onClick={() => onOpen(first![0])}>
+                <button type="button" className="link" {...chatLink(first![0])} onClick={() => onOpen(first![0])}>
                     {first![1]}
                 </button>
                 {chats.size > 1 && ` and ${chats.size - 1} other ${chats.size === 2 ? "chat" : "chats"}`}.

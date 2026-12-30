@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chatLink } from "./newTab";
 import { api } from "./api";
 import { Icon, type IconName } from "./icons";
 import { IconButton } from "./ui";
@@ -183,7 +184,13 @@ export function TasksView({
                 <div>
                     <b>{t.what}</b>
                     {reach ? (
-                        <button type="button" className="link" title={t.path ?? `Open ${name}`} onClick={reach}>
+                        <button
+                            type="button"
+                            className="link"
+                            title={t.path ?? `Open ${name}`}
+                            {...(t.chat && chatLink(t.chat.id, t.message))}
+                            onClick={reach}
+                        >
                             {t.chat?.agent && <Icon name="robot" size={13} />}
                             {name}
                         </button>

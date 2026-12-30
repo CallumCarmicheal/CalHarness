@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { chatLink } from "./newTab";
 import { greeting } from "./greeting";
 import { Icon, type IconName } from "./icons";
 import type { Chat, Model } from "./types";
@@ -91,7 +92,7 @@ export function Welcome({
                 <section className="recent">
                     <h3>Pick up where you left off</h3>
                     {recent.map((c) => (
-                        <button key={c.id} type="button" onClick={() => onOpen(c.id)}>
+                        <button key={c.id} type="button" {...chatLink(c.id)} onClick={() => onOpen(c.id)}>
                             {c.running ? (
                                 <span className="spinner" role="img" aria-label="Replying" />
                             ) : (

@@ -1,4 +1,5 @@
 /** Lists of files to choose from: what no chat uses, what is left on the disk, and what goes with a chat. */
+import { chatLink } from "./newTab";
 import { weight } from "./compress";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
@@ -121,7 +122,7 @@ export function UsedIn({
             {chats.map(([id, title]) => (
                 <li key={id}>
                     {onChat ? (
-                        <button type="button" className="link" onClick={() => onChat(id)}>
+                        <button type="button" className="link" {...chatLink(id)} onClick={() => onChat(id)}>
                             <Icon name="chats" size={13} />
                             {title}
                         </button>
