@@ -199,7 +199,7 @@ def test_all_of_it_by_keyboard(client, home, tmp_path):
 
     async def story(s: Screen):
         await s.until(lambda: s.app.chat.path, "the chat")
-        await s.shows("Ctrl+B keys for this list")
+        await s.shows("Ctrl+B for shortcuts")
         await s.press("ctrl+b")
         assert at(s) == old
         await s.shows("n new  w workspace")  # The keys stand there while it has them.
@@ -297,7 +297,7 @@ def test_the_keys_that_go_into_them_and_hide_them(client, home):
 
     async def story(s: Screen):
         box = s.app.main.query_one(Box)
-        await s.shows("Ctrl+B keys for this list")
+        await s.shows("Ctrl+B for shortcuts")
         await s.press("ctrl+b", "ctrl+b")
         assert s.app.main.focused is box and s.app.shown_list()  # The same key goes back and hides nothing.
         await s.press("ctrl+b", "h")
@@ -336,7 +336,7 @@ def test_the_keys_that_go_into_them_and_hide_them(client, home):
                 assert s.app.shown_list(right) is now
         await s.press("escape", *"ha")
         assert box.text == "ha"  # In the message letters are letters.
-        await click(s, "keys for this list", inside="#side-hint")
+        await click(s, "for shortcuts", inside="#side-hint")
         await s.shows("n new  w workspace")
         await click(s, "hide", inside="#side-hint")
         await s.until(lambda: not s.app.shown_list(), "no list")

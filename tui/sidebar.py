@@ -612,7 +612,7 @@ class Siding(Around):
         lines, room = [Content("")], self.main.query_one("#list").size.width - 1
         if not isinstance(self.aside_list, Side):
             key = self.options.key("chats")
-            what = Content.styled("keys for this list", Style.from_meta({"@click": "app.side_do('enter')"}))
+            what = Content.styled("for shortcuts", Style.from_meta({"@click": "app.side_do('enter')"}))
             return Content.styled(f"{key} ", "$ink") + what if key else Content("")
         words = [
             ("n", "new", "new"),
