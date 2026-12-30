@@ -144,6 +144,11 @@ def test_one_that_stays_ends_only_when_it_is_told(life, tmp_path):
     assert after.second()
 
 
+def test_the_icon_can_restart_it(life, tmp_path):
+    (tmp_path / running.WORD).write_text("restart")
+    assert life.second() and life.again
+
+
 def test_a_word_from_before_the_start_does_not_count(tmp_path):
     (tmp_path / running.WORD).write_text("stop")
     assert not running.Life(app, tmp_path, "http://127.0.0.1:1", list, lambda: "").second()

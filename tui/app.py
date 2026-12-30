@@ -260,8 +260,11 @@ class Terminal(Siding):
                             await self.client.resume(who)
                             continue
                         self.someone = True
+                    if me["setup"] and self.client.own and not self.setup_code:
+                        # It runs already, without a window that shows the code. This only asks it.
+                        self.setup_code = server.code_in((await asyncio.to_thread(server.begin))[1])
                     what = await self.push_screen_wait(
-                        SignIn(self.client, bool(me["setup"]), self.called, self.setup_code)
+                        SignIn(self.client, bool(me["setup"]), self.called, self.setup_code if self.client.own else "")
                     )
                     if what == "server":
                         await self.other_server()

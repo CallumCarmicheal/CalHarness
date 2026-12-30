@@ -2993,6 +2993,29 @@ def addresses(config: Config) -> list[tuple[str, str]]:
     )
 
 
+def doors(config: Config, shared: str = "", proxied: bool = True) -> list[tuple[str, str, bool]]:
+    """What listens where, for the icon beside the clock, and whether the app itself opens there. `shared`: the temporary address from Cloudflare."""
+    out = [("This computer", f"http://127.0.0.1:{config.port}", True)]
+    if config.host != "127.0.0.1":
+        where = "Your network, leads to HTTPS" if config.https else "Your network"
+        out += [(where, f"http://{a}:{config.port}", True) for a in in_network(config.host)]
+    if config.https:
+        out.append(("This computer", f"https://localhost:{config.https_port}", True))
+        if config.https_host != "127.0.0.1":
+            names = dict.fromkeys(in_network(config.https_host) + config.https_names)
+            out += [("Your network", f"https://{a}:{config.https_port}", True) for a in names]
+    if config.share_address and proxied:
+        scheme = f"http{'s' * config.share_proxy_https}"
+        at = in_network(config.share_host)[0]
+        out += [
+            ("Shared links", config.share_address, False),
+            ("Shared links, for your proxy", f"{scheme}://{at}:{config.share_port}", False),
+        ]
+    if shared:
+        out.append(("Shared links, Cloudflare", f"https://{shared}", False))
+    return out
+
+
 def secured(config: Config) -> certificate.Used:
     if config.https_files:
         return certificate.Used(*config.https_files, None)
@@ -3052,6 +3075,7 @@ class Server(uvicorn.Server):
             self._watch = asyncio.create_task(self.life.watch(self.end))
 
     def end(self) -> None:
+        self.again = self.again or bool(self.life and self.life.again)
         self.should_exit = True
 
     async def shutdown(self, sockets=None) -> None:
@@ -3157,12 +3181,23 @@ def main() -> None:
         sys.exit(f"Another CalHarness uses the folder {config.data_dir}.")
     inner = create_app(config)
     api = inner.state.api
+
+    async def shown() -> dict[str, Any]:
+        with unsaved():
+            temporary_chats = len(await api.db.run(temporary.all_ids))
+        return {
+            "temporary": temporary_chats,
+            "title": await api.db.run(store.title, True),
+            "doors": await asyncio.to_thread(doors, config, api.public.host, bool(api.proxied.door)),
+        }
+
     app = running.Life(
         inner,
         config.data_dir,
         url,
         lambda: at_work(api, config),
         lambda: api.users.code if api.users.unclaimed else "",
+        shown,
     )
     server = Server(
         uvicorn.Config(

@@ -400,7 +400,9 @@ class SignIn(Window):
                     "This address has no HTTPS: others in the network could read the password.", classes="problem"
                 )
             if self.new:
-                yield Input(self.code, placeholder="Code, from the window of CalHarness", id="code")
+                code = Input(self.code, placeholder="Code, which “calharness start” shows", id="code")
+                code.display = not self.code  # Known already when the server is one of this computer.
+                yield code
                 yield Input(placeholder="Your name", id="name")
             yield Input(placeholder="Email" if self.new else "Email or name", id="login")
             yield Input(placeholder="Password", password=True, id="password")
@@ -448,7 +450,10 @@ class SignIn(Window):
             label = self.query_one("#problem", Label)
             label.update(Content(clean(error)))
             label.display = True
-            box = self.query_one("#password", Input)
+            # An old code from before a restart. The rest can stay as it was typed.
+            wrong_code = self.new and error.code == 403
+            box = self.query_one("#code" if wrong_code else "#password", Input)
+            box.display = True
             box.value = ""
             box.focus()
             return

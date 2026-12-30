@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ ENDS = "CALHARNESS_ENDS"  # In the environment, where it lasts when the starter 
 # How long after a request somebody still counts as there. A terminal says so every few seconds, a page in the background once a minute.
 TERMINAL_STAYS, PAGE_STAYS = 20, 150
 START_PATIENCE, STOP_PATIENCE = 120, 40
+LOOK = 5  # Seconds between two looks at the title and the addresses.
 
 
 def answers(url: str) -> bool:
@@ -87,7 +88,7 @@ def lock(data_dir: Path, name: str = LOCK) -> Any:
 
 
 def tell(data_dir: Path, word: str) -> None:
-    """ "stay" or "stop". The server looks once a second."""
+    """ "stay", "stop" or "restart". The server looks once a second."""
     _write(data_dir / WORD, word)
 
 
@@ -104,14 +105,26 @@ def apart() -> dict[str, Any]:
 class Life:
     """Knows who uses the server and what it works on, does what the commands ask for, and ends it when its time has come."""
 
-    def __init__(self, app: Any, data_dir: Path, url: str, busy: Callable[[], list[str]], code: Callable[[], str]):
+    def __init__(
+        self,
+        app: Any,
+        data_dir: Path,
+        url: str,
+        busy: Callable[[], list[str]],
+        code: Callable[[], str],
+        shown: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+    ):
         self.app, self.data_dir, self.url, self.busy, self.code = app, data_dir, url, busy, code
+        self.shown = shown  # Its title and addresses, for the icon beside the clock.
+        self.facts: dict[str, Any] = {}
+        self.looking: asyncio.Task | None = None
         before = self._before()
         self.ends = os.environ.get(ENDS) == "1" and not (before.get("again") and not before.get("ends"))
         self.now = 0  # Seconds in which the computer was awake, so nobody is gone only because it slept.
         self.until = PAGE_STAYS  # Whoever started it needs a moment to come.
         self.open = 0  # Requests under way. A page with an open chat always has one.
         self.told = ""
+        self.again = False  # Whether it ends to be started again.
 
     def _before(self) -> dict[str, Any]:
         """What the one before a restart left."""
@@ -142,6 +155,7 @@ class Life:
             "ends": self.ends,
             "busy": self.busy(),
             "code": self.code(),
+            **self.facts,
             **more,
         }
         if (text := json.dumps(said)) != self.told:
@@ -155,15 +169,23 @@ class Life:
         with contextlib.suppress(OSError):
             word = file.read_text("utf-8").strip()
             file.unlink()
-            if word == "stop":
+            if word in ("stop", "restart"):
+                self.again = word == "restart"
                 return True
             if word == "stay":
                 self.ends = False
         self.say()
         return self.ends and not self.open and self.now >= self.until and not self.busy()
 
+    async def _look(self) -> None:
+        if self.shown:
+            self.facts = await self.shown()
+
     async def watch(self, end: Callable[[], None]) -> None:
         while True:
+            # On its own, so that a slow or failed look never keeps "stop" from being heard.
+            if self.now % LOOK == 0 and (not self.looking or self.looking.done()):
+                self.looking = asyncio.create_task(self._look())
             try:
                 if self.second():
                     return end()

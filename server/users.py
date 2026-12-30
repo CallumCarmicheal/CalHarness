@@ -956,7 +956,7 @@ class Users:
         self.ticket = ("", 0.0)  # Its hash, and until when it counts.
         self.code = "-".join(
             "".join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3)
-        )  # For the first account. Only shown in the window of CalHarness.
+        )  # For the first account. Whoever starts CalHarness is told it, see running.py.
 
     async def load(self) -> None:
         def read(c: Conn):
@@ -1187,7 +1187,7 @@ class Users:
         self.tries.note("setup", right)
         if not right:
             raise Forbidden(
-                "This is not the code. It stands in the window of CalHarness, and is another one after each start."
+                'This is not the code, which is another one after each start. "calharness start" shows it, also while CalHarness runs.'
             )
         password = await asyncio.to_thread(hashed, body.get("password"), ACCOUNT)
 

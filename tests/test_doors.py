@@ -219,6 +219,20 @@ def test_the_pages_that_open_at_the_start(door, browser, tmp_path):
             page.get_by_label(label, exact=label == "Password once more").first.fill(value)
         page.get_by_role("button", name="Create my account").click()
         expect(page.get_by_role("alert")).to_contain_text("not the code")
+        # The page that CalHarness opens knows it, and asks only when it is an old one.
+        page.goto("about:blank")
+        page.goto(f"{base}/#setup=OLD1-CODE-HERE")
+        for label, value in (
+            ("Full name", "Sam Doe"),
+            ("Email", "sam@example.com"),
+            ("Password", PASSWORD),
+            ("Password once more", PASSWORD),
+        ):
+            page.get_by_label(label, exact=label == "Password once more").first.fill(value)
+        expect(page.get_by_label("Code")).to_have_count(0)
+        page.get_by_role("button", name="Create my account").click()
+        expect(page.get_by_label("Code")).to_have_value("")
+        page.screenshot(path=SHOTS / "setup-code.png")
         page.screenshot(path=SHOTS / "setup-code.png")
         page.get_by_label("Code").fill(accounts.code)
         page.get_by_role("button", name="Create my account").click()

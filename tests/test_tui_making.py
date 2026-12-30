@@ -23,6 +23,7 @@ from tui.windows import Choose, Line, Menu, SignIn
 from . import fake_forge
 from .conftest import MAIL, PASSWORD, Served, free_port
 from .fake_mcp import png
+from .test_browser import SHOTS
 from .test_plugins import reply_with, until
 from .test_tui import Screen, home, play
 from .test_tui_pages import forge
@@ -315,10 +316,20 @@ def test_the_terminal_starts_a_server_once(fake, tmp_path, home, monkeypatch):
         async with app.run_test(size=(120, 36)) as pilot:
             s = Screen(app, pilot)
             await s.until(lambda: isinstance(app.screen, SignIn), "the first account")
-            assert app.screen.query_one("#code", Input).value == begun[0].app.state.api.users.code
+            code = app.screen.query_one("#code", Input)
+            assert code.value == begun[0].app.state.api.users.code and not code.display
+            await s.until(lambda: app.focused and app.focused.id == "name", "the first empty field")
+            app.save_screenshot(str(SHOTS / "tui-first-account.svg"))
+            # An old one, from before a restart: it is asked for, and the rest stays.
+            code.value = "OLD1-CODE-HERE"
             for id, value in (("name", "Ada"), ("login", MAIL), ("password", PASSWORD)):
                 app.screen.query_one(f"#{id}", Input).value = value
             app.screen.query_one("#password").focus()
+            await s.press("enter")
+            await s.until(lambda: code.display and app.focused is code, "the question for the code")
+            assert not code.value and app.screen.query_one("#password", Input).value == PASSWORD
+            app.save_screenshot(str(SHOTS / "tui-first-account-code.svg"))
+            code.value = begun[0].app.state.api.users.code
             await s.press("enter")
             await s.until(lambda: app.live, "the connection")
             # Stopped by somebody, it is not started again without a question.
@@ -328,6 +339,29 @@ def test_the_terminal_starts_a_server_once(fake, tmp_path, home, monkeypatch):
             assert len(begun) == 1
 
     asyncio.run(go())
+
+
+def test_a_server_that_runs_already_tells_the_code(fake, tmp_path, home, monkeypatch):
+    """Started with start-web, it has no window in which the code could be read."""
+    port = free_port()
+    monkeypatch.setenv("CALHARNESS_PORT", str(port))
+    monkeypatch.delenv("CALHARNESS_URL", raising=False)
+    served = Served(create_app(Config(data_dir=tmp_path, port=port, lm_home=tmp_path / "lm")), port)
+    code = served.app.state.api.users.code
+    monkeypatch.setattr(tui.server, "begin", lambda: (True, f"The code to make the first one: {code}"))
+
+    async def go():
+        app = Terminal(Connection())
+        async with app.run_test(size=(120, 36)) as pilot:
+            s = Screen(app, pilot)
+            await s.until(lambda: isinstance(app.screen, SignIn), "the first account")
+            box = app.screen.query_one("#code", Input)
+            assert box.value == code and not box.display
+
+    try:
+        asyncio.run(go())
+    finally:
+        served.stop()
 
 
 def test_nothing_goes_from_one_server_to_another(client):

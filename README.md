@@ -88,7 +88,7 @@ git diff | sh calharness.sh ask "Write a commit message for this"
 | `calharness start` | Only starts the server |
 | `calharness stop` | Stops it |
 
-All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `serve` or `start` it keeps running, and there is an icon in the system tray to open or stop it. GNOME needs an extension for tray icons.
+All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `serve` or `start` it keeps running, and there is an icon in the system tray that shows its title and addresses, and opens, restarts or stops it. GNOME needs an extension for tray icons.
 
 The terminal is newer than the page. The monitor and the admin center are only in the browser so far.
 

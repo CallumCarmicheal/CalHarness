@@ -10,7 +10,16 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from jeepney import DBusAddress, HeaderFields, MessageType, new_error, new_method_call, new_method_return
+from jeepney import (
+    DBusAddress,
+    HeaderFields,
+    Message,
+    MessageType,
+    new_error,
+    new_method_call,
+    new_method_return,
+    new_signal,
+)
 from jeepney.bus_messages import message_bus
 from jeepney.io.blocking import DBusConnection, open_dbus_connection
 
@@ -30,11 +39,32 @@ class Shown:
         from .tray import picture
 
         self.tray = tray
-        self.items = tray.items()
+        self._number()
+        self.version = 1  # Of the menu.
         # Each point as alpha, red, green, blue.
         self.pixels = [
             (n, n, b"".join(bytes((a, r, g, b)) for r, g, b, a in picture(n).get_flattened_data())) for n in SIZES
         ]
+
+    def _number(self) -> None:
+        """Each entry gets a number, also those of a menu below another one. 0 is the whole menu."""
+        self.items: list[tuple[str, Any]] = [("", None)]
+        self.below: dict[int, list[int]] = {}
+
+        def add(above: int, items: list) -> None:
+            self.below[above] = []
+            for text, action in items:
+                self.items.append((text, action))
+                self.below[above].append(id := len(self.items) - 1)
+                if isinstance(action, list):
+                    add(id, action)
+
+        add(0, self.tray.items())
+
+    def _layout(self, id: int, depth: int) -> tuple[int, dict, list]:
+        """`depth`: how many menus deep. -1 is all."""
+        ids = self.below.get(id, []) if depth else []
+        return id, self.entry(id), [("(ia{sv}av)", self._layout(i, depth - 1)) for i in ids]
 
     def facts(self, interface: str) -> dict[str, tuple[str, Any]]:
         if interface == "com.canonical.dbusmenu":
@@ -42,11 +72,11 @@ class Shown:
         return {
             "Category": ("s", "ApplicationStatus"),
             "Id": ("s", "calharness"),
-            "Title": ("s", "CalHarness"),
+            "Title": ("s", self.tray.title),
             "Status": ("s", "Active"),
             "IconName": ("s", ""),
             "IconPixmap": ("a(iiay)", self.pixels),
-            "ToolTip": ("(sa(iiay)ss)", ("", [], "CalHarness", self.items[0][0])),
+            "ToolTip": ("(sa(iiay)ss)", ("", [], self.tray.title, self.tray.hint.partition("\n")[2])),
             "ItemIsMenu": ("b", False),
             "Menu": ("o", MENU),
         }
@@ -54,18 +84,30 @@ class Shown:
     def entry(self, id: int) -> dict[str, tuple[str, Any]]:
         if id == 0:
             return {"children-display": ("s", "submenu")}
-        text, action = self.items[id - 1]
+        text, action = self.items[id]
         if not text:
             return {"type": ("s", "separator")}
-        return {"label": ("s", text.replace("_", "__")), "enabled": ("b", bool(action))}
+        more = {"children-display": ("s", "submenu")} if id in self.below else {}
+        return more | {"label": ("s", text.replace("_", "__").replace("\t", "   ")), "enabled": ("b", bool(action))}
 
     def _press(self, id: int, event: str) -> None:
-        if event == "clicked" and 0 < id <= len(self.items) and (action := self.items[id - 1][1]):
+        if event == "clicked" and 0 < id < len(self.items) and callable(action := self.items[id][1]):
             _apart(action)
+
+    def renew(self) -> list[Message]:
+        """The server has another title or other addresses. What the desktop is told, so that it asks again."""
+        self._number()
+        self.version += 1
+        item = DBusAddress(ITEM, interface="org.kde.StatusNotifierItem")
+        return [
+            new_signal(DBusAddress(MENU, interface="com.canonical.dbusmenu"), "LayoutUpdated", "ui", (self.version, 0)),
+            new_signal(item, "NewTitle"),
+            new_signal(item, "NewToolTip"),
+        ]
 
     def answer(self, interface: str, name: str, given: tuple) -> tuple[str, tuple] | None:
         """The signature and the values. None: there is no such thing."""
-        ids = range(len(self.items) + 1)
+        ids = range(len(self.items))
         match interface, name:
             case "org.freedesktop.DBus.Properties", "GetAll":
                 return "a{sv}", (self.facts(given[0]),)
@@ -78,9 +120,8 @@ class Shown:
             case "org.kde.StatusNotifierItem", "SecondaryActivate" | "ContextMenu" | "Scroll":
                 return "", ()
             case "com.canonical.dbusmenu", "GetLayout":
-                whole = given[0] == 0
-                below = [("(ia{sv}av)", (i, self.entry(i), [])) for i in ids if i] if whole and given[1] else []
-                return "u(ia{sv}av)", (1, (given[0], self.entry(given[0]) if given[0] in ids else {}, below))
+                known = given[0] in ids
+                return "u(ia{sv}av)", (self.version, self._layout(*given[:2]) if known else (given[0], {}, []))
             case "com.canonical.dbusmenu", "GetGroupProperties":
                 return "a(ia{sv})", ([(i, self.entry(i)) for i in given[0] or ids if i in ids],)
             case "com.canonical.dbusmenu", "GetProperty":
@@ -123,7 +164,8 @@ def show(tray: Tray) -> None:
             return
     except (OSError, TimeoutError, KeyError):
         return
-    over = threading.Event()
+    over, changed = threading.Event(), threading.Event()
+    tray.changed = changed.set
 
     def watch() -> None:
         tray.until_gone()
@@ -132,6 +174,10 @@ def show(tray: Tray) -> None:
     threading.Thread(target=watch, daemon=True).start()
     while not over.is_set():
         try:
+            if changed.is_set():
+                changed.clear()
+                for signal in shown.renew():
+                    bus.send(signal)
             message = bus.receive(timeout=1)
         except TimeoutError:
             continue

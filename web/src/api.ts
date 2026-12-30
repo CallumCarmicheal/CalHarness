@@ -1,5 +1,15 @@
 import { noteRun } from "./restarts";
 
+/** The server answered, and said no. */
+export class Refused extends Error {
+    public constructor(
+        message: string,
+        public readonly status: number
+    ) {
+        super(message);
+    }
+}
+
 export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     let response: Response;
 
@@ -12,7 +22,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
         });
     } catch {
         signal?.throwIfAborted();
-        throw new Error("CalHarness is not responding. Check that its window is still open.");
+        throw new Error("CalHarness is not responding. If it has stopped, “calharness start” starts it again.");
     }
 
     noteRun(response);
@@ -23,7 +33,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     }
 
     if (!response.ok) {
-        throw new Error(data?.error ?? `The request failed (${response.status}).`);
+        throw new Refused(data?.error ?? `The request failed (${response.status}).`, response.status);
     }
 
     return data as T;

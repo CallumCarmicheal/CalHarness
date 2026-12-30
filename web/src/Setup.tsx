@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "./api";
+import { api, Refused } from "./api";
 import { fromAddress } from "./entry";
 import { applyAppearance, MODES, rememberedAppearance, type Appearance } from "./appearance";
 import { Themes } from "./AppearancePage";
@@ -84,6 +84,8 @@ export function Setup({
 function You({ short, onNext }: { short: boolean; onNext: (name: string) => void }) {
     const [account, setAccount] = useState<Account>({ name: "", email: "", password: "", again: "" });
     const [code, setCode] = useState(CODE);
+    /** It is only asked for when the address did not have it, or an old one from before a restart. */
+    const [asksCode, setAsksCode] = useState(!CODE);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
 
@@ -93,6 +95,11 @@ function You({ short, onNext }: { short: boolean; onNext: (name: string) => void
         api("POST", "/setup", body).then(
             () => onNext(name),
             (e: Error) => {
+                if (e instanceof Refused && e.status === 403 && !asksCode) {
+                    setAsksCode(true);
+                    setCode("");
+                }
+
                 setError(e.message);
                 setBusy(false);
             }
@@ -122,10 +129,10 @@ function You({ short, onNext }: { short: boolean; onNext: (name: string) => void
                     ? "CalHarness now asks everyone to sign in, also on this computer. Give yourself a name, an email and a password. All your chats stay as they are."
                     : "A private place to chat with the models on your own computer. First, who are you? You run this CalHarness, and can add other people later."}
             </p>
-            {!CODE && (
+            {asksCode && (
                 <Field
                     label="Code"
-                    hint="It stands in the window where CalHarness runs, so that nobody else can be first."
+                    hint="So that nobody else can be first. “Open in the browser” at the icon beside the clock fills it in, and “calharness start” shows it."
                 >
                     <input
                         className="code"

@@ -7,6 +7,7 @@ the icon is gone, and everything works on a computer without a tray. The icon go
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,8 @@ from PIL import Image, ImageDraw
 from . import running
 from .config import ROOT, Config
 
-LOCK = "tray.lock"
+LOCK, PAGE_LOG = "tray.lock", "page.log"
+Item = tuple[str, "Callable[[], None] | list[Item] | None"]
 GONE = 60  # Seconds without a server after which it is not just a restart.
 # How each terminal wants to be told what to run in it. The first one that is there is taken.
 TERMINALS = {
@@ -70,21 +73,46 @@ class Tray:
     def __init__(self, config: Config):
         self.config = config
         self.said = running.about(config.data_dir) or {}
+        self.building = False
+        self.changed: Callable[[], None] = lambda: None  # The menu is another one now.
 
-    def items(self) -> list[tuple[str, Callable[[], None] | None]]:
-        """The menu from top to bottom. None: only a text. An empty text: a line."""
+    @property
+    def title(self) -> str:
+        """What the server is called in the settings, to tell several of them apart."""
+        return " ".join(self.said.get("title", "").split()) or "CalHarness"
+
+    @property
+    def hint(self) -> str:
+        """With the mouse over the icon. Windows takes 127 letters."""
+        return f"{self.title}\n{self.said.get('url', '').removeprefix('http://')}".strip()[:127]
+
+    def items(self) -> list[Item]:
+        """The menu from top to bottom. None: only a text. A list: a menu below it. An empty text: a line. What follows a tab stands at the right."""
+        doors = self.said.get("doors") or [("This computer", self.said.get("url", ""), True)]
         return [
-            (self.said.get("url", "").removeprefix("http://") or "CalHarness", None),
+            (self.title, None),
+            ("", None),
+            *((f"{where}\t{url}", partial(self.open_page, url) if opens else None) for where, url, opens in doors),
             ("", None),
             ("Open in the browser", self.open_page),
             ("Open the terminal", self.open_terminal),
             ("", None),
+            ("Reload", self.reloads()),
             ("Exit", self.exit),
         ]
 
-    def open_page(self) -> None:
+    def reloads(self) -> list[Item]:
+        out: list[Item] = [("Restart now", self.restart)]
+        if (ROOT / "web" / "src").is_dir():  # A release has the page in it and nothing to build it from.
+            out.append(
+                ("Building the page …", None) if self.building else ("Rebuild the page and restart", self.rebuild)
+            )
+        return out
+
+    def open_page(self, url: str = "") -> None:
         said = running.about(self.config.data_dir) or self.said
-        webbrowser.open(f"{said['url']}/#setup={said['code']}" if said.get("code") else said["url"])
+        url = url or said["url"]
+        webbrowser.open(f"{url}/#setup={said['code']}" if said.get("code") else url)
 
     def open_terminal(self) -> None:
         if sys.platform == "win32":
@@ -98,12 +126,53 @@ class Tray:
                 subprocess.Popen([found, *before, "sh", str(ROOT / "calharness.sh")], start_new_session=True)
                 return
 
+    def _end(self, word: str, question: str) -> None:
+        """Asks first when something would be lost."""
+        if not (said := running.about(self.config.data_dir)):
+            return
+        lost, chats = list(said["busy"]), said.get("temporary", 0)
+        if chats:
+            lost.append(f"{chats} temporary chat{'s' * (chats > 1)}")
+        if not lost or sure(f"{self.title} still has {' and '.join(lost)}.\n\n{question}"):
+            running.tell(self.config.data_dir, word)
+
     def exit(self) -> None:
-        said = running.about(self.config.data_dir)
-        if said and (
-            not said["busy"] or sure(f"CalHarness still has {' and '.join(said['busy'])}.\n\nStop it anyway?")
-        ):
-            running.tell(self.config.data_dir, "stop")
+        self._end("stop", "Stop it anyway?")
+
+    def restart(self) -> None:
+        self._end("restart", "Restart it anyway?")
+
+    def rebuild(self) -> None:
+        """Beside the menu, which has to answer meanwhile."""
+        if not self.building:
+            self.building = True
+            threading.Thread(target=self._rebuild, daemon=True).start()
+
+    def _rebuild(self) -> None:
+        self.changed()
+        file = self.config.data_dir / PAGE_LOG
+        try:
+            with open(file, "wb") as out:
+                built = subprocess.call(
+                    [sys.executable, str(ROOT / "scripts" / "build_page.py"), "--strict"],
+                    cwd=ROOT,
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=out,
+                    creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                )
+        finally:
+            self.building = False
+            self.changed()
+        if built == 0:
+            self.restart()
+            return
+        lines = re.sub(r"\x1b\[[\d;]*m", "", file.read_text("utf-8", errors="replace")).strip().splitlines()
+        tell(
+            "The page was not built, so nothing has changed.\n\n"
+            + "\n".join(lines[-8:])
+            + f"\n\nAll of it is in {file}"
+        )
 
     def until_gone(self) -> None:
         """Returns when the server has stopped. During a restart it is away for a moment, and its file stays."""
@@ -111,7 +180,12 @@ class Tray:
         while (self.config.data_dir / running.ABOUT).exists() and away < GONE:
             said = running.about(self.config.data_dir)
             away = 0 if said else away + 1
-            self.said = said or self.said
+            before, self.said = (
+                self.said,
+                {**self.said, **(said or {})},
+            )  # After a restart the title comes a moment later.
+            if any(before.get(k) != self.said.get(k) for k in ("title", "doors", "url")):
+                self.changed()
             time.sleep(1)
 
 
@@ -127,18 +201,45 @@ def sure(question: str) -> bool:
     return False  # Nobody can be asked. "calharness stop" does ask.
 
 
+def tell(problem: str) -> None:
+    if sys.platform == "win32":
+        import ctypes
+
+        warning, in_front = 0x30, 0x50000
+        ctypes.windll.user32.MessageBoxW(None, problem, "CalHarness", warning | in_front)
+        return
+    for command in (["kdialog", "--error", problem], ["zenity", "--error", "--no-markup", f"--text={problem}"]):
+        if shutil.which(command[0]):
+            subprocess.run(command, check=False)
+            return
+
+
 def on_windows(tray: Tray) -> None:
     import pystray
 
-    def entry(text: str, action: Callable[[], None] | None) -> Any:
+    def entry(text: str, action: Any) -> Any:
         if not text:
             return pystray.Menu.SEPARATOR
+        if isinstance(action, list):
+            return pystray.MenuItem(text, pystray.Menu(*(entry(*i) for i in action)))
         # A click on the icon itself does what is marked as default.
         return pystray.MenuItem(
-            text, (lambda *_: action()) if action else None, enabled=bool(action), default=action == tray.open_page
+            text.replace("&", "&&"),  # A single one underlines the next letter.
+            (lambda *_: action()) if action else None,
+            enabled=bool(action),
+            default=action == tray.open_page,
         )
 
-    icon = pystray.Icon("CalHarness", picture(), "CalHarness", pystray.Menu(*(entry(*i) for i in tray.items())))
+    def menu() -> Any:
+        return pystray.Menu(*(entry(*i) for i in tray.items()))
+
+    icon = pystray.Icon("CalHarness", picture(), tray.hint, menu())
+
+    def changed() -> None:
+        icon.title = tray.hint
+        icon.menu = menu()
+
+    tray.changed = changed
 
     def watch() -> None:
         tray.until_gone()
