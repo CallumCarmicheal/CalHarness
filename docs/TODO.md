@@ -359,14 +359,10 @@ For places several folders deep, where the names have no room left.
 - [ ] **"Go into"** in the menu of a folder and a mount: the list shows it as the top level, with what is in it from the left edge on. A line at the top says where one is and leads back, one level up or all the way. A new chat and a new folder made there go into it. A chat opened from elsewhere, such as from the search, leads out of it.
 - [ ] The same "Go into" in the terminal, by key and by mouse.
 
-### "Lock": the whole app for this user, at once (asked for on 30 Dec 2026, next after the sizes in the Library)
-Like locking a workspace, but for the session: a locked screen with the name of the user and the box for their password.
-- [ ] "Lock" in the menu of the user at the bottom left, with a key, and in the terminal.
-- [ ] **All tabs of the session lock together, and one password unlocks them all.** Each stays on the chat and page it was on, with what was typed, and nothing is loaded anew.
-- [ ] The server holds it, not the page: while it is locked, every request of that session is refused except unlocking and signing out, also the live updates, pictures and files. What is on the page is taken away, not only covered. A reload or a new tab shows the locked screen as well.
-- [ ] Replies, pictures and tasks go on while it is locked. Nothing of them is shown, also not in notices of the system, apart from that something is waiting.
-- [ ] Other devices of the same user are sessions of their own and stay open. A user without a password sets one first, as there would be nothing to ask for. Wrong passwords wait longer each time, as at signing in. `CALHARNESS_AUTO_LOGIN` does not open it.
-- [ ] Locked workspaces stay locked after it, with their own password. Later perhaps: by itself after some minutes without anyone there.
+### "Lock": what is left of it (built on 30 Dec 2026)
+- [ ] "Lock" in the terminal, which is a session of its own.
+- [ ] The locked screen says that something is waiting, without saying what.
+- [ ] Perhaps: it locks by itself after some minutes without anyone there.
 
 ### 8zw. The workspace window with a sidebar, like the settings (asked for on 28 Dec 2026)
 "Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.

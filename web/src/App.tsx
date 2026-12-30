@@ -58,7 +58,7 @@ import { ChatProperties, PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
 import { usePresence } from "./presence";
-import { atLeast, otherUsers, signOut, switchUser, Unlock, useMe, UserButton } from "./Users";
+import { atLeast, otherUsers, lockAll, signOut, switchUser, Unlock, useMe, UserButton } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { WebButton } from "./WebAccess";
@@ -1756,6 +1756,11 @@ export function App() {
                 return;
             }
 
+            if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "l" && !me.looking) {
+                e.preventDefault();
+                return void lockAll().catch(fail);
+            }
+
             if (document.querySelector("dialog[open]")) {
                 return;
             }
@@ -2670,10 +2675,21 @@ export function App() {
                           ]
                       },
                       {
+                          id: "lock-all",
+                          group,
+                          title: "Lock CalHarness",
+                          icon: "lock" as const,
+                          hint: "All tabs, until your password is given",
+                          keys: "Alt+L",
+                          words: "password close away screen",
+                          quiet: true,
+                          run: () => void lockAll().catch(fail)
+                      },
+                      {
                           id: "sign-out",
                           group,
                           title: "Sign out",
-                          icon: "lock" as const,
+                          icon: "leave" as const,
                           hint: me.name,
                           words: "log out leave",
                           quiet: true,

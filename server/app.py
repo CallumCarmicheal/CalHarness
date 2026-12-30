@@ -463,8 +463,12 @@ class Api:
             return []
 
     async def monitor_events(self, request: Request) -> Response:
+        who = users.current()
+
         async def stream():
             async for event in self.monitor.subscribe():
+                if not self.users.still(who):
+                    return
                 yield {"data": json.dumps(event, ensure_ascii=False)}
 
         return EventSourceResponse(stream(), ping=15)
@@ -1137,11 +1141,11 @@ class Api:
         async def stream():
             looked = time.monotonic()
             async for event in self.agent.subscribe(chat_id):
+                if not self.users.still(who):  # Signed out, or locked.
+                    return
                 if time.monotonic() - looked > 2:  # It may not be shared any more, or its workspace was locked.
                     looked = time.monotonic()
                     try:
-                        if not self.users.still(who):
-                            return
                         if event["type"] != "deleted":
                             await self.db.run(lambda c: users.Access(c, who).need("chat", chat_id, users.READ))
                     except (users.Locked, store.NotFound):

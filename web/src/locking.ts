@@ -14,6 +14,18 @@ export function onLockedElsewhere(look: () => void): () => void {
     return () => channel?.removeEventListener("message", look);
 }
 
+const whole = "BroadcastChannel" in window ? new BroadcastChannel("calharness-session") : null;
+
+/** All of CalHarness was locked or opened again, for every tab of this browser. */
+export const tellSession = (locked: boolean) => whole?.postMessage(locked);
+
+export function onSession(look: (locked: boolean) => void): () => void {
+    const take = (e: MessageEvent<boolean>) => look(e.data);
+
+    whole?.addEventListener("message", take);
+    return () => whole?.removeEventListener("message", take);
+}
+
 /** Texts from before there was a password are still in the browser. The server keeps them from now on. */
 export async function forget(workspace: string, chats: string[]): Promise<void> {
     for (const chat of chats) {

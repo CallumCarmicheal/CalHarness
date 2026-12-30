@@ -57,6 +57,7 @@ def test_signing_in(client):
         "register": False,
         "waiting": [],
         "looking": None,
+        "locked": None,
         "title": "CalHarness",
     }  # Not even who uses this computer.
     stranger.call("GET", "/api/chats", expect=401)
@@ -207,6 +208,70 @@ def test_sessions_outlive_a_restart(client, tmp_path):
         assert other.call("GET", "/api/me")["user"]["name"] == "Bob"
     finally:
         later.stop()
+
+
+def test_locking_a_session(client, tmp_path):
+    bob, phone = visitor(client, "Bob"), visitor(client)
+    phone.call("POST", "/api/session", {"login": bob.mail, "password": PASSWORD})
+    chat = bob.call("POST", "/api/chats", {})["id"]
+    with bob.http.stream("GET", f"/api/chats/{chat}/events") as live:
+        lines = live.iter_lines()
+        next(lines)
+        bob.call("POST", "/api/session/lock")
+        phone.call("PATCH", f"/api/chats/{chat}", {"title": "While it is locked"})
+        assert "While it is locked" not in "".join(lines)  # The server ends it instead.
+    for method, path in (
+        ("GET", "/api/chats"),
+        ("GET", f"/api/chats/{chat}"),
+        ("GET", f"/api/chats/{chat}/events"),
+        ("GET", f"/api/media/{'0' * 32}.png"),
+        ("PATCH", f"/api/users/{bob.id}"),
+        ("POST", "/api/session/park"),
+        ("POST", "/api/session/lock"),
+    ):
+        bob.call(method, path, expect=401)
+    me = bob.call("GET", "/api/me")
+    assert me["user"] is None and me["locked"] == {"name": "Bob"}
+    assert phone.call("GET", "/api/me")["user"]["name"] == "Bob"  # Another device stays open.
+    assert client.call("GET", "/api/me")["locked"] is None
+
+    # It stays locked after a restart.
+    port = free_port()
+    client.served.stop()
+    later = Served(create_app(Config(data_dir=tmp_path, port=port, lm_home=tmp_path / "lm-studio")), port)
+    try:
+        again = Client(port)
+        again.http.cookies.set(f"calharness_{port}", next(c.value for c in bob.http.cookies.jar))
+        again.call("GET", "/api/chats", expect=401)
+        again.call("POST", "/api/session/unlock", {}, expect=403)
+        again.call("POST", "/api/session/unlock", {"password": "not this one"}, expect=403)
+        again.call("POST", "/api/session/unlock", {"password": PASSWORD})
+        assert again.call("GET", f"/api/chats/{chat}")
+        again.call("POST", "/api/session/unlock", {})  # Another tab was first.
+        for _ in range(5):
+            again.call("POST", "/api/session/lock")
+            again.call("POST", "/api/session/unlock", {"password": PASSWORD})
+        again.call("POST", "/api/session/lock")
+        for _ in range(5):
+            again.call("POST", "/api/session/unlock", {"password": "wrong"}, expect=403)
+        assert "Too many" in again.call("POST", "/api/session/unlock", {"password": PASSWORD}, expect=403)["error"]
+        again.call("DELETE", "/api/session")  # Signing out needs no password.
+        assert again.call("GET", "/api/me")["locked"] is None
+        again.call("POST", "/api/session/unlock", {"password": PASSWORD}, expect=401)
+    finally:
+        later.stop()
+
+
+def test_a_locked_session_is_not_left_by_another_way(client):
+    """Neither by somebody who waits in this browser nor by the ticket of the start."""
+    bob = visitor(client, "Bob")
+    eve = visitor(client, "Eve")
+    bob.call("POST", "/api/session/park")
+    bob.call("POST", "/api/session", {"login": eve.mail, "password": PASSWORD})
+    bob.call("POST", "/api/session/lock")
+    assert bob.call("GET", "/api/me")["waiting"] == []
+    bob.call("POST", "/api/session/resume", {"user": bob.id}, expect=403)
+    bob.call("POST", "/api/session/ticket", {"ticket": "x"}, expect=403)
 
 
 def fill(path, ids):

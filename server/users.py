@@ -508,7 +508,9 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", "/api/invites/{id}/renew"): "admin",
     ("DELETE", "/api/invites/{id}"): "admin",
     ("POST", "/api/session"): "open",
-    ("DELETE", "/api/session"): "user",
+    ("DELETE", "/api/session"): "open",  # Whatever session the cookie names, also a locked one.
+    ("POST", "/api/session/lock"): "user",
+    ("POST", "/api/session/unlock"): "open",  # With the password of whoever locked it.
     ("POST", "/api/session/park"): "user",
     ("POST", "/api/session/resume"): "open",  # Only with the cookie of that user.
     ("GET", "/api/sessions"): "user",
@@ -959,6 +961,7 @@ class Users:
         self.cookie = f"calharness_{port}"  # Cookies do not tell ports apart.
         self.rows: dict[str, dict[str, Any]] = {}
         self.sessions: dict[str, str] = {}
+        self.locked: set[str] = set()  # The sessions that are locked. Their requests are those of nobody.
         self.looks: dict[
             str, dict[str, Any]
         ] = {}  # By session: as whom its administrator looks around. Gone after a restart.
@@ -985,6 +988,7 @@ class Users:
             {r["key"]: r["user_id"] for r in sessions},
             {r["key"]: r["used_at"] for r in sessions},
         )
+        self.locked = {r["key"] for r in sessions if r["locked_at"]}
         self.fresh = self.fresh and self.unclaimed
 
     async def new_here(self) -> bool:
@@ -1041,8 +1045,13 @@ class Users:
             else None
         )
 
+    def _key_of(self, request: Request) -> str:
+        return _key(request.cookies.get(self.cookie, ""))
+
     def of_request(self, request: Request) -> Who | None:
-        key = _key(request.cookies.get(self.cookie, ""))
+        key = self._key_of(request)
+        if key in self.locked:
+            return None
         if key in self.sessions and (look := self._look(key)):
             row = self.rows[look["user"]]
             return Who(
@@ -1059,6 +1068,8 @@ class Users:
 
     def still(self, who: Who | None) -> bool:
         """Whether a page that has been open for a while may go on."""
+        if who and who.key in self.locked:
+            return False
         if who and who.looking:
             return who.key in self.sessions and bool(look := self._look(who.key)) and look["user"] == who.id
         return who is not None and who.id in self.rows and self.sessions.get(who.key) == who.id
@@ -1168,7 +1179,8 @@ class Users:
         return {**self._shown(row), "email": row["email"] if who and (who.admin or who.id == row["id"]) else None}
 
     async def me(self, request: Request) -> Response:
-        who = current()
+        who, key = current(), self._key_of(request)
+        locked = self.rows.get(self.sessions.get(key, "")) if key in self.locked else None
         # Who uses this computer is nobody's business before they signed in.
         return JSONResponse(
             {
@@ -1180,13 +1192,14 @@ class Users:
                 }
                 if who
                 else None,
+                "locked": {"name": locked["name"]} if locked else None,
                 "looking": {"by": who.looking, "until": self.looks[who.key]["until"]} if who and who.looking else None,
                 "title": await self.db.run(store.title, who is not None),
                 "setup": self.unclaimed,
                 "new": await self.new_here(),
                 "register": not self.unclaimed
                 and await self.db.run(lambda c: store.get_settings(c)["registration"] is True),
-                "waiting": self._waiting(request),
+                "waiting": [] if locked else self._waiting(request),
             }
         )
 
@@ -1244,6 +1257,7 @@ class Users:
         await self.db.run(lambda c: c.executemany("DELETE FROM sessions WHERE key = ?", [(k,) for k in keys]) and None)
         for key in keys:
             await self._end_look(key)
+            self.locked.discard(key)
             for kept in (self.sessions, self.used, self.unlocked, self.presence):
                 kept.pop(key, None)
 
@@ -1270,7 +1284,7 @@ class Users:
 
     async def resume(self, request: Request) -> Response:
         id = str((await self.body_of(request)).get("user") or "")
-        if not self._parked(request, id):
+        if self._key_of(request) in self.locked or not self._parked(request, id):
             raise Forbidden("Sign in again, with the password.")
         response = JSONResponse({"ok": True})
         if (who := current()) and who.key:
@@ -1365,16 +1379,48 @@ class Users:
         token = str((await self.body_of(request)).get("ticket") or "")
         kept, until = self.ticket
         row = self.auto_user()
-        if not kept or not row or time.monotonic() > until or not hmac.compare_digest(_key(token), kept):
+        if (
+            self._key_of(request) in self.locked
+            or not kept
+            or not row
+            or time.monotonic() > until
+            or not hmac.compare_digest(_key(token), kept)
+        ):
             raise Forbidden("Sign in with your password.")
         self.ticket = ("", 0.0)
         return await self._open_session(request, row["id"], JSONResponse({"ok": True}))
 
     async def sign_out(self, request: Request) -> Response:
-        await self._end([current().key])
+        if (key := self._key_of(request)) not in self.sessions:
+            raise SignIn
+        if (who := current()) and who.looking:
+            raise Forbidden("You are looking at CalHarness as somebody else, so nothing can be changed.")
+        await self._end([key])
         response = JSONResponse({"ok": True})
         response.delete_cookie(self.cookie, path="/")
         return response
+
+    async def _set_lock(self, key: str, at: int | None) -> None:
+        await self.db.run(lambda c: c.execute("UPDATE sessions SET locked_at = ? WHERE key = ?", (at, key)) and None)
+        (self.locked.add if at else self.locked.discard)(key)
+
+    async def lock_session(self, _: Request) -> Response:
+        """Closes CalHarness in this browser until the password is given. What runs goes on, and other browsers stay open."""
+        who = current()
+        if not self.rows[who.id]["password"]:
+            raise Invalid("Set a password under “Your account” first. There would be nothing to unlock it with.")
+        await self._set_lock(who.key, store.now())
+        return JSONResponse({"ok": True})
+
+    async def unlock_session(self, request: Request) -> Response:
+        key, body = self._key_of(request), await self.body_of(request)
+        if key in self.locked:  # Else another tab was first.
+            row = self.rows[self.sessions[key]]
+            await self._verify(f"user {row['id']}", body.get("password"), row["password"])
+            await self._set_lock(key, None)
+        elif key not in self.sessions:
+            raise SignIn
+        return JSONResponse({"ok": True})
 
     async def list(self, request: Request) -> Response:
         return JSONResponse({"users": [self._whole(r) for r in self.rows.values()]})
@@ -1706,6 +1752,8 @@ class Users:
             Route("/api/session", self.sign_in, methods=["POST"]),
             Route("/api/session", self.sign_out, methods=["DELETE"]),
             Route("/api/session/ticket", self.use_ticket, methods=["POST"]),
+            Route("/api/session/lock", self.lock_session, methods=["POST"]),
+            Route("/api/session/unlock", self.unlock_session, methods=["POST"]),
             Route("/api/session/park", self.park, methods=["POST"]),
             Route("/api/session/resume", self.resume, methods=["POST"]),
             Route("/api/sessions", self.signed_in),
