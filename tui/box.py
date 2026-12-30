@@ -174,6 +174,9 @@ class Box(Area):
         self.refresh_items()
         self.app.box_changed()  # type: ignore[attr-defined]
 
+    def on_focus(self) -> None:
+        self.app.back_in_box()  # type: ignore[attr-defined]
+
     def on_text_area_selection_changed(self) -> None:
         self.refresh_items()
 

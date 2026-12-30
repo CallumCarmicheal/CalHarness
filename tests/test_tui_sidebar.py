@@ -391,6 +391,10 @@ def test_the_list_at_the_right(client, tmp_path):
         await click(s, "Reads the soil", inside="#right-list")
         await s.until(lambda: s.app.chat_id == one and not s.app.pages, "the sub-agent")
         await s.until(lambda: chat in rows(s, "#right-list"), "the way back")
+        # The rows come one after the other, and a click must not meet the heading that stood there before.
+        before = ""
+        while before != (before := s.text()):
+            await s.pilot.pause(0.3)
         await click(s, "All", inside="#right-list") if "All of them" in s.text() else await click(
             s, "Nothing runs", inside="#right-list"
         )

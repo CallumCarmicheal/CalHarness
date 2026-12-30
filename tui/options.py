@@ -124,6 +124,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "editor": (["ctrl+g", "ctrl+x e"], "Write in your own editor"),
     "browser": (["ctrl+x o"], "Open this chat in the browser"),
     "queue": (["ctrl+x u"], "Queued messages"),
+    "read": (["ctrl+up"], "Into the chat, where the arrows scroll, and back. Esc does it too when nothing runs"),
     "message": (["ctrl+x g"], "Choose a message"),
     "files": (["ctrl+x a"], "Files of your message"),
     "paste_picture": (["alt+v"], "Attach the picture in the clipboard"),

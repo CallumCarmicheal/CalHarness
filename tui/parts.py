@@ -889,8 +889,15 @@ class Log(VerticalScroll):
         self.call_after_refresh(lambda: self.call_after_refresh(back))
 
     def page(self, way: int) -> None:
+        self.lines(way * max(1, self.size.height - 2))
+
+    def lines(self, by: int) -> None:
         self.release_anchor()
-        self.scroll_relative(y=way * max(1, self.size.height - 2), animate=False)
+        self.scroll_relative(y=by, animate=False)
+
+    def follow_end(self) -> None:
+        self.scroll_end(animate=False)
+        self.anchor()
 
     def fold_all(self) -> None:
         self.open = not self.open

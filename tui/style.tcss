@@ -77,6 +77,8 @@ Menu { align: left top; background: transparent; }
 /* The chat */
 #title { height: 1; padding: 0 2; color: $muted; text-overflow: ellipsis; text-wrap: nowrap; }
 #log { height: 1fr; background: $bg; scrollbar-size-vertical: 1; scrollbar-gutter: stable; padding: 1 2 0 2; }
+#log.reading { scrollbar-color: $accent; }
+#status.reading { link-color: $accent; }
 #main.centre #log, #main.centre #under { align-horizontal: center; }
 #older { height: auto; margin: 0 0 1 0; text-align: center; }
 #welcome { width: 100%; height: 1fr; content-align: center middle; text-align: center; padding: 0 2; }
