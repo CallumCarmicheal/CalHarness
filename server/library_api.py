@@ -78,7 +78,7 @@ class LibraryApi:
     async def all(self, request: Request) -> Response:
         def read(c):
             items = [
-                {**i, "made": {"partial": True} if (i["made"] or {}).get("partial") else None}
+                {**i, "made": {k: True for k in ("partial", "read") if (i["made"] or {}).get(k)} or None}
                 for i in library.listed(c)
             ]  # The rest is on its own page.
             folders = library.folders(c)

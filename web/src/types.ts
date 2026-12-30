@@ -123,6 +123,10 @@ export interface ImagePart {
     name?: string;
     /** Its id in this chat, such as `img:3`. */
     tag?: string;
+    /** How it was made, as its file says. */
+    prompt?: string;
+    /** The model gets that too. */
+    told?: boolean;
     /** What a plugin made, and below which reply. */
     made?: { message: string; extra: string };
 }
@@ -166,6 +170,8 @@ export interface WholeFlags {
     whole?: boolean;
     keep?: boolean;
     newest?: boolean;
+    /** Of a picture: the model gets how it was made. */
+    told?: boolean;
 }
 
 export type Attachment = (ImagePart | FilePart) & {

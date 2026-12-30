@@ -637,7 +637,9 @@ How it works is in ARCHITECTURE.md. Left:
 - [ ] "Use as prompt" below what was found, which puts a `forgeui` block with it into the chat.
 - [ ] "Read" in the Forge presets still has a reader of its own (`read` in `plugins/forge/plugin.py`), which only knows Forge.
 - [ ] Sharing a picture as a file gives its prompt away with it: say so when there is one, and offer to leave it out.
-- [ ] A small mark in the list of the Library, and a graph of ComfyUI without its `prompt` part (only `workflow`), which `sd-parse` does not read.
+- [ ] A graph of ComfyUI without its `prompt` part (only `workflow`), which `sd-parse` does not read.
+- [ ] The switch on an attached picture (built on 30 Dec 2026) is missing on pictures that were sent before it, and in the terminal on a message that was sent.
+- [ ] Offered, not decided: `<positive type="set">` in a `forgeui` block, so that the model's prompt replaces the words of the preset and its `<lora:…>` stay, and `type="raw"` without those too.
 - [ ] Tries with real files of many programs. So far they were made for the tests, in the form the programs write.
 
 ### 8zg. Encrypted shared chats: pictures too, and opened in the browser (built on 27 Dec 2026)

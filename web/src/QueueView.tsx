@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { Attachments } from "./Attachments";
+import { Attachments, withPrompt } from "./Attachments";
 import { MadePreview } from "./Extras";
 import { Icon } from "./icons";
 import type { Chat, Queued } from "./types";
@@ -88,7 +88,11 @@ function Edit({ item, onError, onClose }: { item: Queued; onError: (text: string
                 }
             }}
         >
-            <Attachments files={files} onRemove={(at) => setFiles(files.filter((_, i) => i !== at))} />
+            <Attachments
+                files={files}
+                onRemove={(at) => setFiles(files.filter((_, i) => i !== at))}
+                onFlag={(file, flags) => file.type === "image" && setFiles(withPrompt(files, file.id, !!flags.told))}
+            />
             <textarea
                 rows={3}
                 aria-label="Queued message"

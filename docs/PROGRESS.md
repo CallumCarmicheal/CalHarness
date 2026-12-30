@@ -316,3 +316,5 @@
 - [x] Preferred language (30 Dec 2026): one or two, for all that the model writes, by user and by chat, and models that always take the second. Tried on the real model
   with made-up texts, one to three times each: replies, descriptions and a title. **Its Welsh has mistakes and it did not turn to English by itself**, which is what the list of models is for.
   The other small tasks (recaps, suggestions, summaries of thoughts, compaction, goals, the judge, the memory box) got the words in tests with the fake model only.
+- [x] The prompt of an attached picture (30 Dec 2026): a mark on the picture gives it to the model, off at first, and "Has its prompt" in the list of the Library. Read right from one real file of Forge Neo; what the model
+  does with it was only tried with the fake one.

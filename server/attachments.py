@@ -9,9 +9,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import documents, media, pictures
+from . import documents, media, picture_info, pictures
 
 TEXT_LIMIT = 5_000_000
+PROMPT_LIMIT = 20_000  # Characters of how a picture was made.
 START = 4000  # Characters of a long text that go into the message.
 COUNT_LIMIT = 20
 ID = re.compile(r"[0-9a-f]{12}")
@@ -72,6 +73,21 @@ def receive(folder: Path, name: str, encoded: str) -> dict[str, Any]:
     return with_id({"type": "file", "name": name, "text": text})
 
 
+def with_prompt(folder: Path, part: dict[str, Any]) -> dict[str, Any]:
+    """An uploaded picture with how it was made, when its file says so. The model only gets that once the user turns it on (`told`)."""
+    if part["type"] != "image" or not (there := media.find(folder, part["url"].removeprefix("/api/media/"))):
+        return part
+    found = picture_info.read(there[0])
+    return {**part, "prompt": picture_info.brief(found)} if found else part
+
+
+def _prompt(part: dict[str, Any]) -> dict[str, Any]:
+    said = part.get("prompt")
+    if not isinstance(said, str) or not said.strip():
+        return {}
+    return {"prompt": said[:PROMPT_LIMIT], **({"told": True} if part.get("told") is True else {})}
+
+
 def shorten(part: dict[str, Any], limit: int) -> dict[str, Any]:
     """Only the start of a long text, for one that is kept whole in the Library. `size` says how long it is there."""
     if part.get("type") != "file" or part.get("whole") or part.get("size") or len(part["text"]) <= max(limit, START):
@@ -104,7 +120,7 @@ def clean(folder: Path, part: Any) -> dict[str, Any]:
             return {"type": "whole", "id": part["id"], "name": name, **_flags({**part, "whole": True})}
         if part.get("type") == "image" and isinstance(part.get("url"), str):
             if media.find(folder, part["url"].removeprefix("/api/media/")):
-                return with_id({"type": "image", "url": part["url"], "name": name}, part.get("id"))
+                return with_id({"type": "image", "url": part["url"], "name": name, **_prompt(part)}, part.get("id"))
     raise Rejected("An attachment is damaged. Remove it and add it again.")
 
 

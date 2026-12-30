@@ -951,6 +951,10 @@ in context.py, when visual replies are on Auto and "Live HTML and SVG" is on.
 - The browser draws large photos again before it sends them, which loses such text. `mayHavePrompt` in `upload.ts` leaves every PNG as it is, and a JPEG or WebP that shows signs of a prompt.
 - **`view_image_with_prompt`** (`server/builtin.py`, beside `view_images`) takes ids (`#forge:`, `#img:`, `#lib:`), paths and addresses. Paths go through the same check and the same question as those of `view_images`. For ids it takes what is kept, and reads the file only when there is nothing.
 
+- **An attached picture** is read at the upload (`attachments.with_prompt`), as the search in the background can be later than the message. The part of the message then has `prompt`, a short text (`picture_info.brief`), and
+  `told` once the user switches it on with the mark on the picture (`PromptMark` in `Attachments.tsx`). It is off at first: a model that has the prompt tends to repeat it in place of looking. `prompt.made_with` puts it before
+  the picture, as information of the file. For a sent message it is `PUT /api/messages/{id}/whole` with `told`, and the model reads the chat again from there.
+
 ## Fork with edits (`server/rewriting.py`)
 - `/fork-with-edits` copies the chat at once (`store.copy_chat`), and only the copy is worked on. `chats.rewrite` holds the phase, the instruction and the rules, `rewrite_items` one row for each text with what it becomes (migration 044). The original is never written to.
 - The page is the panel `web/src/RewriteView.tsx` beside the chat. While the model answers, `_ask` publishes `rewriting` events with all it has written so far, at most every 0.4 seconds, and `useChat` hands them on as an event of the window, so that the chat itself does not draw again. What the user leaves out is `off` in `chats.rewrite` (`leave`). A word can be taken back (`word`) in the texts where the app only replaced words (`only_words`). `further` begins with what is taken.

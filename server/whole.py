@@ -80,6 +80,16 @@ def tell_newer(c: Conn, chat_id: str, messages: list[dict[str, Any]]) -> None:
         ]
 
 
+def tell_prompt(c: Conn, message_id: str, id: str, told: bool) -> None:
+    """Whether the model gets how a picture of a sent message was made."""
+    parts = store.get_message(c, message_id)["parts"]
+    part = next((p for p in parts if p["type"] == "image" and p.get("id") == id and p.get("prompt")), None)
+    if not part:
+        raise store.NotFound("This picture is not in the message any more")
+    new = {**{k: v for k, v in part.items() if k != "told"}, **({"told": True} if told else {})}
+    store.update_message(c, message_id, parts=[new if p is part else p for p in parts])
+
+
 def change(
     c: Conn, folder: Path, message_id: str, id: str, user: str, whole: bool | None, keep: bool | None, newest: bool
 ) -> None:

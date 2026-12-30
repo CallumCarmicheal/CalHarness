@@ -14,6 +14,7 @@ from tui.sharing import random_password, read_chat, when
 from tui.tools import PluginPage, server_from
 from tui.windows import Choices, Menu, Palette
 
+from .test_picture_info import TEXT, png
 from .test_tui import Screen, home, play
 
 
@@ -353,6 +354,25 @@ def test_every_part_of_the_settings_opens(client):
                 await s.until(lambda: len(s.app.pages) == 1, "the settings")
 
     play(client, story, chat=a)
+
+
+def test_the_prompt_of_an_attached_picture_is_a_switch(client, requests, tmp_path):
+    fox = png(tmp_path / "fox.png", parameters=TEXT)
+    chat = client.new_chat()
+
+    async def story(s: Screen):
+        await s.until(lambda: s.app.chat.info, "the chat")
+        s.app.attach([fox])
+        await s.until(lambda: s.app.files, "the picture")
+        for told in (True, False, True):
+            s.app.change_files()
+            await pick(s, "fox")
+            await pick(s, "give the model")
+            await s.until(lambda told=told: bool(s.app.files[0].get("told")) == told, "the switch")
+        await command(s, "look")
+        await s.until(lambda: any("a fox in the snow" in str(r["messages"]) for r in requests), "the prompt")
+
+    play(client, story, chat=chat)
 
 
 def test_the_preferred_language(client):

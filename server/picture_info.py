@@ -310,3 +310,23 @@ def words(found: dict[str, Any]) -> str:
     if found["settings"]:
         lines.append("Settings: " + ", ".join(f"{k}: {v}" for k, v in found["settings"].items()))
     return "\n\n".join(lines)
+
+
+BRIEF, SETTING = 4000, 200  # Characters of a prompt, and of one setting, that go along with an attached picture.
+
+
+def brief(found: dict[str, Any]) -> str:
+    """`words`, but never long: it stands in a message, and the model reads that every time."""
+
+    def cut(text: str, limit: int) -> str:
+        return text if len(text) <= limit else f"{text[:limit]}… (cut here, view_image_with_prompt gives all of it)"
+
+    settings = {k: cut(str(v), SETTING) for k, v in list(found["settings"].items())[:30]}
+    return words(
+        {
+            **found,
+            "prompt": cut(found["prompt"] or "", BRIEF),
+            "negative": cut(found["negative"] or "", BRIEF // 2),
+            "settings": settings,
+        }
+    )

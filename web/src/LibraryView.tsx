@@ -1415,6 +1415,7 @@ function Row({
                     {[
                         note,
                         item.made?.partial && "Not finished",
+                        item.made?.read && "Has its prompt",
                         !!item.always && "Always whole",
                         `${sizeOf(item)}${item.compressed ? ", compressed" : ""}`,
                         item.origin === "attached" && item.versions === 1

@@ -994,7 +994,31 @@ class Acting(App[int]):
                     )
                 )
             else:
-                rows.append(Command(f"{n}", "", f"Take out {name}", lambda f=f: take_out(f)))
+                rows.append(
+                    Command(
+                        f"{n}",
+                        "",
+                        name,
+                        hint="The model gets its prompt" if f.get("told") else "Has a prompt",
+                        list=lambda f=f, name=name: [
+                            Command(
+                                "told",
+                                "",
+                                "Do not give the model its prompt" if f.get("told") else "Give the model its prompt",
+                                lambda: flag(f, told=not f.get("told")),
+                            ),
+                            Command(
+                                "read",
+                                "",
+                                "Read how it was made",
+                                lambda: self.push_screen(Reader(name, lambda: f["prompt"])),
+                            ),
+                            Command("remove", "", "Take it out", lambda: take_out(f)),
+                        ],
+                    )
+                    if f.get("prompt")
+                    else Command(f"{n}", "", f"Take out {name}", lambda f=f: take_out(f))
+                )
         for item in self.named_texts(text):
             mark = self.marks.setdefault(item["id"], {})
             rows.append(

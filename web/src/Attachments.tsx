@@ -108,6 +108,40 @@ const size = ({ text, size }: { text: string; size?: number }) => {
     return `${text.length.toLocaleString()} character${text.length === 1 ? "" : "s"}${lines > 1 ? ` in ${lines.toLocaleString()} lines` : ""}`;
 };
 
+/** The files of an unsent message, with whether the model gets how one picture was made. */
+export const withPrompt = <T extends Attachment | MadePart | MarkPart>(
+    files: T[],
+    id: string | undefined,
+    told: boolean
+) => files.map((f) => (f.type === "image" && f.id === id ? { ...f, told } : f));
+
+/** On a picture whose file says how it was made. Off at first, as a model can go by the prompt in place of the picture. */
+function PromptMark({
+    file,
+    onTell
+}: {
+    file: Extract<Attachment, { type: "image" }>;
+    onTell?: (on: boolean) => void;
+}) {
+    const start = file.prompt!.length > 300 ? `${file.prompt!.slice(0, 300)}…` : file.prompt!;
+    const state = file.told ? "The model gets the prompt" : "The model does not get the prompt";
+
+    return (
+        <button
+            type="button"
+            className="prompt-mark"
+            aria-pressed={!!file.told}
+            aria-label={`Give the model the prompt of ${file.name || "this picture"}`}
+            title={`${state}${onTell ? (file.told ? ". Press to leave it out" : ". Press to give it") : ""}\n\n${start}`}
+            disabled={!onTell}
+            onClick={() => onTell?.(!file.told)}
+        >
+            <Icon name="info" size={13} />
+            {file.told && <span>Prompt</span>}
+        </button>
+    );
+}
+
 /** Files on a message, or waiting to be sent when `onRemove` is given. */
 export function Attachments({
     files,
@@ -232,6 +266,12 @@ export function Attachments({
                                     </p>
                                 )}
                             </details>
+                        )}
+                        {file.type === "image" && file.prompt && (
+                            <PromptMark
+                                file={file}
+                                onTell={onFlag && file.id ? (told) => onFlag(file, { told }) : undefined}
+                            />
                         )}
                         {file.type === "file" && (onFlag || file.whole) && (
                             <Whole

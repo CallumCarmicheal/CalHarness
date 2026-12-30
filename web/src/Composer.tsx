@@ -3,7 +3,7 @@ import { flushDrafts, heldDraft, holdDraft, loadDrafts } from "./drafts";
 import { CHARS_PER_TOKEN, IMAGE_TOKENS } from "./tokens";
 import { Icon } from "./icons";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Attachments, goesAlong, WholeContext } from "./Attachments";
+import { Attachments, goesAlong, WholeContext, withPrompt } from "./Attachments";
 import { ContextBreakdown, short } from "./ContextBreakdown";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { isChatFile } from "./chatFile";
@@ -594,6 +594,11 @@ export function Composer({
               }));
 
     const flag = (file: Attachment, flags: WholeFlags) => {
+        if (file.type === "image") {
+            setFiles((old) => withPrompt(old, file.id, !!flags.told));
+            return;
+        }
+
         const next = {
             ...(flags.whole !== undefined ? { whole: flags.whole, ...(flags.whole ? {} : { keep: false }) } : {}),
             ...(flags.keep !== undefined ? { keep: flags.keep, ...(flags.keep ? { whole: true } : {}) } : {})

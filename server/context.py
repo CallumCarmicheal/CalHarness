@@ -317,7 +317,7 @@ def breakdown(
             elif kind == "file":
                 add("Files", estimate_tokens(part["text"]))
             elif kind == "image":
-                add("Images", IMAGE_TOKENS)
+                add("Images", IMAGE_TOKENS + (estimate_tokens(part.get("prompt") or "") if part.get("told") else 0))
             elif kind == "tool":
                 add(
                     "Tool calls and results",

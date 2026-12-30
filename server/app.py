@@ -942,6 +942,7 @@ class Api:
         part = await asyncio.to_thread(
             attachments.receive, self.config.media_dir, text_of(body, "name"), str(body.get("data") or "")
         )
+        part = await asyncio.to_thread(attachments.with_prompt, self.config.media_dir, part)
         self.drafts.update(names := media.names_in(part.get("url") or ""))
         self.uploads.setdefault(users.current().id, set()).update(names)
         return JSONResponse(part, status_code=201)
@@ -1659,12 +1660,18 @@ class Api:
         return JSONResponse({"ok": True})
 
     async def whole_file(self, request: Request) -> Response:
-        """One file of a message: whether it goes along in full, whether it is kept through every compaction, and its newest version."""
+        """One file of a message: whether it goes along in full, whether it is kept through every compaction, and its newest version. Of a picture: whether the model gets its prompt."""
         message_id, body, who = request.path_params["id"], await body_of(request), users.current()
         flags = [body.get(k) for k in ("whole", "keep", "newest")]
         if any(f is not None and not isinstance(f, bool) for f in flags):
             raise HTTPException(400, "whole, keep and newest must be true or false")
         chat_id = await self._chat_of(message_id)
+        if "told" in body:
+            if not isinstance(body["told"], bool):
+                raise HTTPException(400, "told must be true or false")
+            await self.db.run(whole.tell_prompt, message_id, text_of(body, "file"), body["told"])
+            await self.agent.publish_state(chat_id)
+            return JSONResponse({"ok": True})
         await self.db.run(
             whole.change,
             self.config.library_dir,
