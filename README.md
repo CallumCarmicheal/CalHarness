@@ -121,12 +121,14 @@ The lock file is for pnpm, so the others may install slightly newer packages.
 
 ### Model servers
 
-| Server | What works |
-|---|---|
-| [LM Studio](https://lmstudio.ai) | Loading models, live progress and turning thinking off. The monitor also shows requests by other apps |
-| [Strata, my fork](https://github.com/CallumCarmicheal/Strata) | Loading models, live progress even with several requests at once, and turning thinking off |
-| [Strata](https://github.com/Niko1221/Strata) | Loading models and live progress |
-| Others with an OpenAI-compatible API | Chat and tools |
+| Server | Loading a model | Also works |
+|---|---|---|
+| [LM Studio](https://lmstudio.ai) | With a click, or by itself when you send a message | Live progress and turning thinking off. The monitor also shows requests by other apps |
+| [Strata, my fork](https://github.com/CallumCarmicheal/Strata) | With a click | Live progress even with several requests at once, and turning thinking off |
+| [Strata](https://github.com/Niko1221/Strata) | With a click | Live progress |
+| Others with an OpenAI-compatible API | In the server itself | Chat and tools only |
+
+Press `Ctrl+P` and search for "Load or unload models". CalHarness never loads one by itself, as that takes graphics memory from everything else.
 
 **Why the fork?** Strata runs models that do not fit on the graphics card, by keeping the rest in normal memory. My fork is for Windows with an NVIDIA card, and adds what helps when something like CalHarness uses it:
 
