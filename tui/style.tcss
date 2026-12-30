@@ -8,6 +8,8 @@ Screen { background: $bg; color: $ink; layers: base over; }
 #side.shown, #right.shown { display: block; }
 #side.over, #right.over { layer: over; position: absolute; width: 100%; height: 100%; }
 #side.right { dock: right; }
+#side.floats { layer: over; position: absolute; border-right: outer $line; }
+#side.floats.right { border-right: none; border-left: outer $line; }
 #right.left { dock: left; }
 Side > Buttons, Right > Buttons { height: 1; width: 100%; text-wrap: nowrap; }
 #side-place { margin: 1 0 0 0; background: $raised; }

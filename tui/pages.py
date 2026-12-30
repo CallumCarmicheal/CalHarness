@@ -1936,7 +1936,7 @@ class Paging(Acting):
                 at,
                 c["title"],
             ),
-            lambda got: self.start(got) if got else None,
+            self.from_menu,
         )
 
     # --- what the pages need ---

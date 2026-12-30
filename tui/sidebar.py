@@ -216,6 +216,8 @@ class Rows(Choices):
 
     def on_resize(self) -> None:
         self.app.draw_list()  # type: ignore[attr-defined]  # Every row is as wide as the list.
+        if self.has_focus:  # The keys below it take room, and what is chosen stays in sight.
+            self.app.call_after_refresh(self.scroll_to_highlight)
 
     async def on_click(self, event: events.Click) -> None:
         if event.button == 1 and not event.ctrl and (part := event.style.meta.get("part")):
@@ -302,6 +304,7 @@ class Side(Vertical):
 
     def on_descendant_blur(self) -> None:
         self.app.call_after_refresh(self.app.draw_list)  # type: ignore[attr-defined]
+        self.app.call_after_refresh(self.app.put_away)  # type: ignore[attr-defined]
 
 
 class Right(Vertical):
@@ -347,6 +350,7 @@ class Siding(Around):
         self.folded_places = self.folds.places
         self.side: bool | None = None  # Shown or hidden by hand.
         self.right: bool | None = None
+        self.peek = False  # The hidden list of chats lies over the chat until something is chosen in it.
         self.shown_rows: dict[str, list[Any]] = {}
         self.in_rows: dict[str, list[Row]] = {}
         # What was looked for where, and what came.
@@ -363,7 +367,9 @@ class Siding(Around):
             if self.side is None
             else self.side
         )
-        over = shown and width < BESIDE
+        self.peek = self.peek and not shown
+        floats = self.peek and width >= BESIDE
+        over = (shown or self.peek) and width < BESIDE
         wide = min(o["chats_width"], max(20, width // 2))
         beside = (
             {"shown": width >= ROOMY, "hidden": False}.get(o["right"], width >= WIDE)
@@ -371,15 +377,16 @@ class Siding(Around):
             else self.right
         )
         alone = beside and width - RIGHT - (wide if shown else 0) < CHAT_LEAST
-        for widget, on_, whole, size in ((side, shown, over, wide), (right, beside, alone, RIGHT)):
+        for widget, on_, whole, size in ((side, shown or self.peek, over, wide), (right, beside, alone, RIGHT)):
             widget.set_class(on_, "shown")
             widget.set_class(whole, "over")
             widget.styles.width = "100%" if whole else size
+        side.set_class(floats, "floats")
         self.main.query_one("#main").display = not (over or alone)
         for card in self.main.query("AskCard"):
             card.fit(self.size.height)
         self.call_after_refresh(self.draw_list)
-        self.call_after_refresh(self.say_path)
+        self.call_after_refresh(self.say)  # The bottom line names the key of a hidden list.
         if beside:
             self.look_at_tasks()
 
@@ -400,9 +407,14 @@ class Siding(Around):
     def shown_list(self: Any, right: bool = False) -> bool:
         return bool(self.main.query("#right.shown" if right else "#side.shown"))
 
+    @property
+    def floating(self: Any) -> bool:
+        return bool(self.main.query("#side.floats"))
+
     def toggle_side(self: Any, right: bool = False) -> None:
-        """Shows it with the keys in it, or hides it."""
-        shown = not self.shown_list(right)
+        """Shows it with the keys in it, or hides it. One that only lies over the chat stays from then on."""
+        shown = not self.shown_list(right) or (self.floating and not right)
+        self.peek = False
         if right:
             self.right = shown
             self.side = False if self.side and self.size.width < BESIDE else self.side
@@ -427,7 +439,7 @@ class Siding(Around):
         self.toggle_side(right)
 
     def enter_side(self: Any, right: bool = False) -> None:
-        """The keys go into this list, and from inside it back to the message. A hidden list of chats stays hidden."""
+        """The keys go into this list, and from inside it back to the message. A hidden list of chats lies over the chat for as long."""
         if isinstance(self.aside_list, Right if right else Side):
             self.leave_side()
         elif self.shown_list(right):
@@ -435,20 +447,31 @@ class Siding(Around):
         elif right:
             self.toggle_side(True)
         else:
-            self.hidden_menu()
+            self.peek = True
+            self.fit()
+            self.main.query_one("#list").focus()
+            self.call_after_refresh(self.to_open_chat)
 
-    def hidden_menu(self: Any) -> None:
-        """The letters of the list of chats while it is hidden. H shows it."""
-        at = Offset(self.size.width if self.options["chats_side"] == "right" else 0, 1)
-        rows = [
-            Command("show", "", "Show the list", self.toggle_side, keys="H"),
-            Command("new", "a", "New chat", lambda: self.action_side_do("new"), keys="N"),
-            Command("find", "a", "Find a chat", lambda: self.press("find_chat"), keys="/"),
-            Command("place", "a", "Workspace", lambda: self.action_side_do("place", at), keys="W"),
-            Command("user", "a", "You", lambda: self.action_side_do("user", at), keys="U"),
-            Command("settings", "a", "Settings", lambda: self.action_side_do("settings"), keys="S"),
-        ]
-        self.push_screen(Menu(rows, at, "Chats"), lambda c: self.start(c) if c else None)
+    def to_open_chat(self: Any) -> None:
+        """A list that was not there could not follow the open chat."""
+        rows = self.main.query_one("#list", Rows)
+        at = next((n for n, r in enumerate(self.in_rows.get("#list", [])) if r.id == self.chat_id), None)
+        if at is not None and at < rows.option_count:
+            rows.highlighted = at
+            rows.scroll_to_highlight()
+
+    def put_away(self: Any) -> None:
+        """A list that only lies over the chat goes when the keys are somewhere else. A window above it does not count."""
+        if self.peek and self.app_focus and len(self.screen_stack) == 1 and self.aside_list is None:
+            self.peek = False
+            self.fit()
+
+    def from_menu(self: Any, c: Command | None) -> None:
+        """What was chosen in a menu of the list of chats. That is all one wanted from a list that lies over the chat."""
+        if c:
+            if self.peek and c.id not in ("view", "hide"):
+                self.leave_side()
+            self.start(c)
 
     def go_side(self: Any) -> None:
         """Into the list of chats, then the one at the right, then back to the message."""
@@ -462,6 +485,7 @@ class Siding(Around):
 
     def leave_side(self: Any) -> None:
         """Back to the message. A list that covers it goes."""
+        self.peek = False
         if self.main.query_one(Side).has_class("over"):
             self.side = None if self.options["chats"] != "shown" else False
         if self.main.query_one(Right).has_class("over"):
@@ -556,7 +580,7 @@ class Siding(Around):
         put(
             "#side-top",
             ("new", Content.styled("+ New chat", "$ink"), False),
-            ("hide", Content.styled(f"{signs['left']} Hide", "$muted"), True),
+            ("hide", Content.styled("Keep open" if self.floating else f"{signs['left']} Hide", "$muted"), True),
         )
         name = Content(one_line((w or {}).get("name") or "Workspaces")).truncate(max(1, room - 2), ellipsis=True)
         put("#side-place", ("place", Content.assemble((name.plain, "$ink"), (f" {signs['open']}", "$muted")), False))
@@ -598,7 +622,7 @@ class Siding(Around):
             ("u", "user", "you"),
             ("s", "settings", "settings"),
             *([("o", "server", "model server")] if self.model_problem else []),
-            ("h", "hide", "hide"),
+            ("h", "hide", "keep open" if self.floating else "hide"),
         ]
         for key, id, name in words:
             one = Content.styled(f"{key} ", "$ink") + Content.styled(
@@ -1073,14 +1097,14 @@ class Siding(Around):
                     Command(
                         "hide",
                         "a",
-                        "Hide this list",
+                        "Keep this list open" if self.floating else "Hide this list",
                         lambda: self.toggle_side(isinstance(self.aside_list, Right)),
                         keys="H",
                     ),
                 ],
                 at,
             ),
-            lambda c: self.start(c) if c else None,
+            self.from_menu,
         )
 
     def _adding(self: Any, may: bool, group: str = "") -> list[Command]:
@@ -1219,7 +1243,7 @@ class Siding(Around):
                 at,
                 me.get("email") or me.get("name") or "You",
             ),
-            lambda c: self.start(c) if c else None,
+            self.from_menu,
         )
 
     @work(exclusive=True, group="switch")

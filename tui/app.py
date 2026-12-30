@@ -782,6 +782,7 @@ class Terminal(Siding):
         hints = Content(sep).join(
             Content(f"{key} {what}").stylize(Style.from_meta({"@click": f"app.{does}"}))
             for key, what, does in (
+                *([] if self.shown_list() else [(o.key("chats"), "chats", "key_name('chats')")]),
                 (o.key("palette"), "find", "key_name('palette')"),
                 (o.key("commands"), "commands", "key_name('commands')"),
                 (as_shown(first), "more keys", "pairs"),
@@ -905,6 +906,13 @@ class Terminal(Siding):
             self.touched, self.typed = time.monotonic(), event.character or ""
             if self._take_key(event.key):
                 return
+        elif (
+            isinstance(event, events.MouseDown)
+            and self.peek
+            and len(self.screen_stack) == 1
+            and not self.main.query_one(Side).region.contains(event.screen_x, event.screen_y)
+        ):
+            self.leave_side()  # A click beside it, which also does what it does there.
         elif isinstance(event, (events.Paste, events.MouseDown)) and self._live_event(event):
             return
         elif (
