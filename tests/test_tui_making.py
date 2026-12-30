@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from pathlib import Path
 
 import pytest
 from textual.widgets import Input
@@ -23,11 +24,13 @@ from tui.windows import Choose, Line, Menu, SignIn
 from . import fake_forge
 from .conftest import MAIL, PASSWORD, Served, free_port
 from .fake_mcp import png
-from .test_browser import SHOTS
 from .test_plugins import reply_with, until
 from .test_tui import Screen, home, play
 from .test_tui_pages import forge
 from .test_tui_pictures import drawing
+
+# Not from test_browser: the terminal is also tested where no browser is.
+SHOTS = Path(__file__).parent.parent / "test-output"
 
 
 @pytest.fixture(autouse=True)
@@ -319,6 +322,7 @@ def test_the_terminal_starts_a_server_once(fake, tmp_path, home, monkeypatch):
             code = app.screen.query_one("#code", Input)
             assert code.value == begun[0].app.state.api.users.code and not code.display
             await s.until(lambda: app.focused and app.focused.id == "name", "the first empty field")
+            SHOTS.mkdir(exist_ok=True)
             app.save_screenshot(str(SHOTS / "tui-first-account.svg"))
             # An old one, from before a restart: it is asked for, and the rest stays.
             code.value = "OLD1-CODE-HERE"
