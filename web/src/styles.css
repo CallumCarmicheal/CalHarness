@@ -1037,6 +1037,7 @@ dialog.settings-dialog.full { width: 100vw; max-width: none; height: 100dvh; bor
 .offered { min-width: 0; margin: 0; padding: 0; border: 0; }
 .offered legend { padding: 0; }
 .offered .switch-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.set-up button { justify-self: start; }
 .offered > .hint { margin: 0; }
 .offered-all { display: flex; align-items: center; gap: 14px; }
 .offered-all span { color: var(--muted); }

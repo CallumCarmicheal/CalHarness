@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { AgentsDrop, AgentsView } from "./AgentsView";
 import { Alerts, type ChangedTexts } from "./Alerts";
 import { api, outdated } from "./api";
+import { moveDraft } from "./drafts";
 import { AppearanceGroups, AppearancePage } from "./AppearancePage";
 import { Follow } from "./Follow";
 import {
@@ -238,6 +239,7 @@ export function App() {
     const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
     const [newAccess, setNewAccess] = useState<Record<string, string>>({});
     const [newServers, setNewServers] = useState<string[] | null>(null);
+    const [newPolicy, setNewPolicy] = useState<NonNullable<Chat["overrides"]["tool_policy"]>>({});
 
     const [placing, setPlacing] = useState<
         | { title: string; start?: string; action: string; save: (name: string) => void }
@@ -361,6 +363,7 @@ export function App() {
         setNewPlace(null);
         setNewAccess({});
         setNewServers(null);
+        setNewPolicy({});
         setNewApproval(null);
         setCover(null);
         setPanel(null);
@@ -1110,8 +1113,37 @@ export function App() {
             ...newPlace,
             ...(me.computer ? { access: newAccess } : {}),
             ...(me.computer && newServers ? { servers: newServers } : {}),
-            ...(newApproval ? { overrides: { approval: newApproval } } : {})
+            overrides: {
+                ...(newApproval ? { approval: newApproval } : {}),
+                ...(me.computer && Object.keys(newPolicy).length ? { tool_policy: newPolicy } : {})
+            }
         });
+
+    /** The tools of a chat that has not begun. They go along with its first message. */
+    const chooseTools = ({ servers, overrides }: Partial<Chat>) => {
+        if (servers !== undefined) {
+            setNewServers(servers);
+        }
+
+        for (const [server, tools] of Object.entries(overrides?.tool_policy ?? {})) {
+            setNewPolicy((all) => ({
+                ...all,
+                [server]: Object.fromEntries(Object.entries({ ...all[server], ...tools }).filter(([, how]) => how))
+            }));
+        }
+    };
+
+    /** Makes the chat before its first message, so that all its settings can be changed. */
+    const setUp = async () => {
+        try {
+            const { id } = await begin();
+
+            moveDraft(guard, id, !temporary);
+            open(id);
+        } catch (error) {
+            fail(error);
+        }
+    };
 
     const setGoal = async (text: string) => {
         if (mustChoose) {
@@ -4191,6 +4223,14 @@ export function App() {
                                             {shownView === "session" && (
                                                 <SessionView
                                                     chat={state?.chat ?? null}
+                                                    fresh={
+                                                        !chatId && me.computer
+                                                            ? {
+                                                                  servers: newServers,
+                                                                  overrides: { tool_policy: newPolicy }
+                                                              }
+                                                            : null
+                                                    }
                                                     memories={state?.memories ?? []}
                                                     remembers={!!workspace?.memory_levels.includes("chat")}
                                                     onMemories={() =>
@@ -4207,7 +4247,9 @@ export function App() {
                                                     onGoTo={goTo}
                                                     onUnpin={actions.pin}
                                                     onSave={(changes) =>
-                                                        attempt(api("PATCH", `/chats/${chatId}`, changes))
+                                                        chatId
+                                                            ? attempt(api("PATCH", `/chats/${chatId}`, changes))
+                                                            : chooseTools(changes)
                                                     }
                                                 />
                                             )}
@@ -4245,10 +4287,18 @@ export function App() {
                                                         />
                                                     )
                                                 ) : (
-                                                    <p className="page hint">
-                                                        These belong to one chat. Send the first message, then change
-                                                        them here.
-                                                    </p>
+                                                    <div className="page set-up">
+                                                        <p className="hint">
+                                                            These belong to one chat. You can set them before the first
+                                                            message: the chat then stands in the list already, and what
+                                                            you typed stays in the box.
+                                                        </p>
+                                                        {!chatId && (
+                                                            <button type="button" onClick={() => void setUp()}>
+                                                                Set up this chat
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 ))}
                                             {shownView === "notes" && (
                                                 <NotesPanel

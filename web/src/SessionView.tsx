@@ -65,6 +65,7 @@ function Section({
 /** Everything about the open chat at a glance, with its tools within reach. */
 export function SessionView({
     chat,
+    fresh,
     memories,
     remembers,
     onMemories,
@@ -79,6 +80,8 @@ export function SessionView({
     onUnpin
 }: {
     chat: Chat | null;
+    /** What was chosen for a chat that has not begun. */
+    fresh: Pick<Chat, "servers" | "overrides"> | null;
     memories: Memory[];
     /** Whether chats have memories in this workspace. */
     remembers: boolean;
@@ -86,7 +89,7 @@ export function SessionView({
     path: Message[];
     model?: Model;
     size: ChatSize | null;
-    onSave: (changes: Partial<Chat>) => Promise<boolean>;
+    onSave: (changes: Partial<Chat>) => unknown;
     onDetails: () => void;
     onCompact?: () => void;
     onTools: () => void;
@@ -109,7 +112,7 @@ export function SessionView({
         return () => clearInterval(timer);
     }, [load]);
 
-    const active = chat?.servers ?? (servers ?? []).filter((s) => s.by_default).map((s) => s.id);
+    const active = (chat ?? fresh)?.servers ?? (servers ?? []).filter((s) => s.by_default).map((s) => s.id);
     const written = path.reduce((n, m) => n + (m.role === "assistant" ? (m.usage?.completion_tokens ?? 0) : 0), 0);
     const calls = path.reduce((n, m) => n + m.parts.filter((p) => p.type === "tool").length, 0);
     const last = size?.last;
@@ -118,7 +121,12 @@ export function SessionView({
 
     return (
         <div className="page session">
-            {!chat && <p className="hint">Send a message to see what fills the context.</p>}
+            {!chat && (
+                <p className="hint">
+                    What you choose here counts for this new chat. After the first message you also see what fills the
+                    context.
+                </p>
+            )}
             {chat && size && (
                 <Section
                     id="context"
@@ -207,7 +215,9 @@ export function SessionView({
                 title="Tools"
                 value={servers && `${servers.filter((s) => active.includes(s.id)).length}/${servers.length}`}
             >
-                {servers && <ChatServers chat={chat} servers={servers} onSave={(changes) => void onSave(changes)} />}
+                {servers && (
+                    <ChatServers chat={chat ?? fresh} servers={servers} onSave={(changes) => void onSave(changes)} />
+                )}
                 <button type="button" className="link" onClick={onTools}>
                     Manage tools
                 </button>

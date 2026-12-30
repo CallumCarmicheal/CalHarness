@@ -77,6 +77,29 @@ export function holdDraft(workspace: string, chat: string | null, draft: Draft, 
     waiting.set(key, { save, timer: window.setTimeout(save, 800) });
 }
 
+/** What was typed in a new chat goes along into the chat that was made for it. */
+export function moveDraft(workspace: string | null | undefined, chat: string, saved: boolean) {
+    if (workspace) {
+        const draft = heldDraft(workspace, null);
+
+        if (draft) {
+            holdDraft(workspace, chat, draft, saved);
+            holdDraft(workspace, null, { text: "", files: [] }, saved);
+        }
+
+        return;
+    }
+
+    for (const kind of ["", "files:", "whole:"]) {
+        const text = sessionStorage.getItem(`${kind}draft:${NEW}`);
+
+        if (text !== null) {
+            sessionStorage.setItem(`${kind}draft:${chat}`, text);
+            sessionStorage.removeItem(`${kind}draft:${NEW}`);
+        }
+    }
+}
+
 /** Saving takes one out of the map, so this goes through a copy. */
 export const flushDrafts = (last?: boolean) => Promise.all([...waiting.values()].map(({ save }) => save(last)));
 

@@ -16,7 +16,8 @@ export function ChatServers({
     servers,
     onSave
 }: {
-    chat: Chat | null;
+    /** Of a chat that has not begun, what was chosen for it so far. */
+    chat: Pick<Chat, "servers" | "overrides"> | null;
     servers: Server[];
     onSave: (changes: Partial<Chat>) => void;
 }) {
