@@ -28,7 +28,7 @@ def test_a_long_queue_is_slim_and_hides_nothing(page, client, forge_on, forge):
     start(client, message, "endless tower", "generate")
     until(lambda: forge.app.state.now)
     for n in range(12):
-        start(client, message, f"{LONG} {n}" if n == 1 else f"endless waiting {n}", "generate")
+        start(client, message, f"{LONG} endless {n}" if n == 1 else f"endless waiting {n}", "generate")
     # What is made or waits does not count for how many are asked for.
     got = client.call("GET", f"/api/chats/{chat}/made?limit=2")
     assert [e["status"] for e in got["items"]].count("running") == 13 and got["more"]
@@ -46,6 +46,13 @@ def test_a_long_queue_is_slim_and_hides_nothing(page, client, forge_on, forge):
     tall = view.locator(".finder").bounding_box()["height"]
     queue.get_by_role("button", name="Show all").click()
     expect(queue.get_by_role("listitem")).to_have_count(12)
+    # What is at the top stays there while the rest scrolls below it.
+    top = view.get_by_role("button", name="View all").bounding_box()["y"]
+    view.locator(".page").evaluate("e => e.scrollTo(0, 260)")
+    assert view.locator(".page").evaluate("e => e.scrollTop") > 100
+    assert abs(view.get_by_role("button", name="View all").bounding_box()["y"] - top) <= 8
+    shoot(page, "scrolled")
+    view.locator(".page").evaluate("e => e.scrollTo(0, 0)")
     queue.get_by_role("button", name="Show fewer").click()
 
     # One that waits is taken out, and the large one stays as tall for the next.

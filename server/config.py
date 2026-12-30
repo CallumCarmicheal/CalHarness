@@ -331,6 +331,13 @@ DEFAULT_SETTINGS = {
     "compress_after": 24,  # Hours that they stay as they were made.
     "compress_quality": 92,
     "library_summaries": True,  # Describe the files of the Library while nothing else is to do. See describing.py.
+    # From where on a folder or file of the Library is shown in yellow and in red: GB on the drive, and tokens.
+    "library_size_colours": True,
+    "library_size_yellow": 5,
+    "library_size_red": 10,
+    "library_token_colours": True,
+    "library_token_yellow": 2_000_000,
+    "library_token_red": 10_000_000,
     "library_shared": "ask",  # Whether the model may change what is in "All workspaces": "ask", "allow" or "never".
     "library_idle": 5,  # Minutes without anything before that starts.
     "image_folders": [],  # None until the user names one.
@@ -430,6 +437,12 @@ USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}
 CHAT_LEVEL = {
     "language",
     "language_2",
+    "library_size_colours",
+    "library_size_yellow",
+    "library_size_red",
+    "library_token_colours",
+    "library_token_yellow",
+    "library_token_red",
     "openui_prompt",
     "live_html",
     "turn_context",

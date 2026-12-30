@@ -516,7 +516,8 @@ dl { display: grid; gap: 7px; margin: 0; }
 .library-row :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .library-row b { font-weight: 550; }
 .library-row small { color: var(--muted); }
-.library-row small .much, .library-facts .much { color: var(--danger); }
+.band-yellow { color: var(--n); }
+.band-red { color: var(--danger); }
 .library-row .library-about { color: color-mix(in oklab, var(--text) 80%, transparent); }
 .library-hit i { display: inline-block; min-width: 2.5em; margin-right: 8px; color: var(--muted); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
 .library-hit mark { background: color-mix(in oklab, var(--accent) 30%, transparent); color: var(--text); border-radius: 2px; }
@@ -1253,7 +1254,9 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .tool-list li.off > div { opacity: 0.55; }
 .more > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 6px; }
 .page > .slide { margin-bottom: -8px; }
-.made-head { display: flex; align-items: center; gap: 8px; }
+.made-page { background: inherit; }
+/* Stays while the pictures scroll below it. */
+.made-head { position: sticky; top: -8px; z-index: 2; display: flex; align-items: center; gap: 8px; margin: -8px -18px 0; padding: 8px 18px; background: inherit; }
 .made-head > .slide { flex: 1; min-width: 0; margin: 0; }
 .made-head > .view-all { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 0.82rem; }
 .made-now { display: grid; grid-template-columns: minmax(0, 1fr); overflow: clip; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }

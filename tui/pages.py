@@ -492,6 +492,31 @@ class Shelf(Page):
     def size_of(self, i: dict[str, Any]) -> str:
         return f"{i['size'] // 1024 + 1:,} KB" if i["kind"] == "image" else f"{tokens(i['size'] / 3.7)} tokens"
 
+    def weigh(self, items: list[dict[str, Any]]) -> list[tuple[str, str]]:
+        """What these take on the drive and when a model reads them, each with its colour: grey up to the limits in the settings."""
+        s, disk = self.app.settings, sum(i.get("disk") or 0 for i in items)  # type: ignore[attr-defined]
+        read = sum(1000 if i["kind"] == "image" else i["size"] / 3.7 for i in items)
+
+        def colour(kind: str, n: float) -> str:
+            if not s.get(f"library_{kind}_colours"):
+                return "$muted"
+            return (
+                "$error"
+                if n >= s[f"library_{kind}_red"]
+                else "$warning"
+                if n >= s[f"library_{kind}_yellow"]
+                else "$muted"
+            )
+
+        return [(weight(disk), colour("size", disk / 1024**3)), (f"{tokens(read)} tokens", colour("token", read))]
+
+    @staticmethod
+    def coloured(line: Content, told: list[tuple[str, str]]) -> Content:
+        for text, colour in told:
+            if colour != "$muted" and (at := line.plain.rfind(text)) >= 0:
+                line = line.stylize(colour, at, at + len(text))
+        return line
+
     def ways_to(self, path: str, folder: bool, copy: bool = False, id: str = "") -> list[Command]:
         """Where something can go: the folders here, and other workspaces."""
         app: Any = self.app
@@ -942,22 +967,23 @@ class Folder(Shelf):
         if kind == "folder":
             within = [i for i in self.all["items"] if below(i["path"], what)]
             base = any(same(b["path"], what) for b in self.all["knowledge"])
-            right = sep.join(
-                t for t in ("Knowledge Base" if base else "", counted(len(within), "item") if within else "Empty") if t
-            )
-            return self.line(f"{signs['folder']} {name_of(what)}/", "$accent", right, width)
+            told = self.weigh(within) if within else []
+            count = counted(len(within), "item") if within else "Empty"
+            right = sep.join(t for t in ("Knowledge Base" if base else "", count, *(t for t, _ in told)) if t)
+            return self.coloured(self.line(f"{signs['folder']} {name_of(what)}/", "$accent", right, width), told)
         i, hit = what, what.get("hit")
         by = (
             "Attached" if i["origin"] == "attached" and i["versions"] == 1 else "Model" if i["by"] == "model" else "You"
         )
         chats = len(self.used["uses"].get(i["id"], [])) + self.used["hidden"].get(i["id"], 0)
+        told = self.weigh([i])
         right = sep.join(
             t
             for t in (
                 f"In {counted(chats, 'chat')}" if chats else "",
                 "Not finished" if (i.get("made") or {}).get("partial") else "",
                 "Always whole" if i.get("always") else "",
-                self.size_of(i),
+                *(t for t, _ in told),
                 by,
                 ago(i["updated_at"]),
             )
@@ -970,6 +996,7 @@ class Folder(Shelf):
             right,
             width,
         )
+        first = self.coloured(first, told)
         about = (
             " … ".join(one_line(line["text"], 200) for line in hit["lines"] if line["hit"])
             if hit

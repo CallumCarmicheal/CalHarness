@@ -205,6 +205,31 @@ def listed(c: Conn, folder: str = "") -> list[dict[str, Any]]:
     return sorted(items, key=lambda i: key(i["path"]))
 
 
+def files_of(c: Conn) -> dict[str, list[tuple[str, str | None]]]:
+    """All versions of each item, as their id and the picture they are, if they are one."""
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    for r in c.execute(
+        "SELECT v.item_id, v.id, v.media FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE on_shelf(i.workspace_id)"
+    ):
+        out.setdefault(r["item_id"], []).append((r["id"], r["media"]))
+    return out
+
+
+def on_disk(folder: Path, media_dir: Path, files: list[tuple[str, str | None]]) -> int:
+    """The bytes that these versions take on the drive, as they lie there: texts are compressed, pictures may be."""
+    total, pictures = 0, set()
+    for version, name in files:
+        try:
+            if not name:
+                total += file_of(folder, version).stat().st_size
+            elif name not in pictures and (there := media.find(media_dir, name)):
+                pictures.add(name)
+                total += there[0].stat().st_size
+        except OSError:
+            pass  # Gone since. It is listed under "Clean up".
+    return total
+
+
 def folders(c: Conn) -> list[str]:
     """All of them, also the empty ones."""
     out = {

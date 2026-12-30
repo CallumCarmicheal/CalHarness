@@ -377,3 +377,13 @@ def test_what_the_user_can_do(client, tmp_path):
     assert client.call("POST", "/api/library/remove", {"ids": [image["id"]]}) == {"removed": 1}
     client.call("GET", f"/api/library/{image['id']}", expect=404)
     assert not list((tmp_path / "library").rglob("*.gz")) and not list((tmp_path / "media").glob("*.png"))
+
+
+def test_the_list_says_what_each_takes_on_the_drive(client, tmp_path):
+    item = client.call("POST", "/api/library", {"name": "a.md", "text": "x" * 50_000})
+    disk = lambda: client.call("GET", "/api/library")["items"][0]["disk"]  # noqa: E731
+    files = lambda: [f.stat().st_size for f in (tmp_path / "library").rglob("*.gz")]  # noqa: E731
+    assert disk() == sum(files()) < 1000  # Compressed.
+    client.call("PATCH", f"/api/library/{item['id']}", {"text": "y" * 60_000})
+    assert len(files()) == 2 and disk() == sum(files())  # With the version before.
+    client.call("PATCH", "/api/settings", {"library_size_red": 0}, expect=400)

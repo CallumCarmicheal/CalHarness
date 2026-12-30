@@ -56,6 +56,36 @@ def test_what_the_model_writes_can_be_read_and_changed(lib, client):
     expect(panel.get_by_role("button", name=re.compile("^sea.md A short story"))).to_be_visible()
 
 
+def test_sizes_are_grey_until_the_limits_of_the_user(lib, client):
+    page = lib
+    for name in ("Notes/a.md", "Notes/b.md", "Plans/c.md"):
+        client.call(
+            "POST", "/api/library", {"name": name, "text": "The lamp was red. " * (900 if name[0] == "N" else 9)}
+        )
+    panel = view(page, "Library")
+    row = panel.get_by_role("button", name=re.compile("^Notes 2 items"))
+    expect(row).to_contain_text(re.compile(r"2 items · \d+ (B|KB) · ~8.8K tokens"))
+    expect(panel.locator(".band-yellow, .band-red")).to_have_count(0)
+    page.screenshot(path=SHOTS / "library-sizes.png")
+    client.call("PATCH", "/api/settings", {"library_token_yellow": 1000, "library_token_red": 5000})
+    page.reload()
+    expect(row.locator(".band-red")).to_have_text("~8.8K tokens")
+    row.click()
+    expect(panel.locator(".band-yellow")).to_have_count(2)
+    page.screenshot(path=SHOTS / "library-bands.png")
+    client.call("PATCH", "/api/settings", {"library_token_colours": False})
+    page.reload()
+    expect(panel.get_by_text("tokens").first).to_be_visible()
+    expect(panel.locator(".band-yellow, .band-red")).to_have_count(0)
+    page.emulate_media(color_scheme="dark")
+    page.get_by_role("button", name="Settings", exact=True).first.click()
+    switch = page.get_by_role("switch", name="Colour large numbers of tokens in the Library")
+    switch.scroll_into_view_if_needed()
+    switch.click()
+    expect(page.get_by_label("Red from this many tokens")).to_be_visible()
+    page.screenshot(path=SHOTS / "library-limits.png")
+
+
 def test_adding_finding_attaching_and_deleting(lib, client):
     page = lib
     page.get_by_role("button", name="Library", exact=True).click()
@@ -329,11 +359,11 @@ def test_what_a_file_takes_of_the_context(lib, client):
     view(page, "Library")
     panel = page.get_by_role("complementary", name="Library")
     folder = panel.get_by_role("button", name=re.compile("^long"))
-    expect(folder).to_contain_text("2 items · ~4.1K tokens")
+    expect(folder).to_contain_text(re.compile(r"2 items · \d+ B · ~4.1K tokens"))
     folder.click()
     expect(panel.get_by_role("button", name=re.compile("^small"))).to_contain_text("~100 tokens")
     big = panel.get_by_role("button", name=re.compile("^big"))
-    expect(big.locator(".much")).to_have_text("~4K tokens")  # More than a quarter of it.
+    expect(big).to_contain_text("~4K tokens")
     page.screenshot(path=SHOTS / "library-tokens.png")
     big.click()
     expect(panel.locator(".library-facts")).to_contain_text(

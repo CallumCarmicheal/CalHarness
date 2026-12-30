@@ -153,6 +153,8 @@ def duration(seconds: float | None) -> str:
 
 
 def tokens(count: float) -> str:
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}M"
     return f"{count:.0f}" if count < 1000 else f"{count / 1000:.1f}K" if count < 10_000 else f"{count / 1000:.0f}K"
 
 

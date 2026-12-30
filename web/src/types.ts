@@ -757,6 +757,13 @@ export interface Settings {
     /** Describe the files of the Library while nothing else is to do. */
     library_summaries: boolean;
     library_idle: number;
+    /** From where on something in the Library is yellow and red: GB on the drive, and tokens. */
+    library_size_colours: boolean;
+    library_size_yellow: number;
+    library_size_red: number;
+    library_token_colours: boolean;
+    library_token_yellow: number;
+    library_token_red: number;
     /** Whether the model may change what is in "All workspaces". */
     library_shared: "ask" | "allow" | "never";
     /** What an administrator keeps for everyone. Hidden ones are not shown. */

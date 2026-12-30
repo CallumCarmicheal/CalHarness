@@ -149,6 +149,10 @@ RANGES = {
     "answer_limit": (0, 86_400),
     "undo_mb": (1, 1000),
     "library_idle": (1, 1440),
+    "library_size_yellow": (1, 100_000),
+    "library_size_red": (1, 100_000),
+    "library_token_yellow": (1000, 1_000_000_000),
+    "library_token_red": (1000, 1_000_000_000),
     "compress_after": (1, 8760),
     "compress_quality": (60, 100),
 }

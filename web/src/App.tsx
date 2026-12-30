@@ -4349,6 +4349,7 @@ export function App() {
                                                     onPictures={() => allPictures("library")}
                                                     onWorkspaces={setWorkspaces}
                                                     length={activeModel?.context_length}
+                                                    settings={settings}
                                                     key={workspace.id}
                                                     workspace={workspace}
                                                     others={workspaces.filter(

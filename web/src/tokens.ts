@@ -16,6 +16,15 @@ export function roughly(tokens: number): string {
           : `~${(n / 1_000_000).toLocaleString()}M`;
 }
 
+/** Bytes as people read them: 340 B, 12 KB, 4.2 MB. */
+export function weightOf(bytes: number): string {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const at = bytes < 1 ? 0 : Math.min(4, Math.floor(Math.log2(bytes) / 10));
+    const n = bytes / 1024 ** at;
+
+    return `${n.toLocaleString(undefined, { maximumFractionDigits: at > 1 && n < 100 ? 1 : 0 })} ${units[at]}`;
+}
+
 /** The part of the context this would take, once that is known. */
 export function shareOf(tokens: number, length: number | null | undefined): string {
     if (!length) {

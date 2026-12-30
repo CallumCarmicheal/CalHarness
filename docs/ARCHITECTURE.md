@@ -186,7 +186,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
-| User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
+| User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `library_size_colours` `library_size_yellow` `library_size_red` `library_token_colours` `library_token_yellow` `library_token_red` `attention_sound` |
 | User, and each workspace | `appearance` |
 
 Tool servers, permissions of tools and plugins are the server's too, in tables of their own.
@@ -286,6 +286,8 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
   from a stopped or failed reply and from a restart, so nothing is sent on top of a chat that went wrong. An empty queue has no pause.
 - While a message is edited the page renews a lease every 10 s. If the page is closed, it runs out after 25 s and the message is sent as it was.
 - **Send now** (`send_now`) stops the reply that is being written, keeps it, and sends that message next. The rest goes on after it, unless the user had paused the queue.
+- **What it takes on the drive** (`disk` of each item in the list) is read from the files each time, with all versions and as they lie there, so compressed (`library.on_disk`). The page and the terminal
+  colour it and the tokens by the `library_size_*` and `library_token_*` settings.
 - **Pictures of plugins are in the Library** too (`library.file_made`), but not those of temporary chats. The folder is what the setting `library_folder` of the plugin says, or else one named after the plugin. It is kept with the picture as `folder`, and `made_in` fills it in. `made_folders` (058) remembers the id of that folder for each chat, so later pictures go there under any name. Both sides share one file in `data/media`. `store.drop_pictures` deletes one for good: from its result, from the messages of this chat it went with (the model is told), from the Library, and the file unless a branch or a link still uses it. The others from the same start keep their number (`numbers`), and its id is not given again while a message names it.
 - **A message can wait for a picture** ("Review and Attach"). The picture stands in the message box while it is made, and a message sent before that holds a part `{"type": "made", "message", "extra"}`. `go_on` leaves it until the job is done and then puts the pictures in its place. If the job
   failed or was stopped, the queue pauses with the reason `made`: "Go on" sends the message with what there is of the picture (`as_is`), or without it, and "Run it again" makes it wait once more.
