@@ -1043,7 +1043,7 @@ def test_pictures_are_in_the_library_and_can_be_deleted(forged, requests):
     begun = start(forged, message, "a tower")
     extra = wait_for(forged, chat, message)
     time.sleep(0.2)
-    item = shelf(forged)["Forge/Tower.png"]
+    item = next(i for path, i in shelf(forged).items() if path.endswith("/Tower.png"))
     assert item["url"] == extra["images"][0] and item["about"] == "" and item["summary_of"] is None
     assert forged.call("GET", f"/api/library/{item['id']}")["made"]["prompt"] == "a tower"
 
@@ -2613,3 +2613,53 @@ def test_recommended_sizes(forged, forge):
     assert part["result"].count("before the hires fix") == 1
     told = json.dumps(forged.call("GET", f"/api/chats/{chat}/context"), ensure_ascii=False)
     assert "- A: 544x868 HR, 3:2, 1288x766" in told
+
+
+def where(client, chat):
+    """The folders of the pictures of a chat, the newest last."""
+    items = [i for i in client.call("GET", "/api/library")["items"] if i["chat_id"] == chat]
+    return [i["path"].rsplit("/", 1)[0] for i in sorted(items, key=lambda i: i["created_at"])]
+
+
+def test_each_chat_has_its_own_folder_in_the_library(forged, forge, monkeypatch):
+    monkeypatch.setitem(forge.app.state._state, "varied", True)  # The Library has each picture only once.
+
+    def picture(chat, message):
+        before = len(where(forged, chat))
+        start(forged, message, "tower" + "s" * len(shelf(forged)))
+        until(lambda: len(where(forged, chat)) > before)
+        return where(forged, chat)[-1]
+
+    a, in_a = reply_with(forged, "Here")
+    b, in_b = reply_with(forged, "Here")
+    for chat in (a, b):
+        forged.call("PATCH", f"/api/chats/{chat}", {"title": "A car / at night"})
+    assert picture(a, in_a) == f"Forge/A car at night-{a[:6]}"
+    assert picture(b, in_b) == f"Forge/A car at night-{b[:6]}"
+    # It stays with it, whatever is renamed.
+    forged.call("PATCH", f"/api/chats/{a}", {"title": "Something else"})
+    assert picture(a, in_a) == f"Forge/A car at night-{a[:6]}"
+    forged.call("PATCH", "/api/library/folders", {"path": f"Forge/A car at night-{a[:6]}", "to": "Cars"})
+    assert picture(a, in_a) == "Cars"
+
+
+def test_the_folder_can_follow_the_mount_and_the_folders(forged, forge, monkeypatch, tmp_path):
+    monkeypatch.setitem(forge.app.state._state, "varied", True)
+    (tmp_path / "devel").mkdir()
+    at = "/api/workspaces/default"
+    mount = forged.call("POST", f"{at}/mounts", {"path": str(tmp_path / "devel")})["id"]
+    outer = forged.call("POST", f"{at}/folders", {"name": "Code", "mount_id": mount})["id"]
+    inner = forged.call("POST", f"{at}/folders", {"name": "Terminal App", "parent_id": outer})["id"]
+
+    def folder(template, **place):
+        forged.call("PATCH", "/api/plugins/forge", {"settings": {"library_folder": template}})
+        chat, message = reply_with(forged, "Here")
+        forged.call("PATCH", f"/api/chats/{chat}", {"title": "Mine", **place})
+        start(forged, message, "tower" + "s" * len(shelf(forged)))
+        until(lambda: where(forged, chat))
+        return where(forged, chat)[0]
+
+    assert folder("{mount}/{folder}/{chat}", folder_id=inner) == "devel/Code/Terminal App/Mine"
+    assert folder("Forge/{mount}/{folder}/{mount}-{chat}") == "Forge/Mine"  # In neither.
+    # What cannot be a folder does not lose the picture.
+    assert folder("../{chat}") == folder("") == folder("{folder}") == "Forge"

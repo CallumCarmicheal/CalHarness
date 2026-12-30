@@ -1364,6 +1364,7 @@ def test_pictures_can_be_deleted(page, client, forge_on, forge):
     expect(pictures).to_have_count(2)
     page.get_by_role("button", name="Library", exact=True).first.click()
     page.get_by_role("list", name="Library").get_by_role("button", name="Forge", exact=False).first.click()
+    page.locator(".library-row").filter(has_text=re.compile(r"-[0-9a-f]{6}")).first.click()  # That of the chat.
     page.wait_for_timeout(500)
     page.screenshot(path=SHOTS / "forge-library.png")
     expect(page.locator(".library-row:has(img)")).to_have_count(2)
@@ -1433,6 +1434,7 @@ def test_a_preview_goes_on_in_the_large_view(page, client, forge_on, forge):
     item = next(i for i in client.call("GET", "/api/library")["items"] if "not finished" in i["path"])
     page.get_by_role("button", name="Library", exact=True).first.click()
     page.get_by_role("list", name="Library").get_by_text("Forge").click()
+    page.get_by_role("list", name="Library").get_by_text(item["path"].split("/")[1]).click()
     page.get_by_role("list", name="Library").get_by_text(item["path"].split("/")[-1]).click()
     how = page.get_by_role("region", name="How it was made")
     expect(how).to_contain_text("This picture is not finished. You stopped it")
