@@ -1448,7 +1448,7 @@ class Item(Shelf):
         """The prompt, the seed and the rest."""
         facts = {
             **(how.get("data") or {}),
-            **({"Time": f"{how['seconds']} s"} if how.get("seconds") else {}),
+            **({"Time taken": f"{how['seconds']} seconds"} if how.get("seconds") else {}),
             **(
                 {"Edited from": ", ".join(f"#{p['tag']}" for p in how["from"] if p.get("tag"))}
                 if how.get("from")

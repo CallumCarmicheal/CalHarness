@@ -177,6 +177,10 @@ async def run(job: Job) -> Result:
   raising `Stopped` or with what is finished.
 - `job.tell(share=0.4, note="about 12 s left", picture="data:image/jpeg;base64,…")` says how far a long job is. All three are optional. It is kept in memory only.
   But if the job is stopped or fails, the last `picture` stays as one that is not finished. `job.tell(data={"Seed": 42})` gives it its facts, so say them at the start.
+- `"one_at_a_time": true` in plugin.json is for a program that does one thing at a time, like Forge. The app then keeps the queue: `run` is only called when the job before is done, and the user can change the order and hold it back.
+  If the program is busy with something of somebody else, say so with `job.tell(note="Waiting for Forge", queued=True)`. The time until then does not count as time that the job took.
+- `def profile(job) -> tuple[what, rounds]` in plugin.py says what a job is like, for the time it will probably take. `what` is anything that JSON can hold: jobs with the same `what` take about as long. `rounds` is how often it is done in one go,
+  such as 4 pictures. Without `profile` nothing is estimated.
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 

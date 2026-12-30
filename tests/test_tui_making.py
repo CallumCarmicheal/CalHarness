@@ -76,7 +76,7 @@ def test_how_far_a_picture_is(client, forge):
     async def story(s: Screen):
         await s.shows("40%")
         await s.shows("about 12 s left")
-        await s.shows("Waiting for Forge")
+        await s.shows("Waiting, 1 before it")
         await s.until(lambda: previews(s) and previews(s)[0].last, "the preview")
         [one] = previews(s)
         first = one.shown.url

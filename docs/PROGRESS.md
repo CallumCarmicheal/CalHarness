@@ -327,3 +327,6 @@
   server refuses everything meanwhile. Replies and pictures go on. Not in the terminal yet.
 - [x] The list of chats can be pulled wider, and "Go into" shows a folder or a mount as its top level, with the way back above it (30 Dec 2026). New chats go there. Not in the terminal yet.
 - [x] Pictures of Forge are waited for as long as they take (30 Dec 2026): it was one hour with the queue. "Give up on a picture after" in the settings of Forge sets a limit. Only tried with the stand-in for Forge.
+- [x] The queue of pictures is ours (30 Dec 2026, migration 060): Forge gets the next picture only when the one before is done. In "Generated" waiting ones can be dragged by a handle or any part of the row, made the next one or put at the end, and held back. Each says when it
+  will probably be done, from the last times of pictures with the same model, size, hires fix and detailers, without odd ones. The Library says how long a picture took. Only tried with the stand-in for Forge. Not in the terminal yet, except "Waiting, 2 before it".
+- [x] Names with a hyphen in an OpenUI block (30 Dec 2026): `solo-bed = …` was read as a subtraction and the block broke. It is one name now, on the page and in the terminal.

@@ -1278,19 +1278,23 @@ dialog.sees { width: min(1400px, calc(100vw - 40px)); height: min(920px, 92dvh);
 .made-now > footer > span { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .made-now > footer > span > .link { margin-left: 10px; }
 .made-now > .failed { margin: 0; padding: 0 12px 10px; }
-.made-queue > header { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 4px 12px; font-size: var(--small); }
+.made-queue > header { display: flex; align-items: center; gap: 8px; padding: 0 4px 4px 12px; font-size: var(--small); }
 .made-queue > header small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.made-queue > header > span { flex: 1; color: var(--muted); }
 .made-queue > header .link { margin-left: auto; font-size: inherit; }
+.made-queue li.over { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+.made-queue li > time { flex: none; margin-left: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .made-queue ol { margin: 0; padding: 0; list-style: none; }
-.made-queue li { display: flex; align-items: center; min-height: 32px; border-top: 1px solid var(--line); font-size: var(--small); }
+.made-queue li { display: flex; align-items: center; min-height: 32px; cursor: grab; border-top: 1px solid var(--line); font-size: var(--small); }
 .made-queue li:hover { background: var(--hover); }
-.made-queue li > small { flex: none; width: 34px; padding-right: 8px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-.made-queue li > button:not(.icon-button) { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 5px 0; border: 0; background: none; text-align: left; font-size: inherit; }
-.made-queue li > button > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.made-queue li > button > small { flex: 0 1 40%; min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.made-queue .grip { display: grid; place-items: center; }
+.made-queue li > small { flex: none; min-width: 22px; padding-right: 8px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.made-queue li > div { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 5px 0; user-select: none; }
+.made-queue li > div > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-queue li > div > small { flex: 0 1 40%; min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .row-tools { flex: none; display: none; margin-left: 6px; }
 .made-queue li:is(:hover, :focus-within) .row-tools { display: flex; }
-.made-queue li > .icon-button { flex: none; margin-left: 8px; }
+.made-queue li > .icon-button { flex: none; margin-left: 4px; }
 @media (hover: none) { .made-queue li { min-height: 44px; } .made-queue li .row-tools { display: none; } .made-queue li > .icon-button { min-width: 44px; min-height: 44px; } }
 .made-now b, .made-all b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .made-now .link, .made-all .link { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); }

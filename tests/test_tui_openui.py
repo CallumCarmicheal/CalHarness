@@ -294,3 +294,9 @@ def test_the_numbers_behind_tables_and_charts():
     assert [t.columns, *t.rows][:2] == [["Month", "North", "South"], ["Jan", "12", "7"]]
     assert openui.as_csv([["a,b", 'c"d', "e"], ["1", "2", "3"]]) == '"a,b","c""d",e\r\n1,2,3'
     assert LATER is not None and Node("Text", {}).get("value") is None
+
+
+def test_a_name_with_a_hyphen_is_one_name():
+    reply = openui.read('root = Card([solo-bed])\nsolo-bed = TextContent("solo-bed")')
+    assert reply.root and not reply.problems
+    assert openui._plain_names('a-b = 1\nc = a-b + d-e + "a-b"') == 'a_b = 1\nc = a_b + d-e + "a-b"'

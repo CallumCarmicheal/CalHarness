@@ -2204,7 +2204,30 @@ class Api:
                 c, access.all([chat for chat in store.list_chats(c) if chat["workspace_id"] == id]), limit
             )
 
-        return JSONResponse(await self.db.run(work), headers={"Cache-Control": "no-store"})
+        found, expected = await self.db.run(work), await self.plugins.expected()
+        for one in found["items"]:
+            one.update(expected.get(one["id"], {}))
+        return JSONResponse(
+            {**found, "paused": who.id in self.plugins.lines.paused}, headers={"Cache-Control": "no-store"}
+        )
+
+    async def move_made(self, request: Request) -> Response:
+        """One that waits goes before another one, to the front ("") or to the end (null)."""
+        body = await body_of(request)
+        id, before = body.get("id"), body.get("before")
+        if not isinstance(id, str) or not isinstance(before, str | None):
+            raise HTTPException(400, "id and before name what waits")
+        if not self.plugins.lines.move(users.current().id, id, before):
+            raise HTTPException(409, "It does not wait any more.")
+        return JSONResponse({"ok": True})
+
+    async def pause_made(self, request: Request) -> Response:
+        """What this user has waiting is held back. The one that is being made goes on."""
+        on = (await body_of(request)).get("paused")
+        if not isinstance(on, bool):
+            raise HTTPException(400, "paused must be true or false")
+        self.plugins.lines.pause(users.current().id, on)
+        return JSONResponse({"paused": on})
 
     async def pictures(self, request: Request) -> Response:
         """The same as single pictures for the page that shows them, see gallery.py."""
@@ -2817,6 +2840,8 @@ class Api:
                 ),
                 Route("/api/chats/{id}/made", self.made),
                 Route("/api/workspaces/{id}/made", self.made),
+                Route("/api/made/move", self.move_made, methods=["POST"]),
+                Route("/api/made/pause", self.pause_made, methods=["POST"]),
                 Route("/api/chats/{id}/pictures", self.pictures),
                 Route("/api/workspaces/{id}/pictures", self.pictures),
                 Route("/api/messages/{id}/progress", self.plugin_progress),

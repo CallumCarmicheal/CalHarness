@@ -81,6 +81,7 @@ SHARED = (
     "drafts",
     "invites",
     "place_memories",
+    "made_times",
 )
 # Whether the work at hand is about a chat that is only in memory. Tasks inherit it from the request that started them.
 _unsaved: ContextVar[bool] = ContextVar("unsaved", default=False)

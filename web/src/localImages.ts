@@ -107,8 +107,24 @@ function repaired(code: string): string {
     });
 }
 
-/** Models put code between three quotes, as in Python. OpenUI only knows strings on one line, so they become that. */
+/** Models name parts like `solo-bed`, which OpenUI reads as "solo minus bed". What the block defines by such a name gets one without hyphens, everywhere but in strings. */
+function withPlainNames(code: string): string {
+    const names = new Set([...code.matchAll(/^[ \t]*([A-Za-z_]\w*(?:-\w+)+)[ \t]*=(?!=)/gm)].map((m) => m[1]));
+
+    return names.size
+        ? code.replace(/"(?:[^"\\]|\\.)*(?:"|$)|[A-Za-z_]\w*(?:-\w+)+/g, (whole) =>
+              names.has(whole) ? whole.replaceAll("-", "_") : whole
+          )
+        : code;
+}
+
+/** What models write, made into what OpenUI knows: strings on one line and names without hyphens. */
 export function withPlainStrings(code: string): string {
+    return withPlainNames(withoutLongStrings(code));
+}
+
+/** Models put code between three quotes, as in Python. OpenUI only knows strings on one line, so they become that. */
+function withoutLongStrings(code: string): string {
     if (!/'''|"""/.test(code)) {
         return code.includes("\\") ? repaired(code) : code;
     }

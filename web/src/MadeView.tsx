@@ -12,11 +12,23 @@ import { ago } from "./unread";
 
 // What plugins made, such as pictures from Forge: all of this chat, or of the whole workspace.
 
-export type Made = Extra & { message: string; chat_id: string; chat_title: string };
+export type Made = Extra & {
+    message: string;
+    chat_id: string;
+    chat_title: string;
+    /** Its place among all that is made: 0 is being made. */
+    turn?: number;
+    /** When it is expected to be finished. */
+    ends?: number | null;
+    /** Seconds that one like it takes. `rough`: from other kinds, as none like it was made yet. */
+    takes?: { avg: number; min: number; max: number; of: number; rough?: boolean } | null;
+};
 
 interface Page {
     items: Made[];
     more: boolean;
+    /** What this user has waiting is held back. */
+    paused: boolean;
 }
 
 export function MadeView({
@@ -47,6 +59,7 @@ export function MadeView({
     const [limit, setLimit] = useState(60);
     const [got, setGot] = useState<(Page & { of: string }) | null>(null);
     const [problem, setProblem] = useState("");
+    const [asked, setAsked] = useState(0);
 
     const of =
         chat && (wanted === "chat" || !workspace)
@@ -100,7 +113,7 @@ export function MadeView({
             live = false;
             clearTimeout(timer);
         };
-    }, [of, limit, stamp, busy]);
+    }, [of, limit, stamp, busy, asked]);
 
     useTellDone(page?.items ?? []);
 
@@ -112,11 +125,20 @@ export function MadeView({
 
     const items = page?.items ?? [];
     const running = items.filter((e) => e.status === "running").reverse();
+
+    running.sort((a, b) => (a.turn ?? 0) - (b.turn ?? 0));
     const done = items.filter((e) => e.status !== "running");
     const progress = useProgressOf(running.map((e) => e.message));
 
     /** The one at work. Before anything is known of them that is the oldest. */
-    const current = running.find((e) => progress[e.id]?.picture || shareOf(progress[e.id])) ?? running[0];
+    const current = running.some((e) => e.turn !== undefined)
+        ? running.find((e) => e.turn === 0)
+        : (running.find((e) => progress[e.id]?.picture || shareOf(progress[e.id])) ?? running[0]);
+
+    const change = (path: string, body: unknown) =>
+        void api("POST", path, body)
+            .catch((e: Error) => setProblem(e.message))
+            .then(() => setAsked((n) => n + 1));
 
     const pictures = done.reduce((n, e) => n + e.images.length, 0);
     const gone = (id: string) => setGot((g) => g && { ...g, items: g.items.filter((e) => e.id !== id) });
@@ -192,8 +214,11 @@ export function MadeView({
                 </p>
             )}
             {current && <MadeNow key={current.id} made={current} now={progress[current.id]} where={where(current)} />}
-            {running.length > 1 && (
+            {running.length > (current ? 1 : 0) && (
                 <MadeQueue
+                    paused={page?.paused ?? false}
+                    onPause={(paused) => change("/made/pause", { paused })}
+                    onMove={(id, before) => change("/made/move", { id, before })}
                     made={running.filter((e) => e !== current)}
                     progress={progress}
                     chats={!here}
