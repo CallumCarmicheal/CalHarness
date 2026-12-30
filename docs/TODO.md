@@ -93,6 +93,7 @@ The icon and a dialog (`ImportDialog.tsx`) are there: files are dropped, pasted 
 
 ### 8c. Memories (asked for on 26 Dec 2026)
 **The tier "chat" is there in a simple form** (27 Dec 2026, `server/memories.py`): without summaries, expiry, search or an "as above". It is not in exported chats yet.
+**The design of 30 Dec 2026 for all four levels, budget, summaries and editor is in [MEMORIES.md](MEMORIES.md)** and counts where it differs from the points below.
 A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides the entries; here **both** are shown.
 - [ ] Four tiers: **chat, folder, mount and workspace**. A chat is given its own memories and those of every tier it is in.
 - [ ] **Optional.** On, off or "as above" for each chat, folder, mount and workspace. What is not set follows its parent: the chat its folder, a folder the one it is in, the top
