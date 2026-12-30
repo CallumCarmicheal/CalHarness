@@ -19,7 +19,7 @@ from .pages import Folder, Item
 from .places import WorkspacePage, at_least, tree
 from .settings import SECTIONS, Section, Settings
 from .sharing import START, TEXT_MOST, Export, Import, Links, People, moment, read_chat
-from .tools import Models, PluginPage, Tools
+from .tools import NEXT, Models, PluginPage, Tools
 from .windows import Choose, Line, Write
 from .working import Agents, Tasks
 
@@ -582,6 +582,29 @@ class Around(Inside):
                         quiet=True,
                     )
                 )
+        if self.me.get("computer"):
+            out.append(
+                Command(
+                    "chat-tools",
+                    this,
+                    "Tools of this chat" if self.chat_id else "Tools of the new chat",
+                    lambda: self.go_only(Tools(self.workspace_id, self.chat_id or NEXT)),
+                    words="mcp servers permissions choose",
+                    slash=["chat-tools"],
+                )
+            )
+        if not self.chat_id and self.workspace_id:
+            out.append(
+                Command(
+                    "chat-settings",
+                    this,
+                    "Set up the new chat",
+                    self.set_up,
+                    hint="Its settings, before its first message",
+                    words="system prompt sampling temperature tools access settings",
+                    slash=["chat-settings"],
+                )
+            )
         if chat:
             mine = next((c for c in self.chats if c["id"] == self.chat_id), {})
             own, no = (

@@ -31,7 +31,7 @@ from tui.commands import Command, find, matching, read_slash
 from tui.options import CHOICES, KEYS, Options
 from tui.parts import Log, MessageView, Prose, Step
 from tui.themes import THEMES, colours, contrast
-from tui.windows import Line, Look, Palette, SignIn
+from tui.windows import Line, Locked, Look, Menu, Palette, SignIn
 
 from .conftest import MAIL, PASSWORD, Served, text_of
 from .conftest import path_of as server_path
@@ -476,6 +476,69 @@ def test_a_locked_workspace_shows_nothing_before_its_password(client):
         await s.until(lambda: "secret title" not in s.text() and s.app.workspace_id != place["id"], "the lock")
 
     play(client, story)
+
+
+def test_locking_the_terminal(client):
+    """Nothing is left on the screen or in it, and the password brings the same chat back."""
+    chat = client.new_chat(title="A secret title")
+    client.send(chat, "a secret message")
+
+    async def story(s: Screen):
+        def gone() -> bool:
+            app = s.app
+            kept = (
+                f"{app.chats}{app.workspaces}{app.drafts}{app.kept_drafts}{app.chat.path}{app.main.query_one(Box).text}"
+            )
+            return "secret" not in s.text() + kept
+
+        async def locked() -> None:
+            await s.until(lambda: isinstance(s.app.screen, Locked) and s.app.focused, "the lock")
+            assert gone()
+
+        await s.shows("You said: a secret message")
+        await s.write("a secret draft")
+        s.app.tell("A secret title: waits for your answer")
+        s.app.palette("")  # A window that is open does not stay above it.
+        await s.pilot.pause()
+        await s.press("escape", "alt+l")
+        await locked()
+        with pytest.raises(Failed):
+            await s.app.client.call("GET", "/chats")
+        s.app._lost(Failed("late", 401))  # A late answer does not ask twice.
+        await s.press(*"wrong", "enter")
+        await s.until(lambda: s.app.screen.query_one("#problem").display, "the problem")
+        assert s.app.screen.query_one(Input).value == "" and gone()
+        await s.press(*PASSWORD, "enter")
+        await s.shows("You said: a secret message")
+        await s.until(lambda: s.app.main.query_one(Box).text == "a secret draft", "the draft")
+        assert s.app.chat_id == chat and len(s.app.screen_stack) == 1
+
+        # By mouse, from the menu of the user, and then out of it by signing out.
+        await s.pilot.click("#side-foot", offset=(2, 0))
+        await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
+        await s.press("l")
+        await locked()
+        await s.until(lambda: s.app.screen.query_one("#out").region.width, "its place")
+        await s.pilot.click("#out")
+        await s.until(lambda: isinstance(s.app.screen, SignIn), "the sign-in")
+        assert s.app.wanted is None and gone()
+
+    play(client, story, chat=chat)
+
+
+def test_leaving_a_locked_terminal_leaves_it_locked(client):
+    async def story(s: Screen):
+        await s.until(lambda: s.app.live, "the connection")
+        s.app.run_command("lock-all")
+        await s.until(lambda: isinstance(s.app.screen, Locked), "the lock")
+        await s.press("escape")
+        await s.until(lambda: not s.app.is_running, "the end")
+
+    async def again(s: Screen):
+        await s.until(lambda: isinstance(s.app.screen, Locked), "the lock, at the next start")
+
+    play(client, story)
+    play(client, again, signed_in=False)
 
 
 def test_drafts_stay_with_their_chat(client):

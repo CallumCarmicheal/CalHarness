@@ -287,6 +287,13 @@ class Client:
     async def sign_out(self) -> None:
         await self.call("DELETE", "/session")  # Its cookie goes with the answer. Others who are signed in here stay.
 
+    async def lock(self) -> None:
+        """Nothing is answered to this terminal until the password is given."""
+        await self.call("POST", "/session/lock")
+
+    async def unlock(self, password: str) -> None:
+        await self.call("POST", "/session/unlock", {"password": password})
+
     async def park(self) -> None:
         """Makes room for someone else, and stays signed in."""
         await self.call("POST", "/session/park")

@@ -349,8 +349,18 @@ class Loading(Form):
 # --- the tool servers ---
 
 
+NEXT = "next"  # In place of the id of a chat that has not begun.
+
+
+def with_policy(all: dict[str, dict[str, str]], more: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, str]]:
+    """What is allowed for each tool of each server, with some changed. None takes one away, or all of them."""
+    out = {} if more is None else {**all, **{s: {**all.get(s, {}), **tools} for s, tools in more.items()}}
+    kept = {s: {name: how for name, how in tools.items() if how} for s, tools in out.items()}
+    return {s: tools for s, tools in kept.items() if tools}
+
+
 class Tools(Form):
-    """Every tool server, in general or for one chat."""
+    """Every tool server, in general, for one chat, or with NEXT for the new chat, before its first message."""
 
     EVERY = 2.0
 
@@ -361,7 +371,10 @@ class Tools(Form):
 
     @property
     def one(self) -> dict[str, Any]:
-        return self.app.chat.info if self.chat and self.app.chat_id == self.chat else {}  # type: ignore[attr-defined]
+        app: Any = self.app
+        if self.chat == NEXT:
+            return {"servers": app.new.get("servers"), "overrides": {"tool_policy": app.new.get("tool_policy")}}
+        return app.chat.info if self.chat and app.chat_id == self.chat else {}
 
     @property
     def servers(self) -> list[dict[str, Any]]:
@@ -373,6 +386,12 @@ class Tools(Form):
     async def give(self, body: dict[str, Any]) -> Any:
         """A change of the chat."""
         app: Any = self.app
+        if self.chat == NEXT:  # As chooseTools in App.tsx. They go along with the first message.
+            if "servers" in body:
+                app.new["servers"] = body["servers"]
+            if "tool_policy" in (own := body.get("overrides") or {}):
+                app.new["tool_policy"] = with_policy(app.new.get("tool_policy") or {}, own["tool_policy"])
+            return app.new
         if (got := await app.ask("PATCH", f"/chats/{self.chat}", body)) and app.chat_id == self.chat:
             app.chat.info = {**app.chat.info, **got}
         return got
@@ -487,7 +506,9 @@ class Tools(Form):
         out: list[dict[str, Any]] = [
             {
                 "kind": "text",
-                "text": "Which tools this chat has. In all other chats it stays as it is.",
+                "text": "Which tools the new chat has, from its first message on. In all other chats it stays as it is."
+                if self.chat == NEXT
+                else "Which tools this chat has. In all other chats it stays as it is.",
                 "tone": "muted",
             }
         ]

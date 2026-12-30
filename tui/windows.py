@@ -439,6 +439,52 @@ class SignIn(Window):
         self.dismiss(True)
 
 
+class Locked(Window):
+    """In place of everything while this terminal is locked. As LockedPage in Users.tsx."""
+
+    def __init__(self, client: Client, name: str, called: str = "CalHarness"):
+        super().__init__()
+        self.client, self.who, self.called = client, name, called
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="window"):
+            yield Label(Content(f"{self.called} is locked"), classes="window-title")
+            yield Label(Content(clean(self.who)))
+            yield Field(placeholder="Your password", password=True)
+            yield Label("", classes="problem", id="problem")
+            yield Label("Enter to unlock, Esc to leave", classes="hint")
+            yield Label(Content.assemble(("F2", "$ink"), " to sign out instead"), classes="hint", id="out")
+
+    def on_mount(self) -> None:
+        self.query_one("#problem").display = False
+        self.query_one(Input).focus()
+
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "f2":
+            event.stop()
+            self._out()
+
+    @on(events.Click, "#out")
+    def _out(self) -> None:
+        self.run_worker(self._go(self.client.sign_out(), "out"), exclusive=True)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.value:
+            self.run_worker(self._go(self.client.unlock(event.value), "open"), exclusive=True)
+
+    async def _go(self, call: Awaitable[None], done: str) -> None:
+        try:
+            await call
+        except Failed as error:
+            label, box = self.query_one("#problem", Label), self.query_one(Input)
+            label.update(Content(clean(error)))
+            label.display = True
+            box.value = ""
+            box.focus()
+            return
+        self.dismiss(done)
+
+
 class Look(Window):
     """Every option of tui.toml. Left and right change one, and it shows at once."""
 

@@ -46,7 +46,7 @@ from .settings import WEB, WEB_SEARCH, web_of
 from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
 from .welcome import Welcome
-from .windows import Choose, Line, Look, Menu, Palette, SignIn, Write
+from .windows import Choose, Line, Locked, Look, Menu, Palette, SignIn, Write
 
 PHASES = {
     "waiting": "Waiting for the model",
@@ -247,6 +247,11 @@ class Terminal(Reading, Siding):
             try:
                 me = await self.client.me()
                 self.called = one_line(me.get("title") or "", 80) or self.TITLE
+                if me.get("locked"):
+                    if not await self._locked(me["locked"]["name"]):
+                        return self.exit(0)
+                    offered = False
+                    continue
                 if not me["user"]:
                     self.trouble = ""
                     self.say()
@@ -555,6 +560,8 @@ class Terminal(Reading, Siding):
 
     def _lost(self, error: Failed) -> bool:
         """True when somebody has to sign in anew."""
+        if error.code == 401 and self.covered:  # The password is being asked for already.
+            return True
         if error.code == 401:
             self.live = False
             self.connect()
@@ -1122,6 +1129,7 @@ class Terminal(Reading, Siding):
             "palette": lambda: self.palette(),
             "commands": lambda: self.palette(">"),
             "find_chat": lambda: self.palette("@"),
+            "lock": self.lock_all,
             "quit": lambda: self.exit(0),
             "new": lambda: self.open_new(),
             "chats": self.enter_side,
@@ -1283,10 +1291,39 @@ class Terminal(Reading, Siding):
             **({"workspace_id": self.workspace_id} if self.workspace_id else {}),
             **{k: self.new[k] for k in ("mount_id", "folder_id") if self.new.get(k)},
             **({"servers": self.new["servers"]} if self.new.get("servers") is not None else {}),
-            **({"overrides": {"approval": self.new["approval"]}} if self.new.get("approval") else {}),
+            "overrides": {k: self.new[k] for k in ("approval", "tool_policy") if self.new.get(k)},
         }
         made = await self.ask("POST", "/chats", body)
         return made["id"] if made else None
+
+    @work(exclusive=True, group="set-up")
+    async def set_up(self) -> None:
+        """Makes the chat before its first message, so that all its settings can be changed. What was typed goes along."""
+        if self.chat_id or not self.live:
+            return
+        place, box = self.workspace_id, self.main.query_one(Box)
+        temporary = bool(self.new.get("temporary"))
+        if not (id := await self.begin()):
+            return
+        kept = (box.text, self.files, self.marks)
+        if not temporary:
+            self.unsaved = (place, id, hide(self.writing, self.library), list(self.files))
+            await self.save_draft()
+        self.unsaved = (place, None, "", [])
+        await self.save_draft()
+        if self.chat_id or self.workspace_id != place:  # The user went on to another chat meanwhile.
+            return
+        self.put_draft(("", [], {}))
+        self.drafts[id], self.new = kept, {}
+        with contextlib.suppress(Failed):
+            self.chats = await self.client.call("GET", "/chats")
+        self.open(id)
+        for _ in range(200):
+            if self.chat.info or self.chat_id != id:
+                break
+            await asyncio.sleep(0.05)
+        if self.chat_id == id and self.chat.info:
+            self.open_settings(True)
 
     def _may_send(self) -> bool:
         if not self.live:
@@ -1742,6 +1779,23 @@ class Terminal(Reading, Siding):
                 keys=o.key("commands"),
                 quiet=True,
                 slash=["help", "commands"],
+            ),
+            *(
+                []
+                if self.looking
+                else [
+                    Command(
+                        "lock-all",
+                        group,
+                        "Lock CalHarness",
+                        self.lock_all,
+                        keys=o.key("lock"),
+                        hint="In this terminal, until your password is given",
+                        words="password close away screen",
+                        quiet=True,
+                        slash=["lock"],
+                    )
+                ]
             ),
             Command(
                 "sign-out",
@@ -2295,6 +2349,41 @@ class Terminal(Reading, Siding):
                 )
             self.workspace_id = next((w["id"] for w in self.workspaces if not w["locked"]), "")
             await self._put_away()
+
+    covered = False  # Locked: nothing is shown but the question for the password.
+
+    @work(exclusive=True, group="lock")
+    async def lock_all(self) -> None:
+        """All of CalHarness in this terminal, until the password is given. What runs goes on."""
+        if not self.live or self.looking:
+            return None
+        await self.save_draft()
+        try:
+            await self.client.lock()
+        except Failed as error:
+            return self.tell(error, bad=True)
+        self.connect()
+        return None
+
+    async def _locked(self, name: str) -> bool:
+        """Takes everything off the screen and out of here, and asks for the password. False to leave."""
+        self.covered = True
+        try:
+            for group in ("chats", "rest", "follow"):  # An answer that is still on its way would bring some of it back.
+                self.workers.cancel_group(self, group)
+            while len(self.screen_stack) > 1:
+                self.screen.dismiss(None)
+            called, chat, place, new = self.called, self.chat_id or self.wanted, self.workspace_id, self.new
+            self._forget_all()
+            self.called = called
+            self.clear_notifications()  # They name chats.
+            self.say()
+            what = await self.push_screen_wait(Locked(self.client, name, called))
+            if what == "open":  # Whoever signs in after a sign-out can be someone else.
+                self.wanted, self.workspace_id, self.new = chat, place, new
+        finally:
+            self.covered = False
+        return bool(what)
 
     @work
     async def sign_out(self) -> None:

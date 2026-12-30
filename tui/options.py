@@ -115,6 +115,7 @@ KEYS: dict[str, tuple[list[str], str]] = {
     "hide_chats": (["ctrl+x ["], "Show or hide the list of chats"),
     "hide_right": (["ctrl+x ]"], "Show or hide the list at the right"),
     "find_chat": (["ctrl+x l"], "Go to a chat"),
+    "lock": (["alt+l"], "Lock CalHarness here"),
     "next_chat": (["alt+down"], "Next chat"),
     "previous_chat": (["alt+up"], "Previous chat"),
     "retry": (["alt+r", "ctrl+x r"], "Regenerate the last reply"),

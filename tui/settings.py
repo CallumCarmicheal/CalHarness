@@ -998,6 +998,17 @@ class Settings(Form):
                     "save": turn,
                 }
             )
+        elif app.workspace_id:
+            out.append(
+                {
+                    "kind": "button",
+                    "id": "set-up",
+                    "label": "Set up the new chat…",
+                    "key": "n",
+                    "hint": "Its own settings, before its first message. It then stands in the list already.",
+                    "run": app.set_up,
+                }
+            )
         links: dict[str, list[dict[str, Any]]] = {
             "Model": [],
             "Replies": [],

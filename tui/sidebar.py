@@ -612,8 +612,11 @@ class Siding(Around):
         lines, room = [Content("")], self.main.query_one("#list").size.width - 1
         if not isinstance(self.aside_list, Side):
             key = self.options.key("chats")
-            what = Content.styled("for shortcuts", Style.from_meta({"@click": "app.side_do('enter')"}))
-            return Content.styled(f"{key} ", "$ink") + what if key else Content("")
+            if not key:
+                return Content("")
+            words = "to focus the sidebar" if len(key) + 21 <= room else "focus sidebar"
+            what = Content.styled(words, Style.from_meta({"@click": "app.side_do('enter')"}))
+            return Content.styled(f"{key} ", "$ink") + what
         words = [
             ("n", "new", "new"),
             ("w", "place", "workspace"),
@@ -1237,6 +1240,7 @@ class Siding(Around):
                                 if me.get("admin")
                                 else []
                             ),
+                            Command("lock", "b", "Lock", self.lock_all, keys="L", hint=self.options.key("lock")),
                             Command("out", "b", "Sign out", self.sign_out, keys="O"),
                         ]
                     ),
