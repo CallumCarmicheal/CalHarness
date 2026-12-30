@@ -455,3 +455,23 @@ def test_a_message_brings_the_chat_back(client):
         await s.shows("You said: hello from the Library")
 
     play(client, story, chat=chat)
+
+
+def test_a_long_queue_leaves_room_for_the_pictures(client):
+    chat = client.new_chat(title="Pictures")
+
+    async def story(s: Screen):
+        await s.press("ctrl+x", "v")
+        await s.until(lambda: isinstance(s.app.page, Made) and s.app.page.known, "the page")
+        page = s.app.page
+        # Newest first, as the server gives them.
+        page.busy = [
+            ({"id": f"e{n}", "message": "m", "title": f"Car {n}"}, {"share": 0.4} if n == 0 else {})
+            for n in reversed(range(9))
+        ]
+        page.say()
+        said = str(page.query_one("#made-now").render()).split("\n")
+        assert len(said) == 5 and "Car 0" in said[0] and "40%" in said[0] and "Car 3" in said[3]
+        assert said[4].strip() == "and 5 more"
+
+    play(client, story, chat=chat)

@@ -185,6 +185,8 @@ class Hint(Static):
 class Made(Page):
     """All pictures of a chat or of a whole workspace, with those that are being made."""
 
+    QUEUE = 4  # Lines for those that are being made or wait. The pictures below need the room.
+
     def __init__(self, place: str, chat: str | None):
         super().__init__("Generated images", place)
         self.chat, self.whole = chat, not chat
@@ -271,7 +273,7 @@ class Made(Page):
             )
         )
         lines = []
-        for e, how in reversed(self.busy):
+        for e, how in list(reversed(self.busy))[: self.QUEUE]:  # The one that is being made is the oldest.
             share = how.get("share")
             lines.append(
                 Content.assemble(
@@ -281,6 +283,8 @@ class Made(Page):
                     (f"  {one_line(how.get('note') or '', 80)}", "$muted"),
                 )
             )
+        if len(self.busy) > self.QUEUE:
+            lines.append(Content.styled(f"  and {len(self.busy) - self.QUEUE} more", "$muted"))
         now = self.query_one("#made-now", Static)
         now.display = bool(lines)
         now.update(Content("\n").join(lines))
