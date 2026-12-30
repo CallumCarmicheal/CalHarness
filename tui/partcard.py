@@ -125,6 +125,10 @@ class PartCard(InCard):
             self.keep(name, {n: random.choice(values) for n, values in options.items()})
             return self.load()
 
+        if id in ("all", "none"):
+            self.keep(self.known["off"], self.known["titles"] if id == "none" else [])
+            return self.others()
+
         if id == "more":
             many = len(self.known["titles"])
             return self.say_it(f"Give me {many} more image prompts like these, all different from the ones so far.")

@@ -469,6 +469,12 @@ def together_of(nodes: list[Node], about: About) -> dict[str, Any]:
             ],
             "actions": [
                 *_buttons(about, "" if ticked else "None is chosen", many),
+                *([{"id": "all", "label": "Select all", "more": True}] if left_out else []),
+                *(
+                    [{"id": "none", "label": "Select none", "hint": "Then choose those to make", "more": True}]
+                    if ticked
+                    else []
+                ),
                 {
                     "id": "more",
                     "label": f"{len(titles)} more like these",

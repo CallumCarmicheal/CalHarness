@@ -444,9 +444,6 @@ Many presets, and none says which is for Anima and which for SDXL, or which is f
 Built on the page: tools under "Session", the rest with "Set up this chat". What is left:
 - [ ] The terminal: the web and the approval can be chosen there before the first message, but not each tool, and the settings of a chat only open once it is there.
 
-### Select all and none in a PromptSet (asked for on 30 Dec 2026)
-- [ ] Two buttons in a `PromptSet`, "Select all" and "Select none", so that the user can pick one prompt without unticking all the others. The same in the terminal.
-
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
 - [ ] A new file straight into the card, by dropping or pasting it. Today it is attached to a message first.

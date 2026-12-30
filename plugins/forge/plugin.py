@@ -4454,6 +4454,8 @@ def _sets_panel(view: View, card: dict, editing: bool) -> Panel:
             "The model writes a new set, beside the chat",
             asks=f"What should be different from “{at['title']}”?",
         ),
+        *([Action("all", "Select all", "All sets are made", more=True)] if len(ticked) < len(runs) else []),
+        *([Action("none", "Select none", "Then choose those to make", more=True)] if ticked and not alone else []),
         Action("alone", "Leave out all others", more=True, off=alone),
         Action("take_out", "Take it out", f"“{at['title']}” can be brought back", more=True, danger=True, off=alone),
         *(Action(f"back:{name}", f"Bring back {name}", more=True) for name in all_["gone"]),
@@ -4647,6 +4649,8 @@ async def _press_sets(view: View, card: dict, action: str, editing: bool) -> Pre
         return _ask_for(view, at["card"], at["now"])
     if action == "one":
         return Pressed(state={key("as sets"): None})
+    if action in ("all", "none"):
+        return Pressed(state={key("left out"): [r["title"] for r in runs] if action == "none" else []})
     if action == "alone":
         return Pressed(state={key("left out"): [r["title"] for r in runs if r is not at]})
     if action == "take_out":
