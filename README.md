@@ -149,6 +149,7 @@ git diff | calharness ask "Write a commit message for this"
 | Command | |
 |---|---|
 | `calharness` | Opens the terminal. `start-terminal` does the same |
+| `calharness ask "…"` | Asks one question and writes the answer as text, with what comes from a pipe. It is a temporary chat unless you add `--save` |
 | `calharness web` | Opens the page in the browser. `start-web` does the same |
 | `calharness serve` | Runs only the server, in a window that shows what it does. Press T there for the terminal, B for the browser. `start-server` does the same |
 | `calharness stop` | Stops the server of its own folder, not one from another copy. `stop` does the same |
@@ -187,7 +188,7 @@ All of them use the same server, so you can have several terminals and the page 
 
 | | CalHarness | [Open WebUI](https://github.com/open-webui/open-webui) | [OpenCode](https://github.com/anomalyco/opencode) | [OpenChamber](https://github.com/openchamber/openchamber) | [Pi](https://github.com/earendil-works/pi) |
 |---|---|---|---|---|---|
-| Made for | Chat | Chat | Coding | Coding | Coding |
+| Made for | Chat, lite agentic | Chat, agentic with [Open Terminal](https://docs.openwebui.com/features/open-terminal/) | Coding | Coding | Coding |
 | Size | 110 MB, or 200 MB once the terminal was opened | Docker image, 270 MB (slim) or 1.6 GB to download | 213 MB | 430 MB | At least 125 MB |
 | Also needs | Python | Docker | Nothing | Node | Node |
 | In the browser | Yes | Yes | Yes | Yes | ? |
@@ -198,7 +199,7 @@ All of them use the same server, so you can have several terminals and the page 
 <details>
 <summary>How I compared them, and where the 110 MB go</summary>
 
-A question mark means that I did not find it in their documentation, not that it is missing. I looked on 29 December 2026.
+A question mark means that I did not find it in their documentation, not that it is missing. I looked on 29 and 30 December 2026.
 The sizes leave out Python, Node, Docker and the model server. I installed only CalHarness, on Windows. The others are added up from what each project publishes: the npm packages of Pi and OpenChamber, the terminal program of OpenCode, and the Docker image of Open WebUI for Linux, which is larger once it is unpacked. Open WebUI can also be installed with pip, which I did not measure.
 
 Most of CalHarness is Python packages. The app itself is 13 MB. The terminal downloads another 80 MB the first time you open it, most of it for drawing live HTML there. With nothing going on, the server uses about 100 MB of memory, the tray icon 30 MB and each open terminal 60 MB.
