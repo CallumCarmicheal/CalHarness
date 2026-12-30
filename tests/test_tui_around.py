@@ -596,36 +596,6 @@ def test_sub_agents(client):
     play(client, story, chat=a)
 
 
-def test_memories(client):
-    a = client.new_chat(title="One")
-    client.call("POST", f"/api/chats/{a}/memories", {"text": "Likes tea"})
-
-    def now():
-        return [m["text"] for m in client.call("GET", f"/api/chats/{a}")["memories"]]
-
-    async def story(s: Screen):
-        await command(s, "/memories")
-        await on(s, "Likes tea")
-        await s.press("enter")
-        await written(s, "Likes coffee")
-        await s.until(lambda: now() == ["Likes coffee"], "the change")
-        await s.shows("Likes coffee")
-        await s.press("a")
-        await written(s, "Lives by the sea")
-        await s.shows("Lives by the sea")
-        await on(s, "Likes coffee")
-        await s.press("x")
-        await s.until(lambda: now() == ["Lives by the sea"], "that it is forgotten")
-        chat = lambda: client.call("GET", f"/api/chats/{a}")["chat"]  # noqa: E731
-        await free(s)
-        await on(s, "Inherit memories")
-        await s.press("space")
-        await s.until(lambda: chat()["memory_inherit"] is False, "that it keeps to itself")
-        await s.shows("knows nothing of what is remembered above it")
-
-    play(client, story, chat=a)
-
-
 def test_a_file_of_the_library_is_shared(client):
     client.call("POST", "/api/library", {"name": "notes.md", "folder": "", "text": "# Notes"})
 

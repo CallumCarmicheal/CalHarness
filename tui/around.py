@@ -14,13 +14,14 @@ from .client import Failed
 from .commands import Command
 from .forms import Form
 from .inside import Inside
+from .memories import Memories
 from .pages import Folder, Item
 from .places import WorkspacePage, at_least, tree
 from .settings import SECTIONS, Section, Settings
 from .sharing import START, TEXT_MOST, Export, Import, Links, People, moment, read_chat
 from .tools import Models, PluginPage, Tools
 from .windows import Choose, Line, Write
-from .working import Agents, Memories, Tasks
+from .working import Agents, Tasks
 
 
 class Account(Form):
@@ -350,6 +351,15 @@ class Around(Inside):
 
     # --- work, links and files ---
 
+    def open_memories(self: Any, place: str = "", start: str = "") -> None:
+        """Of the open chat, or of a place in the list of chats."""
+        if not start:
+            return self.go_only(Memories(self.workspace_id, self.chat_id))
+        chat = next((c for c in self.chats if c["id"] == self.chat_id), None)
+        self.back_to(0)
+        self.go(Memories(place, chat["id"] if chat and chat["workspace_id"] == place else None, start))
+        return None
+
     def open_agents(self: Any) -> None:
         if not self.chat.info:
             return self.tell("Open a chat first.")
@@ -538,6 +548,16 @@ class Around(Inside):
                         slash=["mount"],
                     )
                 )
+        out.append(
+            Command(
+                "memories",
+                group,
+                "Memories",
+                self.open_memories,
+                words="remember notes forget headline workspace folder chat",
+                slash=["memories", "memory"],
+            )
+        )
         steps = [*self.step_commands("chat"), *self.step_commands("workspace")]
         if len(steps) == 1:
             steps[0].keys = o.key("steps")
@@ -586,15 +606,6 @@ class Around(Inside):
                     keys=o.key("agents"),
                     words="helpers children tasks",
                     slash=["agents"],
-                ),
-                Command(
-                    "memories",
-                    this,
-                    "Memories of this chat",
-                    lambda: self.go_only(Memories(self.workspace_id, self.chat_id)),
-                    words="remember notes forget",
-                    quiet=True,
-                    slash=["memories", "memory"],
                 ),
                 Command(
                     "move",

@@ -1122,6 +1122,7 @@ class Placing(Stepping):
                         if mount
                         else []
                     ),
+                    Command("memories", "a", "Memories", lambda: self.open_memories(w["id"], it["id"]), keys="E"),
                     Command("more", "a", "Properties", lambda: self.show_place(w, it), keys="P"),
                     Command(
                         "remove",

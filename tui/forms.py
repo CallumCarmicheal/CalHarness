@@ -2,7 +2,7 @@
 
 What stands on it is a list of dicts. Those of the fields are the ones of server/panels.py, so that a card of a plugin needs no translation. Only here, a field can also have:
 `save`, which is given the new value, `reset`, for the way back, and `note`, a line below it. A row of the kind "link" leads on when it is pressed (`run`). It can be on or off (`switch` and `turn`)
-and have commands of its own (`menu`).
+and have commands of its own (`menu`). With `whole` its texts take as many lines as they need.
 """
 
 from __future__ import annotations
@@ -376,6 +376,14 @@ class Form(Page):
     def link(self, r: dict[str, Any], width: int) -> Content:
         """Its name, how it stands, and what there is to say about it."""
         sign, colour = r.get("sign") or ("", "")
+        if r.get("whole"):
+            lines = [
+                line.stylize("$muted" if n or r.get("tone") == "muted" else "$ink")
+                for n, text in enumerate([r["label"], *(r.get("under") or [])])
+                for line in (Content(("  " if n else "") + one_line(text, 2000)).wrap(width - 2) or [Content("")])
+            ]
+            head = Content.styled(f"{sign} " if sign else "", colour)
+            return head + Content("\n").join(lines)
         tone = "$muted" if r.get("off") else TONES[r.get("tone", "")]
         name = Content.assemble((f"{sign} " if sign else "", colour), (one_line(r["label"], 200), tone))
         state = Content("")

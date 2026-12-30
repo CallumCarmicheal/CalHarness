@@ -11,8 +11,7 @@ from .client import Failed
 from .commands import Command
 from .forms import Form
 from .pages import ago
-from .places import at_least, memory_switches
-from .windows import Write
+from .places import at_least
 
 STATE = {"done": "Done", "stopped": "Stopped", "interrupted": "Cut off", "error": "Failed"}
 GROUPS = (
@@ -166,79 +165,6 @@ class Agents(Form):
             return None
 
         app.run_worker(go())
-
-
-class Memories(Form):
-    """What is remembered in a chat, by the model or the user. Both can change it. As MemoriesList.tsx."""
-
-    EVERY = 5.0
-
-    def __init__(self, place: str, chat: str):
-        super().__init__("Memories", place)
-        self.chat = chat
-        self.list: list[dict[str, Any]] | None = None
-        self.of: dict[str, Any] = {}
-
-    async def fetch(self) -> None:
-        state = await self.get(f"/chats/{self.chat}")
-        self.list, self.of = state.get("memories") or [], state["chat"]
-
-    def keep(self, key: str) -> Any:
-        return lambda v: self.app.ask("PATCH", f"/chats/{self.chat}", {key: v})  # type: ignore[attr-defined]
-
-    def write(self, m: dict[str, Any] | None) -> None:
-        path = f"/chats/{self.chat}/memories"
-
-        def check(text):
-            return f"At most 1,000 letters, and this has {len(text):,}." if len(text) > 1000 else ""
-
-        self.app.push_screen(
-            Write(
-                "Change this memory" if m else "Add a memory", m["text"] if m else "", [("save", "Save")], check=check
-            ),
-            lambda got: (
-                self.act("PATCH" if m else "POST", f"{path}/{m['number']}" if m else path, {"text": got[1].strip()})
-                if got and got[1].strip()
-                else None
-            ),
-        )
-
-    def parts(self) -> list[dict[str, Any]]:
-        if self.list is None:
-            return []
-        out: list[dict[str, Any]] = [
-            {
-                "kind": "text",
-                "text": "What is remembered in this chat, also when it gets too long for the model. You and the model can both change it.",
-                "tone": "muted",
-            }
-        ]
-        out += [
-            {
-                "kind": "link",
-                "name": str(m["number"]),
-                "label": m["text"],
-                "does": "change",
-                "run": lambda m=m: self.write(m),
-                "menu": [
-                    Command(
-                        "forget",
-                        one_line(m["text"], 60),
-                        "Forget it",
-                        lambda m=m: self.act(
-                            "DELETE", f"/chats/{self.chat}/memories/{m['number']}", said="It is forgotten"
-                        ),
-                        keys="X",
-                    )
-                ],
-            }
-            for m in self.list
-        ]
-        return [
-            *out,
-            {"kind": "button", "id": "add", "label": "Add a memory…", "key": "a", "run": lambda: self.write(None)},
-            *([] if self.of.get("temporary") else memory_switches(self.of, "chat", "", self.keep)),
-        ]
 
 
 class Tasks(Form):
