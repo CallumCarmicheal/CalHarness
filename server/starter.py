@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 AGAIN = 75  # The exit code with which the server asks to be started again.
 CTRL_R = "\x12"
+OPENS = {"t": "terminal", "b": "page"}  # Keys that open something beside this window, see `show` in running.py.
 PATIENCE = 20  # Seconds the server has to end by itself.
 
 
@@ -75,6 +76,11 @@ def end(server: subprocess.Popen) -> int:
         return server.wait()
 
 
+def opened(key: str) -> None:
+    """In a program of its own, so that it is the code as it is now, and nothing here waits for it."""
+    subprocess.Popen([sys.executable, "-m", "server", "--show", OPENS[key.lower()]], cwd=ROOT, stdin=subprocess.DEVNULL)
+
+
 def run(command: list[str], first: list[str], key: Callable[[], str] | None) -> int:
     """`first` are arguments for the first start only, such as the one that opens the browser."""
     stop = restarted = False
@@ -91,7 +97,10 @@ def run(command: list[str], first: list[str], key: Callable[[], str] | None) -> 
                 command if restarted else [*command, *first], cwd=ROOT, stdin=subprocess.PIPE
             ) as server:
                 while (code := server.poll()) is None:
-                    if key and not stop and key() == CTRL_R:
+                    pressed = key() if key and not stop else ""
+                    if pressed.lower() in OPENS:
+                        opened(pressed)
+                    elif pressed == CTRL_R:
                         print("Restarting ...", flush=True)
                         asked, code = True, end(server)
                         while key() == CTRL_R:  # It was held down.

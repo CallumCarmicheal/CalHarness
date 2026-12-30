@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -21,6 +22,8 @@ BEAT = 5  # Seconds. The server ends about 20 seconds after the last sign of a t
 
 def command(*flags: str) -> int:
     """With its words on the screen."""
+    # Ctrl+C goes to the server as well, which then ends in its own time.
+    signal.signal(signal.SIGINT, lambda *_: None)
     return subprocess.call([sys.executable, "-m", "server", *flags], cwd=ROOT)
 
 

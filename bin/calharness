@@ -1,0 +1,19 @@
+#!/bin/sh
+# CalHarness as a command. Alone it says what it can do. With this folder in PATH it works from everywhere.
+# It also sets up what is missing.
+set -e
+here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+if [ ! -x "$here/.venv/bin/python" ]; then
+  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    echo "CalHarness needs Python 3.11 or newer." >&2
+    exit 1
+  fi
+  echo "Setting up for the first time. This takes about a minute." >&2
+  python3 -m venv "$here/.venv" >&2
+fi
+if ! cmp -s "$here/requirements.txt" "$here/.venv/installed.txt"; then
+  "$here/.venv/bin/python" -m pip install --disable-pip-version-check -q -r "$here/requirements.txt" >&2
+  cp "$here/requirements.txt" "$here/.venv/installed.txt"
+fi
+# -P: not what is called "tui" in the folder at hand, which can be another CalHarness.
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$here/.venv/bin/python" -P -m tui "$@"

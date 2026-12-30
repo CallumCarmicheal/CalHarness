@@ -114,17 +114,21 @@ class Tray:
         url = url or said["url"]
         webbrowser.open(f"{url}/#setup={said['code']}" if said.get("code") else url)
 
-    def open_terminal(self) -> None:
+    def open_terminal(self) -> bool:
+        """Whether there was a way to."""
         if sys.platform == "win32":
             # In a console of its own, which Windows opens in the terminal that the user chose.
             subprocess.Popen(
                 ["cmd.exe", "/c", str(ROOT / "start-terminal.bat")], creationflags=subprocess.CREATE_NEW_CONSOLE
             )
-            return
+            return True
         for name, before in TERMINALS.items():
             if found := shutil.which(name):
-                subprocess.Popen([found, *before, "sh", str(ROOT / "calharness.sh")], start_new_session=True)
-                return
+                subprocess.Popen(
+                    [found, *before, "sh", str(ROOT / "bin" / "calharness"), "tui"], start_new_session=True
+                )
+                return True
+        return False
 
     def _end(self, word: str, question: str) -> None:
         """Asks first when something would be lost."""

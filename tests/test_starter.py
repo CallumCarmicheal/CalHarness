@@ -58,6 +58,20 @@ def test_ctrl_r_starts_again(start, tmp_path):
     assert start(["wait", 0], key) == (0, [["--open"], []])
 
 
+def test_keys_that_open_something(start, tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(starter, "opened", opened.append)
+    pressed = ["x", "B", "t"]
+
+    def key():
+        if not (tmp_path / "log").exists():
+            return ""
+        return pressed.pop() if pressed else starter.CTRL_R if len(opened) == 2 and not opened.append("over") else ""
+
+    assert start(["wait", 0], key) == (0, [["--open"], []])
+    assert opened[:2] == ["t", "B"]
+
+
 def test_code_that_cannot_start_waits_for_another_try(start, capsys):
     pressed = []
 

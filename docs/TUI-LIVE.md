@@ -9,7 +9,7 @@ Blocks of HTML and SVG in a reply are drawn by **ultralight-py** (a small WebKit
 - **Only lines of the screen that changed are sent**, with fewer colours while much moves, and all of them once it stands still.
 - **Fonts:** the engine brings only one for plain letters. `ulEnablePlatformFontLoader` of its AppCore library turns on those of the system, for every script and emoji that is installed.
 - **Keys:** a terminal does not say when a key is let go, so that happens by itself after 0.12 s. `Ctrl`, `Alt` and the F keys stay with the app.
-- **Installing:** `requirements-live.txt`, tried once by `calharness.bat` and `calharness.sh`. It is apart from `requirements.txt` so that a computer without a wheel for it still starts.
+- **Installing:** `requirements-live.txt`, tried once by `tui/packages.py`. It is apart from `requirements.txt` so that a computer without a wheel for it still starts.
 
 ## What keeps it in
 - The block is in a sandboxed frame with the policy of the web app, inside a page that allows no frame to go anywhere. A test lets one try pictures, styles, scripts, frames, fetch, WebSocket, a file, a form, and leaving, against a server that listens.

@@ -773,7 +773,8 @@ def test_the_command_line(client, home):
         )
 
     assert (asked := start("ask", "hello")).returncode == 2 and "calharness login" in asked.stderr
-    assert (bare := start()).returncode == 1 and "needs a terminal" in bare.stderr
+    assert (bare := start("tui")).returncode == 1 and "needs a terminal" in bare.stderr
+    assert (alone := start()).returncode == 0 and "tui " in alone.stdout and "serve" in alone.stdout
     gone = subprocess.run(
         [sys.executable, "-m", "tui", "ask", "hello", "--server", "http://127.0.0.1:9"],
         cwd=ROOT,

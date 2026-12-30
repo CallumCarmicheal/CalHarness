@@ -1,7 +1,7 @@
 """Starting CalHarness without a window, stopping it, and letting it end by itself.
 
 Opening the terminal starts a server that ends soon after the last terminal and page are gone. One that was started with
-`calharness start`, `calharness serve` or start-web stays until it is stopped.
+`calharness serve` or start-web stays until it is stopped. `calharness start` keeps it in the window at hand instead.
 
 The commands and the server talk through small files in the data folder. So only who can use that folder can stop
 CalHarness, and there is no door for it over HTTP.
@@ -293,8 +293,55 @@ def stop(config: Config, force: bool) -> int:
     return 1
 
 
+def window(config: Config) -> int:
+    """The server in this window, with what it says. It ends with the window."""
+    from . import starter
+
+    if answers(url := f"http://127.0.0.1:{config.port}"):
+        _welcome(about(config.data_dir) or {"url": url})
+        print('It runs already, so not in this window. End it with "calharness stop" first to have it here.')
+        return 1
+    return starter.main()
+
+
+def _page_is_old() -> bool:
+    """Whether there is a source of the page that is newer than what was built. A release has none."""
+    web = ROOT / "web"
+    if not (web / "src").is_dir():
+        return False
+    try:
+        built = (web / "dist" / "index.html").stat().st_mtime
+    except OSError:
+        return True
+    files = [*(web / "src").rglob("*"), *(web / "public").rglob("*"), web / "package.json", web / "pnpm-lock.yaml"]
+    return any(f.stat().st_mtime > built for f in files if f.is_file())
+
+
+def show(config: Config, what: str) -> int:
+    """What the keys in the window of the server open: "terminal", in a window of its own, or "page"."""
+    from . import tray
+
+    if not about(config.data_dir):
+        print("One moment, CalHarness is still starting.", flush=True)
+        return 1
+    icon = tray.Tray(config)
+    if what == "terminal":
+        if not icon.open_terminal():
+            print("No program for a new terminal window was found. Open one and run: calharness tui", flush=True)
+            return 1
+        return 0
+    if _page_is_old() and subprocess.call([sys.executable, str(ROOT / "scripts" / "build_page.py")], cwd=ROOT):
+        return 1
+    icon.open_page()
+    return 0
+
+
 def main() -> int:
     given = sys.argv[1:]
+    if "--window" in given:
+        return window(Config())
+    if "--show" in given:
+        return show(Config(), given[-1])
     if "--stop" in given:
         return stop(Config(), "--force" in given)
     return start(Config(), "--ends" in given, "--open" in given)

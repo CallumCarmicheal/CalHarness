@@ -4,7 +4,7 @@ if "--child" in sys.argv:
     from .app import main
 
     main()
-elif "--background" in sys.argv or "--stop" in sys.argv:
+elif {"--background", "--stop", "--window", "--show"} & set(sys.argv):
     from .running import main as command
 
     sys.exit(command())

@@ -5,7 +5,7 @@ import asyncio
 import getpass
 import sys
 
-from . import server
+from . import packages, server
 from .client import Client, Failed
 
 
@@ -25,12 +25,17 @@ def parser() -> argparse.ArgumentParser:
     )
     out = argparse.ArgumentParser(
         prog="calharness",
-        description="CalHarness in the terminal. Without a command it opens the app.",
+        description="CalHarness: a chat for the models on your own computer.",
         parents=[where],
     )
-    out.add_argument("-c", "--continue", dest="last", action="store_true", help="open the chat that was used last")
-    out.add_argument("--chat", metavar="ID", help="open this chat")
     todo = out.add_subparsers(dest="todo", metavar="")
+    app = todo.add_parser("tui", parents=[where], help="open the app in this terminal")
+    app.add_argument("-c", "--continue", dest="last", action="store_true", help="open the chat that was used last")
+    app.add_argument("--chat", metavar="ID", help="open this chat")
+    todo.add_parser("serve", help="start the server without a window, and open the page in the browser")
+    todo.add_parser("start", help="run the server in this window. Closing the window ends it")
+    end = todo.add_parser("stop", help="stop the server")
+    end.add_argument("--force", action="store_true", help="also while it works on something, without asking")
     one = todo.add_parser(
         "ask",
         parents=[where],
@@ -45,16 +50,12 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument(
         "-c", "--continue", dest="last", action="store_true", help="go on with the chat that was used last"
     )
-    todo.add_parser("start", help="start the server without a window. It stays until it is stopped")
-    todo.add_parser("serve", help="the same, and open the page in the browser")
-    end = todo.add_parser("stop", help="stop the server")
-    end.add_argument("--force", action="store_true", help="also while it works on something, without asking")
     todo.add_parser("login", parents=[where], help="sign in")
     todo.add_parser("logout", parents=[where], help="sign out here")
     return out
 
 
-COMMANDS = {"start": ["--background"], "serve": ["--background", "--open"], "stop": ["--stop"]}
+COMMANDS = {"start": ["--window"], "serve": ["--background", "--open"], "stop": ["--stop"]}
 
 
 async def here(client: Client) -> None:
@@ -102,14 +103,18 @@ def main() -> int:
         if stream and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parser().parse_args()
+    if not args.todo:
+        parser().print_help()
+        return 0
     try:
         if args.todo in COMMANDS:
             return server.command(*COMMANDS[args.todo], *(["--force"] if getattr(args, "force", False) else []))
-        if args.todo:
+        if args.todo != "tui":
             return asyncio.run(without_screen(args))
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             print('This needs a terminal. For scripts there is: calharness ask "…"', file=sys.stderr)
             return 1
+        packages.fetch()
         from .app import Terminal
 
         app = Terminal(

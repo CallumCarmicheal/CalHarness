@@ -15,7 +15,7 @@ It started as a chat window that showed exactly what the model gets to read. A l
 You need [Python 3.11](https://www.python.org/downloads/) or newer and a running model server.
 
 1. Download a [release](https://github.com/CallumCarmicheal/CalHarness/releases) and unpack it into its own folder.
-2. Double-click `start-web.bat` for the browser or `start-terminal.bat` for the terminal. On Linux and macOS, run `sh start-web.sh` or `sh calharness.sh`.
+2. Double-click `start-web.bat` for the browser or `start-terminal.bat` for the terminal. On Linux and macOS, run `sh start-web.sh` or `sh start-terminal.sh`.
 3. Open <http://127.0.0.1:8765> if it does not open by itself. It asks for a name, a password and the address of the model server.
 
 The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder. To update, stop CalHarness and unpack a newer release over the old one.
@@ -71,24 +71,25 @@ One prompt can also have several versions. Each only says what is different, and
 
 ### Terminal
 
-`calharness.bat`, or `sh calharness.sh`, opens the same chats in a terminal. Terminals that support Sixel or the kitty protocol show pictures too. Everything can be reached by keyboard or mouse.
+`start-terminal` opens the same chats in a terminal. Terminals that support Sixel or the kitty protocol show pictures too. Everything can be reached by keyboard or mouse.
 
 <img src="docs/media/terminal-forge.png" alt="The same chat in the terminal, with the picture in it.">
 
-It also works in scripts:
+There is also a command, `calharness`, in the folder `bin`. Add that folder to your `PATH` to use it from anywhere, also in scripts:
 
 ```sh
-git diff | sh calharness.sh ask "Write a commit message for this"
+git diff | calharness ask "Write a commit message for this"
 ```
 
 | Command | |
 |---|---|
-| `calharness` | Opens the terminal |
+| `calharness` | Shows what it can do |
+| `calharness tui` | Opens the terminal. `start-terminal` does the same |
 | `calharness serve` | Starts the server and opens the page. `start-web` does the same |
-| `calharness start` | Only starts the server |
+| `calharness start` | Runs only the server, in a window that shows what it does. Press T there for the terminal, B for the browser. `start-server` does the same |
 | `calharness stop` | Stops it |
 
-All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `serve` or `start` it keeps running, and there is an icon in the system tray that shows its title and addresses, and opens, restarts or stops it. GNOME needs an extension for tray icons.
+All of them use the same server, so you can have several terminals and the page open at once. If a terminal had to start it, it ends shortly after the last one is closed. With `start` it runs until you close its window. With `serve` it keeps running without one, and there is an icon in the system tray that shows its title and addresses, and opens, restarts or stops it. GNOME needs an extension for tray icons.
 
 The terminal is newer than the page. The monitor and the admin center are only in the browser so far.
 

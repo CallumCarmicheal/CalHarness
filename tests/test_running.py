@@ -51,7 +51,7 @@ def test_start_and_stop(folder, monkeypatch):
     assert said["code"] and said["code"] in begun.stdout  # Nobody has an account, and there is no window that shows it.
     assert "until" not in begun.stdout
 
-    # A second terminal uses the same one. "calharness start" makes it stay.
+    # A second terminal uses the same one. "calharness serve" makes it stay.
     assert command("--background", "--ends").returncode == 0
     assert running.about(folder)["pid"] == said["pid"]
     assert running.start(Config(), ends=False, page=False) == 0
@@ -174,13 +174,45 @@ def test_the_file_of_a_server_that_is_gone_says_nothing(tmp_path):
     again.close()
 
 
+def test_the_server_in_a_window(folder, monkeypatch, capsys):
+    config = Config()
+    monkeypatch.setattr(starter, "main", lambda: 7)
+    assert running.window(config) == 7
+    monkeypatch.setattr(running, "answers", lambda url: True)
+    assert running.window(config) == 1 and "runs already" in capsys.readouterr().out
+
+
+def test_what_the_keys_open(tmp_path, monkeypatch, capsys):
+    config, opened, built = Config(data_dir=tmp_path), [], []
+    monkeypatch.setattr(tray.Tray, "open_page", lambda self: opened.append("page"))
+    monkeypatch.setattr(tray.Tray, "open_terminal", lambda self: opened.append("terminal") or len(opened) < 3)
+    monkeypatch.setattr(running.subprocess, "call", lambda command, **_: built.append(command) or 0)
+    assert running.show(config, "page") == 1 and "still starting" in capsys.readouterr().out
+    running.Life(app, tmp_path, "http://127.0.0.1:1", list, lambda: "").say()
+
+    # The page is only built when its source is newer.
+    web = tmp_path / "web"
+    monkeypatch.setattr(running, "ROOT", tmp_path)
+    assert not running._page_is_old()  # A release has no source.
+    (web / "src").mkdir(parents=True)
+    (web / "src" / "main.tsx").write_text("")
+    assert running._page_is_old()
+    assert running.show(config, "page") == 0 and len(built) == 1
+    (web / "dist").mkdir()
+    (web / "dist" / "index.html").write_text("")
+    os.utime(web / "src" / "main.tsx", (1, 1))
+    assert running.show(config, "terminal") == 0 and len(built) == 1
+    assert opened == ["page", "terminal"]
+    assert running.show(config, "terminal") == 1 and "calharness tui" in capsys.readouterr().out
+
+
 def test_starting_and_stopping_need_nothing_of_the_terminal():
     """requirements-tui.txt is only installed when the terminal is opened."""
     code = """
 import sys
 for name in ("textual", "rich", "pygments", "markdown_it"):
     sys.modules[name] = None  # As if it was not installed.
-import tui.__main__, server.app, server.running, server.tray
+import tui.__main__, tui.ask, server.app, server.running, server.tray
 """
     done = subprocess.run([sys.executable, "-c", code], cwd=starter.ROOT, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr

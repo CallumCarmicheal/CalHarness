@@ -34,7 +34,8 @@ other computers, the ports of the user's CalHarness, LM Studio, Strata and Forge
 ## Build and test
 - Page: `( cd web; pnpm exec tsc --noEmit && pnpm build )`, and `pnpm exec vitest run`.
 - One file: `$P -m pytest -q -p no:cacheprovider tests/test_x.py`. Browser tests take longest, so pick with `-k` and run independent parts at once.
-- Everything: `bash scripts/dev/suite.sh`, in the background, 6 to 10 minutes, 11 lines with "passed". Change nothing in `server`, `plugins`, `tests` or `web/dist` meanwhile. A test that "waited in vain" can be the busy computer: run its file again alone.
+- **Usually only the tests that cover the change** (the user, 30 Dec 2026), also before a merge and a release zip: the files that name what was touched (`grep -l` in `tests/`), the lint, and for the page its own tests. Say which ones ran.
+- Everything, only when the user asks or when a change really reaches everywhere (a migration, how data is saved, signing in and rights, new versions of packages): `bash scripts/dev/suite.sh`, in the background, 6 to 10 minutes, 11 lines with "passed". Change nothing in `server`, `plugins`, `tests` or `web/dist` meanwhile. A test that "waited in vain" can be the busy computer: run its file again alone.
 - Fakes, so that no real program is needed: `tests/fake_lmstudio.py` (a message `call name {json}` makes the model call that tool, ` >> ` between steps, ` ;; ` for several at once, "slow" slows it), `fake_forge.py`, `fake_strata.py`, `fake_mcp.py`, `fake_cloudflared.py`.
 - Fixtures: `client`, `fake`, `requests`, `forge`, `page`, `browser`, `start_app`. Pictures of the page go to `test-output/`: look at them after a change to the page.
 - In browser tests `page.wait_for_function` needs a function (`"() => …"`), as the page forbids eval.
@@ -70,7 +71,7 @@ Never stop, load or unload anything in a model server or in Forge without being 
 - Never put our certificate into the trusted ones of the computer.
 
 ## Release
-1. The suite passed, and the docs are current.
+1. The tests that cover the changes since the last release passed, and the docs are current.
 2. Commit without lines about an AI or a session.
 3. On `main`, in the main checkout: `publish.bat` builds the page and writes the zip into `release/`.
 4. `$P scripts/dev/outofbox.py release`: `'new': True`, and 401 for each route.

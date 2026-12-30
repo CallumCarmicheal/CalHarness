@@ -17,7 +17,7 @@ Then "Next" in [docs/TODO.md](docs/TODO.md), which is in the user's order. [docs
 - Go on by yourself. No questions about small things, the simple way over the clever one, code that a person can read and extend.
 - "Discuss first" in the TODO means that: talk about it, do not build it.
 - A new wish in the middle of the work goes into the TODO in its place, or is built when it is small.
-- Say what is new and whether it needs a restart or a refresh. The release zip comes only after the full suite. **Migrations and changes to how data is saved wait for the suite.**
+- Say what is new and whether it needs a restart or a refresh. **Run only the tests that cover what was changed**, not the full suite. That one is for when the user asks, or when a change really reaches everywhere, such as a migration, how data is saved, or who may see what.
 - Say plainly what was only tried with fakes, and what is not done.
 - Look at pictures of the page wide and on a phone, light and dark.
 - The user restarts the app themself.

@@ -66,7 +66,7 @@ try:
 finally:
     # It goes on without a window, so this also tries the command that ends it.
     done = subprocess.run(
-        ["cmd.exe", "/c", str(app / "calharness.bat"), "stop"],
+        ["cmd.exe", "/c", str(app / "bin" / "calharness.bat"), "stop"],
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -80,13 +80,23 @@ finally:
         p.kill()
     print((d / "out.txt").read_text()[:600])
 assert stopped, "calharness stop did not stop it"
-# The terminal gets its own packages when it is asked for.
+# Alone it says what it can do, and fetches nothing. The terminal gets its own packages when it is asked for.
 done = subprocess.run(
-    ["cmd.exe", "/c", str(app / "calharness.bat"), "-h"],
+    ["cmd.exe", "/c", str(app / "bin" / "calharness.bat")],
+    env=env,
+    stdin=subprocess.DEVNULL,
+    capture_output=True,
+    text=True,
+)
+assert "serve" in done.stdout and not (app / ".venv" / "Lib" / "site-packages" / "textual").exists(), done
+fetch = "from tui import packages; packages.fetch(); import tui.app"
+done = subprocess.run(
+    [str(app / ".venv" / "Scripts" / "python.exe"), "-c", fetch],
+    cwd=app,
     env=env,
     stdin=subprocess.DEVNULL,
     capture_output=True,
     text=True,
 )
 print("terminal:", done.returncode, done.stderr.strip())
-assert (app / ".venv" / "Lib" / "site-packages" / "textual").is_dir() and "serve" in done.stdout
+assert (app / ".venv" / "Lib" / "site-packages" / "textual").is_dir() and not done.returncode

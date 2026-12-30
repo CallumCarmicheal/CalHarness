@@ -3112,6 +3112,16 @@ class Server(uvicorn.Server):
             webbrowser.open(self.open_url)
 
 
+def name_window(title: str) -> None:
+    """To tell the windows of several servers apart."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.kernel32.SetConsoleTitleW(title)
+    elif sys.stdout.isatty():
+        print(f"\x1b]0;{''.join(c for c in title if c.isprintable())}\x07", end="", flush=True)
+
+
 def until_closed(server: Server) -> None:
     """The starter closes our input when this program should end, or when it is gone itself. See starter.py."""
     pipe = os.dup(0)
@@ -3167,8 +3177,13 @@ def main() -> None:
         print(
             f"  Only this computer can open it. {'CALHARNESS_HTTPS_HOST=0.0.0.0' if config.https else 'CALHARNESS_HTTPS=1 with CALHARNESS_HTTPS_HOST=0.0.0.0'} in the .env file opens it to your network."
         )
+    keys = "--keys" in sys.argv
+    if keys:
+        print(
+            "\n  T       a new window with CalHarness in the terminal\n  B       the page in the browser\n  Ctrl+R  restart"
+        )
     print(
-        f"\nClose this window or press Ctrl+C to stop{', Ctrl+R to restart' if '--keys' in sys.argv else ''}.",
+        "  Ctrl+C  stop, as does closing this window" if keys else "\nClose this window or press Ctrl+C to stop.",
         flush=True,
     )
     # Two that were started at the same moment both find the port free.
@@ -3185,9 +3200,12 @@ def main() -> None:
     async def shown() -> dict[str, Any]:
         with unsaved():
             temporary_chats = len(await api.db.run(temporary.all_ids))
+        title = await api.db.run(store.title, True)
+        if keys:
+            name_window(f"{' '.join(title.split())} · {config.port}")
         return {
             "temporary": temporary_chats,
-            "title": await api.db.run(store.title, True),
+            "title": title,
             "doors": await asyncio.to_thread(doors, config, api.public.host, bool(api.proxied.door)),
         }
 

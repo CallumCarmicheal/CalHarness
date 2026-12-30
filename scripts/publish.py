@@ -25,8 +25,11 @@ SINGLE = [
     "start-web.bat",
     "start-web.sh",
     "start-terminal.bat",
-    "calharness.bat",
-    "calharness.sh",
+    "start-terminal.sh",
+    "start-server.bat",
+    "start-server.sh",
+    "bin/calharness.bat",
+    "bin/calharness",
     "requirements.txt",
     "requirements-tui.txt",
     "requirements-live.txt",
@@ -45,13 +48,14 @@ Unpack everything into a folder of its own.
 
 Start
 - Windows: double-click start-web.bat for the browser, or start-terminal.bat for the terminal
-- Linux and macOS: sh start-web.sh, or sh calharness.sh for the terminal
+- Linux and macOS: sh start-web.sh, or sh start-terminal.sh
+- start-server.bat or start-server.sh runs only the server, in a window that shows what it does. T opens the terminal there, B the browser. Closing the window ends it.
 The first start downloads the Python packages it needs and takes about a minute. The page opens by itself, at http://127.0.0.1:8765
 
-CalHarness goes on without a window, with an icon beside the clock where there is one. "Exit" in its menu ends it, and so does calharness stop.
+Started with start-web, CalHarness goes on without a window, with an icon beside the clock where there is one. "Exit" in its menu ends it, and so does bin\\calharness stop.
 Opened in the terminal only, it ends by itself soon after the last terminal is closed.
 
-calharness.bat, or sh calharness.sh, is also a command: start, serve (with the page), stop, and ask "What is a haiku?" for scripts.
+The folder "bin" has the command calharness, which says what it can do. Add that folder to your PATH to use it from everywhere.
 
 If your LM Studio uses another port than 1234, change its address in the settings.
 
@@ -136,7 +140,7 @@ def main() -> None:
         for name, data in sorted(contents.items()):
             info = zipfile.ZipInfo(name, datetime.now().timetuple()[:6])
             info.compress_type, info.create_system = zipfile.ZIP_DEFLATED, 3
-            info.external_attr = (0o100755 if name.endswith(".sh") else 0o100644) << 16
+            info.external_attr = (0o100755 if name.endswith((".sh", "bin/calharness")) else 0o100644) << 16
             out.writestr(info, data)
     part.replace(target)
     print(f"{target.relative_to(ROOT)}: {len(contents)} files, {target.stat().st_size / 1e6:.1f} MB")

@@ -44,7 +44,7 @@ None of these are part of CalHarness or its releases.
 | Program | What for | Licence |
 |---|---|---|
 | [cloudflared](https://github.com/cloudflare/cloudflared) | Opens a shared link to the internet. Fetched from Cloudflare's releases when you first ask for it. | Apache-2.0 |
-| [Ultralight](https://ultralig.ht) | Draws live HTML in the terminal. Installed by `calharness.bat` or `calharness.sh` with the package `ultralight-py`. | Its own terms: free for non-commercial use and small companies. Read them before you use it at work. |
+| [Ultralight](https://ultralig.ht) | Draws live HTML in the terminal. Installed with the package `ultralight-py` when the terminal is opened for the first time. | Its own terms: free for non-commercial use and small companies. Read them before you use it at work. |
 """
 
 
