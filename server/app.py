@@ -122,6 +122,7 @@ CHOICES = {
     "openui_prompt": ("compact", "full"),
     "send_thoughts": ("all", "reply", "none"),
     "continue_mode": ("auto", "prefill", "instruction"),
+    "during_reply": ("step", "after"),
     "approval": ("ask", "auto"),
     "goal_check": ("model", "checked", "always"),
 }
@@ -269,6 +270,7 @@ class Api:
         self.background_agents = background_agents.BackgroundAgents(self.agent, self.outbox)
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox, self.background_agents)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.after_reply
+        self.agent.said_meanwhile = self.outbox.give
         self.goals = self.agent.goals = goals.Goals(self.agent)
         self.rewriter = rewriting.Rewriter(self.agent)
         home, lms = config.lm_home, "lms.exe" if sys.platform == "win32" else "lms"

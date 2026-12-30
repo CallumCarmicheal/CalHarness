@@ -460,7 +460,10 @@ class MessageView(Vertical):
                 kind in ("text", "reasoning")
                 and not part.get("text", "").strip()
                 or kind == "context"
-                and (part.get("quiet") or not (part.get("title") or part.get("about") or part.get("goal")))
+                and (
+                    part.get("quiet")
+                    or not (part.get("title") or part.get("about") or part.get("goal") or part.get("said"))
+                )
             ):
                 out.append(("none", part))  # Keeps the numbers of the parts.
             elif kind == "image" and self.app.pictures.on and of_part(part, ""):  # type: ignore[attr-defined]
@@ -556,6 +559,8 @@ class MessageView(Vertical):
             return Content(clean(self.app.named(part["text"])).strip())  # type: ignore[attr-defined]
         of = part.get("type")
         name = one_line(part.get("name") or part.get("tag") or "")
+        if part.get("said"):
+            return Content.styled(f"{signs['me']} {clean(self.app.named(part['text'])).strip()}", "$accent")  # type: ignore[attr-defined]
         said = {
             "image": f"{signs['picture']} The model got {'#' + name if part.get('tag') else 'a picture'} here"
             if part.get("given")

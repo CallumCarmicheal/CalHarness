@@ -526,6 +526,8 @@ class Compactor:
                 f"- {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)[:500]}" for p in calls[-3:]
             )
         )
+        if said := [p["text"] for p in done if p.get("said")]:
+            out.append("While you worked, the user wrote:\n" + "\n\n".join(said))
         if text := "\n\n".join(p["text"].strip() for p in done if p["type"] == "text" and p["text"].strip()):
             out.append(
                 f"The user already has what you wrote in this reply. Do not write it again. It ends with:\n{text[-TAIL:]}"

@@ -228,8 +228,10 @@ async def tool_calls(calls: list[str], thought: str = "", read: int = 42):
 
 
 def came_between(message: dict) -> bool:
+    """A result of an agent, or what the user wrote during a reply."""
     said = text_of(message.get("content") or "")
-    return message["role"] == "user" and said.startswith("<context>\nThe agent “") and said.endswith("</context>")
+    result = said.startswith("<context>\nThe agent “") and said.endswith("</context>")
+    return message["role"] == "user" and (result or said.startswith("<context>\nThe user wrote this while"))
 
 
 async def completions(request: Request):

@@ -294,6 +294,11 @@ def said_by_user(path: list[dict[str, Any]]) -> list[str]:
     """The newest messages of the user, oldest first. Those that a model wrote into the chat are none of the user's."""
     found = []
     for m in reversed(path):
+        for p in reversed(m["parts"]):  # What they wrote during a reply.
+            if p.get("said") and len(found) < SAID:
+                found.append(p["text"] if len(p["text"]) <= EACH else f"{p['text'][:EACH]} […]")
+        if len(found) >= SAID:
+            break
         if m["role"] != "user" or any(p["type"] == "context" and p.get("from") for p in m["parts"]):
             continue
         text = "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()

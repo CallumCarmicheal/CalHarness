@@ -199,6 +199,8 @@ export interface Queued {
     created_at: number;
     /** The chat whose model wrote it. */
     from?: ContextPart["from"] | null;
+    /** It goes into the reply that is being written, at its next step. */
+    soon?: boolean;
 }
 
 /** Facts the app adds for the model. `at` marks a timed fact; without it, it came with a pressed button. */
@@ -243,6 +245,8 @@ export interface ContextPart {
     };
     /** What an agent in the background gave back. */
     agent?: { id: string; title: string; worked: boolean };
+    /** The user wrote it while the reply was being written. */
+    said?: boolean;
 }
 
 /** In a copy: one line for all the work, or only the pictures it made. */
@@ -752,6 +756,7 @@ export interface Settings {
     sampling: Sampling;
     ui_mode: string;
     continue_mode: string;
+    during_reply: string;
     load_remote_images: boolean;
     live_html: boolean;
     /** A newer version is put in place at the next start. */

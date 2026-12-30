@@ -335,6 +335,7 @@ DEFAULT_SETTINGS = {
     "turn_context": True,
     "send_thoughts": "all",  # Or "reply": only between the tool calls of one reply. Or "none".
     "continue_mode": "auto",
+    "during_reply": "step",  # What the user writes during a reply reaches the model at its next "step", or "after" the reply.
     "load_remote_images": True,
     "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
     "auto_update": False,  # A newer version is made ready by itself and put in place at the next start, see updates.py.
@@ -463,6 +464,7 @@ CHAT_LEVEL = {
     "turn_context",
     "send_thoughts",
     "continue_mode",
+    "during_reply",
     "suggestions",
     "summaries",
     "summary_model",

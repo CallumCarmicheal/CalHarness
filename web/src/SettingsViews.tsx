@@ -432,6 +432,8 @@ function JudgeSettings({
     );
 }
 
+const DURING: Record<string, string> = { step: "At its next step", after: "After the reply" };
+
 const CONTINUE: Record<string, string> = { auto: "Auto", prefill: "Prefill only", instruction: "Instruction only" };
 
 const SHARED: Record<string, string> = {
@@ -1079,6 +1081,18 @@ export function SettingsGroups({
                                 checked={value}
                                 onChange={save}
                             />
+                        )}
+                    </PerChat>
+                    <PerChat of="during_reply" level={level} show={(v) => DURING[v]}>
+                        {(value, save) => (
+                            <Field
+                                label="Messages during a reply"
+                                hint="When the model gets what you write while it works. Messages with files always wait for the end of the reply."
+                            >
+                                <select value={value} onChange={(e) => save(e.target.value)}>
+                                    <Options of={DURING} />
+                                </select>
+                            </Field>
                         )}
                     </PerChat>
                     <PerChat of="continue_mode" level={level} show={(v) => CONTINUE[v]}>

@@ -214,6 +214,13 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 {},
             ),
             (
+                "during_reply",
+                "Messages during a reply",
+                "choice",
+                "When the model gets what you write while it works. Messages with files always wait for the end of the reply.",
+                {"of": {"step": "At its next step", "after": "After the reply"}},
+            ),
+            (
                 "continue_mode",
                 "Continue method",
                 "choice",

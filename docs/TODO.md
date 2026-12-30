@@ -719,7 +719,8 @@ Left out on purpose: files that define kinds of agents, agents that start agents
 - [ ] "Stop all" for the agents of a chat, and the bell when a result came in a chat that is not open.
 - [ ] The line above the message box in the terminal too. There the sidebar shows who works.
 2. **Commands**: as the agents (`background_agents.py`), with `background` for commands, their output so far, and stop.
-3. **Speaking during a reply**: a queued message can go in at the next step in place of after the reply. Needs only the giving of number 1.
+3. **Speaking during a reply** is built (30 Dec 2026). Left:
+- [ ] Messages with files, or that name something (`#…`), go in at the next step too. Today they wait for the end of the reply, and those after them as well.
 
 ## Not tried yet
 - [ ] `test_a_link_for_the_whole_internet` failed at its end in the terminal chat's worktree (28 Dec 2026): the browser reported a 404 for the made-up trycloudflare address, as if a request got past `page.route`. Not seen in the runs here. No test may reach the internet, so close every way out in the `page` fixture, for example with a proxy for all other hosts that refuses.

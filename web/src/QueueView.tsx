@@ -208,6 +208,9 @@ export function QueueList({ queue, running, onError }: Omit<Props, "chat">) {
                                         <Icon name="chats" size={12} /> From {item.from.title}
                                     </small>
                                 )}
+                                {running && item.soon && (
+                                    <small>The model gets it at its next step, or after the reply</small>
+                                )}
                                 {waits(item) && (
                                     <small className="waits">Sent as soon as the picture is finished</small>
                                 )}

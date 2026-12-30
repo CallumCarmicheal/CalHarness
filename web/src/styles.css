@@ -581,6 +581,7 @@ dl { display: grid; gap: 7px; margin: 0; }
 .message.away.user::before { width: min(60%, 420px); opacity: 1; background: var(--bubble); }
 .message.user { display: flex; flex-direction: column; align-items: flex-end; }
 .message.user .content { max-width: 85%; padding: 9px 16px; border-radius: calc(var(--radius) * 1.2); background: var(--bubble); }
+.said-meanwhile { width: fit-content; max-width: 85%; margin: 14px 0 14px auto; padding: 9px 16px; border-radius: calc(var(--radius) * 1.2); background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-messages="plain"] .message.user { align-items: stretch; margin-block: calc(var(--plain-space) * var(--gap)); }
 [data-messages="plain"] .message.user:first-child { margin-top: 0; }
 [data-messages="plain"] .message.user .content { --edge: left; max-width: none; padding: 0; border-radius: 0; background: none; }

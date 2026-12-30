@@ -185,7 +185,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `auto_update` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
-| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `reasoning_effort` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `agent_steps` `agents_at_once` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
+| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `reasoning_effort` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `during_reply` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `agent_steps` `agents_at_once` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `library_size_colours` `library_size_yellow` `library_size_red` `library_token_colours` `library_token_yellow` `library_token_red` `attention_sound` |
 | User, and each workspace | `appearance` |
 
@@ -286,6 +286,8 @@ Each plugin that is on gets its own section; `group` on a setting in `plugin.jso
 ## Queued messages
 
 - `server/outbox.py` owns the table `queue`. The page sends with `queue: true`; the message waits if a reply runs or others wait already.
+- **During a reply** the first messages go into it at the next step of the model (`Outbox.give`, called by `Agent._give`), as a `context` part with `said`. Only plain texts of the user the reply is for (`early`), and not with `during_reply: after`, a paused queue, or while one is edited.
+  The search, the judge of auto-approve, notes inside a reply and copies know them as words of the user. A reply without another step leaves them in the queue.
 - When a reply ends well, `Agent._run` calls `after_reply`, which sends the next one under the chat's lock. No page is needed for this.
 - `chats.queue_paused` holds the reason of a pause: `user`, `stopped`, `error` or `restart`. Only `user` is chosen by hand. The others come
   from a stopped or failed reply and from a restart, so nothing is sent on top of a chat that went wrong. An empty queue has no pause.

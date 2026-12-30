@@ -163,6 +163,8 @@ def _parts(parts: list[dict], o: dict, names: dict[str, str]) -> list[dict]:
             out.append({**_tool(p, o), **{k: p[k] for k in ("ask", "answers", "late") if k in p}})
         elif p["type"] == "text":
             out.append({"type": "text", "text": tags.readable(p["text"], names)})
+        elif p.get("said"):
+            out.append({k: p[k] for k in ("type", "said", "given")} | {"text": tags.readable(p["text"], names)})
         elif p.get("named") and p["type"] != "context":
             if o["raw"]:
                 out.append({k: p[k] for k in ("type", "url", "name", "text", "named") if k in p})

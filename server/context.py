@@ -290,6 +290,8 @@ def breakdown(
                 add("Your messages" if mine else "Replies", estimate_tokens(part["text"]))
             elif kind == "reasoning" and thoughts:
                 add("Thoughts", estimate_tokens(part["text"]))
+            elif part.get("said"):
+                add("Your messages", estimate_tokens(part["text"]))
             elif kind == "context":
                 add(
                     "Memories"

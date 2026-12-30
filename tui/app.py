@@ -784,7 +784,9 @@ class Terminal(Reading, Siding):
         self.say_path()
         box = self.main.query_one(Box)
         box.placeholder = (
-            "Write to go on, it waits in the queue" if self.chat.running else "Write a message, or / for commands"
+            "Write to go on, the model gets it as soon as it can"
+            if self.chat.running
+            else "Write a message, or / for commands"
         )
         said: dict[str, str] = {}
         model, choose = self.model
@@ -863,7 +865,10 @@ class Terminal(Reading, Siding):
         line.display = bool(queue)
         if queue:
             rows = [
-                Content.styled(f"{self.signs['wait']} {one_line(q['text'] or 'Files', 160)}", "$muted")
+                Content.styled(
+                    f"{self.signs['wait']} {one_line(q['text'] or 'Files', 160)}{'  · at the next step' if q.get('soon') and self.chat.running else ''}",
+                    "$muted",
+                )
                 for q in queue[:3]
             ]
             more = f"{len(queue) - 3} more. " if len(queue) > 3 else ""

@@ -279,6 +279,7 @@ class Agent:
         self.goals: Any = None  # Set by the app, see goals.py.
         self.desks = text_desk.Desks()
         self.after_reply: Callable[[str, str], Awaitable[bool]] | None = None
+        self.said_meanwhile: Callable[[Any, str, str], list[dict[str, Any]]] | None = None  # See `Outbox.give`.
         self.models: dict[str, dict[str, Any]] = {}  # Last known, by id.
         self.models_of = ""  # The address they are from.
         self.runs: dict[str, Run] = {}
@@ -840,12 +841,14 @@ class Agent:
         return {"status": "done", "error": None}
 
     async def _give(self, run: Run) -> None:
-        """What was finished since the last step: pictures that the user wants the model to see, and results of agents in the background.
+        """What came since the last step: pictures that the user wants the model to see, results of agents in the background, and what the user wrote.
         At the first step the question brings it."""
+        who = users.current()
 
         def work(c):
             agents = background_agents.take(c, run.chat_id, run.message_id)
-            return [*store.give_wanted(c, run.message, run.has), *({**p, "given": True} for p in agents)]
+            said = self.said_meanwhile(c, run.chat_id, who.id if who else users.FIRST) if self.said_meanwhile else []
+            return [*store.give_wanted(c, run.message, run.has), *({**p, "given": True} for p in agents), *said]
 
         if run.parts and (new := await self.db.run(work)):
             run.parts += new

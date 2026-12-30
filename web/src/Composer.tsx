@@ -1003,7 +1003,7 @@ export function Composer({
                                   : dragging
                                     ? "Drop to attach"
                                     : running
-                                      ? "Write the next message. It is sent when this reply is done."
+                                      ? "Write the next message. The model gets it as soon as it can."
                                       : "Write a message, or / for commands"
                         }
                         onScroll={(e) => {

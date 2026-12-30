@@ -288,3 +288,25 @@ def test_an_agent_in_the_background(chats, client):
     page.screenshot(path=SHOTS / "agents-result.png")
     found.click()
     expect(page.locator(".from-chat").filter(has_text="Task from")).to_be_visible()
+
+
+def test_what_is_written_during_a_reply(chats, client):
+    page = chats
+    first = call("chats__run_agent", task="@").replace("@", "sl\\u006fw work " + "and more of it " * 30)
+    say(page, f"{first} >> " + call("chats__find", query="nothing").removeprefix("call "))
+    expect(page.locator("li.agent")).to_have_count(1, timeout=10_000)
+    say(page, "in blue please")
+    queue = page.get_by_role("region", name="Queue")
+    expect(queue).to_contain_text("The model gets it at its next step")
+    page.screenshot(path=SHOTS / "during-reply-queue.png")
+    mine = page.locator(".message.assistant .said-meanwhile")
+    expect(mine).to_have_text("in blue please", timeout=20_000)
+    expect(queue).to_have_count(0)
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=15_000)
+    expect(page.locator(".message")).to_have_count(2)
+    for scheme, width in (("light", 1300), ("dark", 390)):
+        page.emulate_media(color_scheme=scheme)
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(300)
+        mine.scroll_into_view_if_needed()
+        page.screenshot(path=SHOTS / f"during-reply-{width}.png")

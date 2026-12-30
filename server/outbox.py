@@ -1,4 +1,4 @@
-"""Queued messages. Each one is sent when the reply before it is done, whether or not a page is open.
+"""Queued messages. Each one goes into the reply that is being written, at its next step, or is sent when that reply is done, whether or not a page is open.
 
 A reply that was stopped or that failed pauses the queue, so nothing is sent on top of a chat that went wrong.
 """
@@ -6,6 +6,7 @@ A reply that was stopped or that failed pauses the queue, so nothing is sent on 
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import sqlite3
@@ -13,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import store, users
+from . import store, tags, users
 from .agent import Agent, Busy
 
 log = logging.getLogger("calharness")
@@ -33,18 +34,31 @@ def listed(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
     return [
         _row(r)
         for r in c.execute(
-            "SELECT id, text, attachments, created_at FROM queue WHERE chat_id = ? ORDER BY position", (chat_id,)
+            "SELECT id, text, attachments, created_at, user_id FROM queue WHERE chat_id = ? ORDER BY position",
+            (chat_id,),
         )
     ]
 
 
+def early(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
+    """The first messages, as far as they can go into a reply that is being written. One with files, or that names something, needs a turn of its own,
+    and none goes before it."""
+    if store.settings_for(c, chat_id)["during_reply"] != "step" or store.get_chat(c, chat_id)["queue_paused"]:
+        return []
+    return list(
+        itertools.takewhile(lambda r: not r["attachments"] and not tags.TAG.search(r["text"]), listed(c, chat_id))
+    )
+
+
 def shown(c: sqlite3.Connection, chat_id: str) -> list[dict[str, Any]]:
     """For the page. What the app itself added to a message is not a file, and says at most where it came from."""
+    soon = {r["id"] for r in early(c, chat_id)}
     return [
         {
             **r,
             "attachments": [_seen(c, p) for p in r["attachments"] if p["type"] != "context"],
             "from": next((p["from"] for p in r["attachments"] if p.get("from")), None),
+            "soon": r["id"] in soon,
         }
         for r in listed(c, chat_id)
     ]
@@ -243,6 +257,16 @@ class Outbox:
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
             await self._send(chat_id, item)
+
+    def give(self, c: sqlite3.Connection, chat_id: str, user: str) -> list[dict[str, Any]]:
+        """What this user wrote since the last step, as parts of the reply that is being written. It leaves the queue."""
+        out = []
+        for row in early(c, chat_id):
+            if (row["user_id"] or users.FIRST) != user or self.editing.get(row["id"], 0) > time.monotonic():
+                break
+            _remove(c, chat_id, row["id"])
+            out.append({"type": "context", "said": True, "given": True, "text": row["text"]})
+        return out
 
     async def after_reply(self, chat_id: str, status: str) -> bool:
         """True when the next message is on its way."""

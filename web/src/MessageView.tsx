@@ -5,6 +5,7 @@ import { Fragment, lazy, memo, Suspense, useCallback, useContext, useState, type
 import { AgentResult, FromChat } from "./ChatLinks";
 import { olderQuote, Quoted } from "./Quoted";
 import { MenuContext } from "./ContextMenu";
+import { readable } from "./named";
 import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
 import { Attachments, WholeContext } from "./Attachments";
@@ -293,6 +294,14 @@ export const MessageView = memo(function MessageView({
                 <p key={i} className="hint">
                     You changed the plan
                 </p>
+            );
+        }
+
+        if (part.type === "context" && part.said) {
+            return (
+                <div key={i} className="said-meanwhile" title="You wrote this during the reply">
+                    {readable(part.text)}
+                </div>
             );
         }
 

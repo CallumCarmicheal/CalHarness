@@ -17,6 +17,9 @@ ATTACHED_SIDE, TOOL_SIDE = 2048, 1024
 GIVEN = "A picture was finished while you worked on this reply, and the user wants you to see it. This is not a new message of the user: go on with your reply."
 
 
+SAID = "The user wrote this while you work on your reply. Take it into account from here on, and go on with your reply."
+
+
 def no_images(url: str, side: int) -> None:
     return None
 
@@ -63,7 +66,7 @@ def assistant_messages(
             elif isinstance(out[-1]["content"], str):  # The notes on what came before.
                 out[-1]["content"] = [*_as_list(out[-1]["content"]), told]
             out[-1]["content"] += _user_part(part, load_image, [])
-        elif part.get("given") and part["type"] == "context":  # What an agent in the background gave back.
+        elif part.get("given") and part["type"] == "context":  # From an agent in the background, or from the user.
             flush()
             said = _user_part(part, load_image, [])[0]["text"]
             if not out or out[-1]["role"] != "user":
@@ -110,6 +113,8 @@ def assistant_messages(
 
 
 def _user_part(part: dict, load_image: LoadImage, reads: list[str]) -> list[dict]:
+    if part.get("said"):
+        return [{"type": "text", "text": f"<context>\n{SAID}\n</context>\n\n{part['text']}"}]
     if part["type"] == "context":
         return [{"type": "text", "text": f"<context>\n{part['text']}\n</context>"}]
     if part["type"] == "file":
