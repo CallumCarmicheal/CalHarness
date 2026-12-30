@@ -11,6 +11,12 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+# Asks the server to leave the last message open and write on inside it. vLLM, SGLang and Strata need it, or they begin a new turn after it.
+# Others go on by themselves and do not know these two.
+GO_ON = {"continue_final_message": True, "add_generation_prompt": False}
+REMEMBERED = (
+    "continue_by:"  # And the model: which way worked. Another name than before there was GO_ON, as more works now.
+)
 HOLD_CHARS = 80
 OVERLAP_WINDOW = 2000
 MIN_OVERLAP = 10

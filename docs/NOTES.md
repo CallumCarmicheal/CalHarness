@@ -110,6 +110,8 @@ without the backticks). Too few to tell them apart, so the name was chosen for b
 
 - The app judges the first 80 characters. The check script must judge the same way, step by step;
   judging the whole output at once hides restarts.
+- Strata, as vLLM and SGLang, begins a new turn after a trailing assistant message, and thinks again ("My previous turn got cut off"). With `continue_final_message: true` and
+  `add_generation_prompt: false` it goes on inside a word, and also inside a thought that is sent as `reasoning_content` with an empty `content` (30 Dec 2026).
 - A restart can hide behind a preamble ("Certainly! ..."), so the opening is searched for too.
 
 ## MCP (mcp 2.4.1)

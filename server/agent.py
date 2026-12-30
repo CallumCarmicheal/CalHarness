@@ -33,7 +33,7 @@ from . import (
 from .asking import BadAnswer, Call, checked, lasted, limit_for
 from .background import Background
 from .compaction import ROUNDS, Compactor, Earlier, Failed, files, latest, note, numbered, pin_parts
-from .continuation import instruction, judge
+from .continuation import GO_ON, REMEMBERED, instruction, judge
 from .db import Database, look_in_memory, unsaved
 from .judge import (
     ADVISED,
@@ -1375,6 +1375,8 @@ class Agent:
         undo = {k: message[k] for k in ("parts", "status", "error", "usage")}
         parts = message["parts"]
         if not parts or parts[-1]["type"] != "text" or not parts[-1]["text"].strip():
+            if outcome := await self._continue_thought(run, message, undo):
+                return outcome
             # There is no text to join, so go on from the last tool result, or from the start.
             await self.db.run(store.update_message, run.message_id, undo=undo)
             last_tool = max((i for i, p in enumerate(run.parts) if p["type"] == "tool"), default=-1)
@@ -1386,7 +1388,7 @@ class Agent:
 
         def read(c):
             return store.settings_for(c, message["chat_id"])["continue_mode"], store.get_value(
-                c, f"continue_method:{message['model']}"
+                c, f"{REMEMBERED}{message['model']}"
             )
 
         mode, remembered = await self.db.run(read)
@@ -1397,16 +1399,113 @@ class Agent:
         for method in methods:
             result = await self._try_continue(run, message, method, undo)
             if result:
-                await self.db.run(store.put_value, f"continue_method:{message['model']}", method)
+                await self.db.run(store.put_value, f"{REMEMBERED}{message['model']}", method)
                 return result
         run.notice = "The model had nothing to add, or could not pick up where it stopped. The reply is unchanged."
         return {"status": message["status"], "error": message["error"]}
+
+    async def _continue_thought(self, run: Run, message: dict, undo: dict) -> dict[str, Any] | None:
+        """Goes on inside a thought that was stopped, also one that the user changed. None when there is none, or the server cannot do it."""
+        parts = list(run.parts)
+        while parts and parts[-1]["type"] == "text" and not parts[-1]["text"].strip():
+            parts.pop()
+        first = len(parts)
+        while first and parts[first - 1]["type"] == "reasoning":
+            first -= 1
+        old = "\n\n".join(p["text"] for p in parts[first:])
+        if not old.strip():
+            return None
+        request = await self._context(run, message)
+        if request.settings["continue_mode"] == "instruction":
+            return None
+        before = await asyncio.to_thread(
+            assistant_messages, parts[:first], self.loader(request), request.settings["send_thoughts"] != "none"
+        )
+        history = in_turns([*request.history, *before, {"role": "assistant", "content": "", "reasoning_content": old}])
+        held, accepted, last = "", False, len(parts) - 1
+        stats, finish, calls = Stats(context.request_tokens(history, request.body.get("tools", []))), None, ToolCalls()
+
+        async def accept(text: str) -> None:
+            nonlocal accepted
+            await self.db.run(store.update_message, run.message_id, undo=undo)
+            accepted = True
+            if run.parts != parts:
+                run.parts = parts
+                await self.publish_state(run.chat_id)
+            if text:
+                self._append(run, "reasoning", text)
+
+        stream = self.llm.stream(
+            request.url, {**request.body, "messages": history, **GO_ON}, "Continue", self._reading(run)
+        )
+        try:
+            async for kind, value in stream:
+                if not accepted and kind in ("text", "reasoning", "tool", "break"):
+                    held += value if kind == "reasoning" else ""
+                    verdict = judge(old, held, final=kind != "reasoning", replay_ok=True)
+                    if verdict.kind == "restart":
+                        return None
+                    if verdict.kind == "wait":
+                        stats.tick(value)
+                        await self._set_phase(run, "thinking")
+                        continue
+                    await accept(verdict.text)
+                    if kind == "reasoning":
+                        stats.tick(value)
+                        continue
+                if kind in ("text", "reasoning"):
+                    stats.tick(value)
+                    self._tell_size(run, request, stats)
+                    await self._set_phase(run, "writing" if kind == "text" else "thinking")
+                    self._append(run, kind, value)
+                    await self._save(run)
+                elif kind == "break":
+                    self._end_thought(run)
+                    run.apart = True
+                elif kind == "retag":  # What came as text was the rest of the thought.
+                    run.parts[last]["text"] += "".join(p["text"] for p in run.parts[last + 1 :] if p["type"] == "text")
+                    del run.parts[last + 1 :]
+                    run.apart = True
+                    await self.publish_state(run.chat_id)
+                elif kind == "tool":
+                    self._end_thought(run)
+                    calls.add(value)
+                    await self._set_phase(run, "calling")
+                elif kind == "usage":
+                    stats.reported = value
+                elif kind == "finish":
+                    finish = value
+            if not accepted:
+                verdict = judge(old, held, final=True, replay_ok=True)
+                if verdict.kind != "ok":
+                    return None
+                await accept(verdict.text)
+        except LLMError as error:
+            if accepted or error.code != "llm_error":
+                raise
+            return None  # A strict server that does not know GO_ON.
+        finally:
+            await stream.aclose()
+            if accepted:
+                self._end_thought(run)
+                run.usage = stats.result(message["usage"] or {}, finish)
+        found = calls.finished() or await self._written_calls(run, request, last + 1)
+        if not found:
+            return {"status": "done", "error": None}
+        await self._run_calls(run, request, found)
+        return await self._steps(run, request, used=1)
 
     async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
         request = await self._context(run, message)
         history = in_turns(
-            request.history + await asyncio.to_thread(assistant_messages, message["parts"], self.loader(request))
+            request.history
+            + await asyncio.to_thread(
+                assistant_messages,
+                message["parts"],
+                self.loader(request),
+                request.settings["send_thoughts"] != "none",
+            )
         )
         if method == "instruction":
             history.append({"role": "user", "content": instruction(message["parts"][-1]["text"])})
@@ -1424,7 +1523,8 @@ class Agent:
                 self._append(run, "text", text)
                 await self._save(run)
 
-        stream = self.llm.stream(request.url, {**request.body, "messages": history}, "Continue", self._reading(run))
+        body = {**request.body, "messages": history, **(GO_ON if method == "prefill" else {})}
+        stream = self.llm.stream(request.url, body, "Continue", self._reading(run))
         try:
             async for kind, value in stream:
                 if kind == "text":
@@ -1459,6 +1559,10 @@ class Agent:
                 if verdict.kind != "ok":
                     return None
                 await accept(verdict.text)
+        except LLMError as error:
+            if accepted or method != "prefill" or error.code != "llm_error":
+                raise
+            return None  # A strict server that does not know GO_ON.
         finally:
             await stream.aclose()
             if accepted:

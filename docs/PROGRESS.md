@@ -343,3 +343,4 @@
 - [x] "Select new" beside "Select all" and "Select none" ticks what has no picture yet, none on the way and none that was stopped, on the page and in the terminal (30 Dec 2026).
 - [x] What waits says "All done in about 25 minutes (14:35)", on the page and in the terminal (30 Dec 2026).
 - [x] The page can be installed as an app (30 Dec 2026): it had no manifest and no PNG icons, so Chrome on Android had "Install app" greyed out. Chromium says it can be installed now. Not tried on a real phone.
+- [x] Continue goes on where a reply stopped (30 Dec 2026): it now asks the server to write on inside the last message, and a stopped thought, also one that was edited, is continued and no longer thrown away. Tried on the real Strata. Not tried with LM Studio.

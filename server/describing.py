@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import language, library, media, pictures, store
 from .context import CHARS_PER_TOKEN
-from .continuation import instruction, judge
+from .continuation import GO_ON, REMEMBERED, instruction, judge
 from .llm import LLMError
 
 if TYPE_CHECKING:
@@ -482,7 +482,7 @@ class Describer:
         body = {"model": model, "temperature": 0.3, **await self.agent.background._limits(settings, model, 260)}
         async with asyncio.timeout(SECONDS):
             if text[0].strip():
-                method = await self.db.run(store.get_value, f"continue_method:{model}")
+                method = await self.db.run(store.get_value, f"{REMEMBERED}{model}")
                 for way in ["instruction"] if method == "instruction" else ["prefill", "instruction"]:
                     if await self._go_on(settings, body, messages, text, way):
                         return
@@ -504,9 +504,8 @@ class Describer:
         history = [*messages, {"role": "assistant", "content": old}] + (
             [{"role": "user", "content": instruction(old)}] if way == "instruction" else []
         )
-        async with aclosing(
-            self.agent.llm.stream(settings["lmstudio_url"], {**body, "messages": history}, WHAT)
-        ) as stream:
+        body = {**body, "messages": history, **(GO_ON if way == "prefill" else {})}
+        async with aclosing(self.agent.llm.stream(settings["lmstudio_url"], body, WHAT)) as stream:
             async for kind, value in stream:
                 if kind == "retag" and not going:
                     held = ""

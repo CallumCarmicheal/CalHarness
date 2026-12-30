@@ -122,6 +122,10 @@ body = TextContent("Wrong label.")
 ```""",
 }
 MODELS = ["fake-good", "fake-restart", "fake-empty", "fake-overlap", "fake-hopeless"]
+TABLE_THOUGHT = (
+    "The user wants a table of fruits. A draft: | Apple | red | and then | Lemon | yellow | and last | Kiwi | green |."
+)
+TABLE = "| Fruit | Colour |\n|---|---|\n| Apple | red |\n| Lemon | yellow |\n| Kiwi | green |"
 CUT_MARK = "It ended with exactly these characters:"
 
 
@@ -455,7 +459,19 @@ async def completions(request: Request):
         behaviour = model if model == "fake-hopeless" else "fake-good"
 
     text, reasoning, tagged = full, "", ""
-    if partial is not None:
+    if "strict table" in prompt:  # As Strata and vLLM: only with this flag it goes on inside the last message.
+        if "refuses the flag" in prompt and "continue_final_message" in body:
+            return JSONResponse({"error": {"message": "Unknown field continue_final_message"}}, status_code=400)
+        reasoning, text = TABLE_THOUGHT, TABLE
+        if last["role"] == "assistant" and body.get("continue_final_message"):
+            thought = last.get("reasoning_content") or ""
+            if last["content"]:
+                reasoning, text = "", TABLE.removeprefix(last["content"])
+            else:
+                reasoning = TABLE_THOUGHT[len(thought) :] if TABLE_THOUGHT.startswith(thought) else " So on it goes."
+                if "as plain text" in prompt:  # A server that does not take thoughts apart.
+                    reasoning, tagged = "", f"{reasoning}\n</think>\n\n"
+    elif partial is not None:
         rest = full[len(partial) :] if full.startswith(partial) else " and that is the end."
         text = {
             "fake-restart": full,
@@ -511,6 +527,8 @@ async def completions(request: Request):
         yield chunk({"role": "assistant"})
         for i in range(0, len(reasoning), 6):
             yield chunk({"reasoning_content": reasoning[i : i + 6]})
+            if "slow strict" in prompt:
+                await asyncio.sleep(delay)
         out = tagged + text
         step = (
             5 if len(prompt) < 500 or delay == 0.12 or system.startswith("You describe files") else 500
