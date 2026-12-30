@@ -157,9 +157,7 @@ class Request:
     articles: list[dict[str, Any]] = field(
         default_factory=list
     )  # Of the Knowledge Base, those that always go along in full.
-    memories: list[dict[str, Any]] = field(
-        default_factory=list
-    )  # What is remembered in this chat, also what was forgotten.
+    memories: memories.Known = field(default_factory=memories.Known)  # Of this chat and all levels above it.
     covered: int = 0  # How many messages the notes stand for.
     reads: list[str] = field(default_factory=list)  # The tools for the rest of a long attached text.
     own: dict[str, Source] = field(default_factory=dict)  # Tools that only this chat has.
@@ -172,7 +170,7 @@ class Request:
         return [
             *pin_parts([*self.pins, *numbered(self.path[:start], self.covered)]),
             *([self.note] if self.note else []),
-            *memories.told(self.memories, self.path[start:]),
+            *self.memories.told(self.path[start:]),
         ]
 
     def messages(self, start: int, end: int, load: LoadImage, notes: bool = True) -> list[dict[str, Any]]:
@@ -290,7 +288,7 @@ class Agent:
                 messages,
                 self.queue_of(c, chat_id),
                 undo.shown(c, chat_id, messages),
-                memories.shown(c, chat_id),
+                memories.of_chat(c, chat_id),
             )
 
         chat, messages, queue, changes, remembered = await self.db.run(read)
@@ -626,7 +624,9 @@ class Agent:
             reads=reads,
             pins=numbered(path[:covered]),
             articles=articles,
-            memories=await self.db.run(memories.every, chat["id"]),
+            memories=(await self.db.run(memories.known, chat, who)).limit(
+                settings["memory_budget"], known.get("context_length")
+            ),
             covered=covered,
             own=own,
             data=kept_data(path),
@@ -762,8 +762,7 @@ class Agent:
             settings, chat, path, (await self.model(settings, model)).get("context_length"), save=True
         )
         request, sections = await self.prepare(settings, chat, path, model)
-        mine = {p.get("call_id") for p in run.parts}  # What this reply saved itself stands in it.
-        request.memories = [m for m in request.memories if not m["last_call"] or m["last_call"] not in mine]
+        request.memories.said = {p.get("call_id") for p in run.parts}  # What this reply saved itself stands in it.
         new = context.fingerprint(sections, request.body.get("tools", []))
         sent = await self.db.run(store.swap_baseline, chat["id"], new)
         if sent is not None and any(m["role"] == "assistant" for m in path):
@@ -1017,7 +1016,13 @@ class Agent:
         try:
             async with asyncio.timeout(10):  # It may look at a drive that sleeps or is gone.
                 ask = await source.ask(
-                    Call(part["tool"], part["input"], run.chat_id, context=in_context(run, request, part["server"]))
+                    Call(
+                        part["tool"],
+                        part["input"],
+                        run.chat_id,
+                        context=in_context(run, request, part["server"]),
+                        used=tuple({p["server"] for p in run.parts if p["type"] == "tool" and p["status"] == "done"}),
+                    )
                 )
         except ToolError as error:
             part.update(

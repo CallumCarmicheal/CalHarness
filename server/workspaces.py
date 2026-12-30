@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import library, store, users
+from . import library, memories, store, users
 from .db import unsaved
 from .store import Invalid, NotFound
 
@@ -130,6 +130,11 @@ def change(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE workspaces SET shared_library = ? WHERE id = ?", (int(body["shared_library"] is True), id))
     if "knowledge_off" in body:
         c.execute("UPDATE workspaces SET knowledge_off = ? WHERE id = ?", (_off(body["knowledge_off"]), id))
+    if "memory_on" in body:
+        c.execute("UPDATE workspaces SET memory_on = ? WHERE id = ?", (int(body["memory_on"] is True), id))
+    if "memory_levels" in body:
+        levels = memories.checked_levels(body["memory_levels"])
+        c.execute("UPDATE workspaces SET memory_levels = ? WHERE id = ?", (levels, id))
 
 
 def _off(value: Any) -> str | None:
@@ -165,6 +170,10 @@ def _defaults(value: Any) -> str | None:
     return json.dumps(out, ensure_ascii=False) if out else None
 
 
+# What is remembered in a workspace, its mounts and its folders.
+_REMEMBERED = "place = :id OR place IN (SELECT id FROM mounts WHERE workspace_id = :id UNION SELECT id FROM folders WHERE workspace_id = :id)"
+
+
 def holds(c: Conn, id: str) -> dict[str, int]:
     """What goes or moves when it is deleted."""
     count = lambda sql: c.execute(f"SELECT count(*) FROM {sql}", {"id": id}).fetchone()[0]  # noqa: E731
@@ -173,6 +182,7 @@ def holds(c: Conn, id: str) -> dict[str, int]:
         "folders": count("folders WHERE workspace_id = :id"),
         "files": count("library_items WHERE workspace_id = :id"),
         "knowledge": count("knowledge WHERE workspace_id = :id"),
+        "memories": count(f"place_memories WHERE {_REMEMBERED}"),
         "chat_links": count("links WHERE kind = 'chat' AND target IN (SELECT id FROM chats WHERE workspace_id = :id)"),
         "file_links": count(
             "links WHERE kind = 'file' AND target IN (SELECT id FROM library_items WHERE workspace_id = :id)"
@@ -193,6 +203,10 @@ def may_go(c: Conn, id: str, to: Any = None) -> str:
     return to or first
 
 
+def _has_chats(c: Conn, id: str) -> bool:
+    return c.execute("SELECT 1 FROM chats WHERE workspace_id = ?", (id,)).fetchone() is not None
+
+
 def _in_use(c: Conn, item: str) -> bool:
     return (
         c.execute(
@@ -203,17 +217,26 @@ def _in_use(c: Conn, item: str) -> bool:
     )
 
 
-def remove(c: Conn, id: str, files: str = "move", to: Any = None) -> tuple[list[str], set[str]]:
+def remove(
+    c: Conn, id: str, files: str = "move", to: Any = None, keep_memories: bool = True
+) -> tuple[list[str], set[str]]:
     """The chats that are still in it move, with the folders they are sorted in. `files`, the Library: "move", "shared" for a folder in "All workspaces", or "delete".
     A file that came with a message which is still there moves in any case, as the message needs it. Nothing on the disk of the user changes.
     Returns the versions whose files can go, and the names of pictures that may be unused now."""
     place = _get(c, "workspaces", id)
     owner, first, gone, names = place["user_id"], may_go(c, id, to), [], set()
+    # Folders that move with their chats take theirs along. The rest goes with its place, see migration 056.
+    staying = "SELECT id FROM folders WHERE workspace_id = :id AND mount_id IS NULL" if _has_chats(c, id) else "NULL"
+    if keep_memories:
+        c.execute(
+            f"UPDATE place_memories SET kind = 'workspace', place = :to WHERE ({_REMEMBERED}) AND place NOT IN ({staying})",
+            {"id": id, "to": first},
+        )
     c.execute(
         "DELETE FROM shares WHERE kind = 'workspace' AND target = ?1 OR kind = 'folder' AND target IN (SELECT id FROM folders WHERE workspace_id = ?1)",
         (id,),
     )
-    if c.execute("SELECT 1 FROM chats WHERE workspace_id = ?", (id,)).fetchone():
+    if _has_chats(c, id):
         c.execute("UPDATE folders SET workspace_id = ? WHERE workspace_id = ? AND mount_id IS NULL", (first, id))
         c.execute(
             "UPDATE chats SET workspace_id = ?1, mount_id = NULL, folder_id = CASE WHEN mount_id IS NULL THEN folder_id END WHERE workspace_id = ?2",
@@ -375,8 +398,8 @@ def change_mount(c: Conn, id: str, body: dict[str, Any]) -> None:
 
 
 def unmount(c: Conn, id: str) -> None:
-    """Its chats and their folders go to the ordinary ones."""
-    _get(c, "mounts", id)
+    """Its chats and their folders go to the ordinary ones, and what is remembered there to the workspace."""
+    memories.hand_over(c, "mount", id, "workspace", _get(c, "mounts", id)["workspace_id"])
     for table in ("chats", "folders"):
         if table == "folders":  # What they gave was meant for this mount.
             c.execute("UPDATE folders SET access = NULL WHERE mount_id = ?", (id,))
@@ -456,9 +479,13 @@ def change_folder(c: Conn, id: str, body: dict[str, Any]) -> None:
             _moved(c, row["id"], row["mount_id"])
 
 
-def remove_folder(c: Conn, id: str) -> None:
+def remove_folder(c: Conn, id: str, keep_memories: bool = True) -> None:
     """What is in it goes one level up."""
-    parent = _get(c, "folders", id)["parent_id"]
+    folder = _get(c, "folders", id)
+    parent = folder["parent_id"]
+    if keep_memories:
+        above = next((k, folder[f"{k}_id"]) for k in ("parent", "mount", "workspace") if folder[f"{k}_id"])
+        memories.hand_over(c, "folder", id, "folder" if above[0] == "parent" else above[0], above[1])
     c.execute("UPDATE folders SET parent_id = ? WHERE parent_id = ?", (parent, id))
     c.execute("UPDATE chats SET folder_id = ? WHERE folder_id = ?", (parent, id))
     c.execute("DELETE FROM folders WHERE id = ?", (id,))
@@ -676,7 +703,7 @@ class WorkspacesApi:
         marks = ", ".join("?" * len(inside))
         await self._delete_chats(f"folder_id IN ({marks})", inside)
         for folder in reversed(inside):  # A chat that came in meanwhile goes one level up.
-            await self.db.run(remove_folder, folder)
+            await self.db.run(remove_folder, folder, False)
         return await self._all()
 
     async def _delete_chats(self, where: str, values: list[str]) -> None:
@@ -718,7 +745,7 @@ class WorkspacesApi:
         body, id, who = await self.body_of(request), request.path_params["id"], users.current()
 
         def work(c):
-            if {"shared_library", "knowledge_off"} & body.keys():  # Of the Library, which only its owner has.
+            if {"shared_library", "knowledge_off", "memory_on", "memory_levels"} & body.keys():  # Up to its owner.
                 users.Access(c, who).need("workspace", id, users.OWN)
             _fixed(c, who, body)
             change(c, id, body)
@@ -745,7 +772,7 @@ class WorkspacesApi:
         await self.db.run(check)
         if chats == "delete":
             await self._delete_chats("workspace_id = ?", [id])
-        gone, names = await self.db.run(remove, id, files, to)
+        gone, names = await self.db.run(remove, id, files, to, chats == "move")
         await asyncio.to_thread(library.clean_up, self.library_dir, gone)
         async with self.tidy(names=names):  # A picture stays while a message or another file still has it.
             pass

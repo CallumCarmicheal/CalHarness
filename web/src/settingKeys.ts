@@ -4,7 +4,7 @@ import type { Settings } from "./types";
 export const SETTINGS_OF = {
     "Model and prompt": ["default_model", "system_prompt", "turn_context", "project_notes"],
     Sampling: ["sampling"],
-    "Long chats": ["send_thoughts", "compact", "compact_at", "attach_limit"],
+    "Long chats": ["send_thoughts", "compact", "compact_at", "memory_budget", "attach_limit"],
     "Visual replies": ["ui_mode", "openui_prompt", "live_html", "load_remote_images"],
     "After a reply": ["suggestions", "continue_mode", "recaps", "finish_jobs", "smart_titles"],
     "Thinking and tool calls": ["summaries", "summary_model", "summary_min", "summary_tokens"],
@@ -43,6 +43,7 @@ export const nameOfSetting: Record<UserKey, string> = {
     send_thoughts: "Thoughts the model gets again",
     compact: "Shorten long chats",
     compact_at: "Shorten when this full, in percent",
+    memory_budget: "Tokens for memories",
     attach_limit: "Characters of an attached text",
     ui_mode: "Visual replies",
     openui_prompt: "Visual instructions",

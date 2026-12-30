@@ -12,7 +12,7 @@ The user chose this order on 28 Dec 2026, by what makes chatting better:
 
 1. **8f** web search and opening pages: **built**. What is left is there, first of all a try with the real model.
 2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
-3. **8c** memories: first a small version, one list for each workspace that the user sees and edits and the model can add to. Tiers, expiry and summaries later.
+3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there, first the terminal.
 4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
 5. **Commands in the background**, and **plan first** (both in "Features of an agent harness").
 
@@ -94,22 +94,15 @@ The icon and a dialog (`ImportDialog.tsx`) are there: files are dropped, pasted 
 - [ ] A chat exported as **Markdown** can be imported too. Today only JSON can. Thoughts, tool calls and other versions are not all in the Markdown, so the dialog says what is missing.
 
 ### 8c. Memories (asked for on 26 Dec 2026)
-**The tier "chat" is there in a simple form** (27 Dec 2026, `server/memories.py`): without summaries, expiry, search or an "as above". It is not in exported chats yet.
-**The design of 30 Dec 2026 for all four levels, budget, summaries and editor is in [MEMORIES.md](MEMORIES.md)** and counts where it differs from the points below.
-A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides the entries; here **both** are shown.
-- [ ] Four tiers: **chat, folder, mount and workspace**. A chat is given its own memories and those of every tier it is in.
-- [ ] **Optional.** On, off or "as above" for each chat, folder, mount and workspace. What is not set follows its parent: the chat its folder, a folder the one it is in, the top
-      folder its mount (or the workspace when it is in none), the mount its workspace. The settings say which level decided. The system prompt and the access of folders
-      work like this already (`store.folders_above`, `inherited` in `Access.tsx`), and "Properties" is the place for the switch.
-- [ ] A tool with which the model adds, changes, searches and forgets memories, and a page where the user does the same.
-- [ ] After every new or changed memory, one pass over all memories of that tier writes its summary anew. Several changes in a row are one pass, and it gives way
-      to chats the way the summaries of the Library do (`describing.py`: idle, stopped at once, goes on later).
-- [ ] **They expire**: a memory that was not used or changed for a month goes to an archive and is no longer given to the model or counted in the summary. Nothing is
-      deleted; the user brings it back by hand. To decide: what counts as used (the model says which memory it used, or a search found it).
+**Built on 30 Dec 2026** for all four levels, with the editor and the box "Tell me something to remember": see [MEMORIES.md](MEMORIES.md). What is left:
+- [ ] **The terminal**: `/memories` still shows only those of the chat. It needs the levels, their switches, the box and "What the model gets", all by keyboard and mouse. The routes are in `server/memories_api.py`.
+- [ ] Whether the model saves the right things by itself in long real chats, and reads a text when it only has the headline. Only the box was tried with the real model.
+- [ ] An "Undo" at the tool call in the chat. Today it is undone in the editor.
+- [ ] They are not in exported chats yet.
+- [ ] **They expire**: a memory that was not used or changed for a month goes to an archive and is no longer given to the model. The user brings it back by hand. To decide: what counts as used.
+- [ ] "Tidy up": the model proposes what to merge or shorten, and the user approves it.
 - [ ] Tie it to the Library and to messages between chats: a memory can point to an item or a chat it came from, and the search across chats finds memories too.
-- [ ] Mind the prompt cache: a changed summary at the top of the prompt makes the model read the whole chat again, so it should reach a chat that is going on only at a good moment
-      (a new chat, after compaction) or at its end.
-- [ ] With users: whose memories a shared chat, folder or workspace gives, and who may see them. Temporary chats read none and write none, unless the user says so.
+- [ ] Temporary chats neither read nor write those above. A switch for it, if it is missed.
 
 ### 8c2. Preferred language (asked for on 30 Dec 2026)
 Style and prompt guides that are mostly English, with some Japanese, Korean and Chinese in them, got a Japanese summary from the model, and one a Korean one. A book of Chinese proverbs
@@ -428,6 +421,14 @@ The view, its list, start now, stop for now and leave out are there, see "Tasks"
 - [ ] "Restart CalHarness" shows what would be cut off.
 - [ ] Alerts: other things that need the user, such as a paused queue, or news for administrators (7). Today: questions, tools that wait to be allowed, goals that are over, changed texts, and visits of shared links.
 
+### 8p0. Presets of Forge that are off in a chat (asked for on 30 Dec 2026)
+Many presets, and none says which is for Anima and which for SDXL, or which is for anime and which for realistic pictures. Rather than telling the model each time, the user turns off those they do not want in this chat.
+- [ ] In the settings of a chat a list of all presets, each with a switch, and "All" and "None". What is off is **not suggested to the model**: not in what it is told, not in the tools.
+- [ ] The user can still pick each of them by hand on the card.
+- [ ] When the model names one that is off anyway, because it saw it earlier in the chat: decide. Most likely the card keeps the usual preset and says so, rather than using it unseen.
+- [ ] New presets are on. The same choice for a workspace may come later, as with the other defaults.
+- [ ] It changes the start of the prompt, so say that the model reads the chat again. In the terminal too.
+
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
 - [ ] A new file straight into the card, by dropping or pasting it. Today it is attached to a message first.
@@ -688,7 +689,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | **Commands in the background**: start, look at the output, stop | Missing. A command holds the turn until it ends or its time is up |
 | Sandbox for commands | Missing. A command can do what the user can. Planned with Docker (8zzc). This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Missing, planned (section 9) |
-| Memory across chats | Planned (8c). There: memories of one chat, the Library and the Knowledge Base |
+| Memory across chats | Built (8c): memories on four levels, the Library and the Knowledge Base |
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
 | Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
 | Hooks: a program of the user before or after a tool call | Missing. The plugin interface is the place for it |

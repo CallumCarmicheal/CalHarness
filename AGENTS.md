@@ -28,6 +28,6 @@ Then "Next" in [docs/TODO.md](docs/TODO.md), which is in the user's order. [docs
 - What prompts, examples and pictures are about is the user's decision. Only look at pictures that a test drew itself.
 - Tests never reach the internet.
 - A test never sends a dangerous command, path or address to anything that could carry it out, also not to see that the app holds it back: the app may be wrong. Check such strings only as text. `tests/guard.py` refuses the rest; do not widen it to make a test pass.
-- Migrations 001 to 055 are released and never change. The next is 056.
+- Migrations 001 to 056 are released and never change. The next is 057.
 - Other worktrees and branches can belong to another session. Leave them alone.
 - Nothing is pushed without being asked. Commits carry the name that git is set to and nothing about an AI: no co-author lines, no session links, no "Generated with". Hooks are never bypassed.

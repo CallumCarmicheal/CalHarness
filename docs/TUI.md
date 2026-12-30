@@ -213,7 +213,7 @@ Why not something else:
 | What the model sees | Same, as a tree to unfold |
 | Ask on the side | Same |
 | Sub-agents, tasks, alerts | Same. Alerts by the terminal's own notification and bell |
-| Memories of a chat | Same, `/memories` (built) |
+| Memories | Those of the chat, `/memories` (built). The other levels, the switches and the box are still to do (8c) |
 | Fork with edits | Same, with the change shown as a diff |
 | Import and export (Markdown, JSON, ZIP, HTML, PDF) | Same, to a path. Choosing parts of an import: differently, as a list to tick |
 | Share, links and passwords | Same |

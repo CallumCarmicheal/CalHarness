@@ -399,6 +399,7 @@ interface Holds {
     folders: number;
     files: number;
     knowledge: number;
+    memories: number;
     chat_links: number;
     file_links: number;
 }
@@ -504,13 +505,15 @@ function DeleteWorkspace({
                 !error && <p className="hint">Counting what is in it…</p>
             ) : (
                 <div className="share-rows">
-                    {holds.chats > 0 && (
+                    {holds.chats + holds.memories > 0 && (
                         <Row
-                            name="Chats"
+                            name={holds.chats ? "Chats" : "Memories"}
                             why={
-                                chats === "delete"
-                                    ? `${many(holds.chats, "chat")}, with ${holds.chats === 1 ? "its" : "their"} agents, memories and pictures${holds.chat_links ? `, and ${many(holds.chat_links, "shared link")} to them` : ""}`
-                                    : `${many(holds.chats, "chat")} ${holds.chats === 1 ? "moves" : "move"} to ${target}${holds.folders ? ", in their folders" : ""}. Shared links keep working.`
+                                !holds.chats
+                                    ? `${many(holds.memories, "memory", "memories")}${chats === "move" ? ` for ${target}` : ""}`
+                                    : chats === "delete"
+                                      ? `${many(holds.chats, "chat")}, with ${holds.chats === 1 ? "its" : "their"} agents, pictures and ${holds.memories ? `${many(holds.memories, "memory", "memories")} of the workspace` : "memories"}${holds.chat_links ? `, and ${many(holds.chat_links, "shared link")} to them` : ""}`
+                                      : `${many(holds.chats, "chat")} ${holds.chats === 1 ? "moves" : "move"} to ${target}${holds.folders ? ", in their folders" : ""}${holds.memories ? `, with ${many(holds.memories, "memory", "memories")} of the workspace` : ""}. Shared links keep working.`
                             }
                         >
                             <Slant
@@ -536,7 +539,7 @@ function DeleteWorkspace({
                             />
                         </Row>
                     )}
-                    {((chats === "move" && holds.chats > 0) ||
+                    {((chats === "move" && holds.chats + holds.memories > 0) ||
                         (files === "move" && holds.files + holds.knowledge > 0)) &&
                         others.length > 1 && (
                             <Row name="Move to">

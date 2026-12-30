@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { nested, type ChatRow } from "./ChatLinks";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { SearchResults } from "./SearchResults";
+import type { MemoryPlace } from "./MemoriesPage";
 import type { Chat, ChatFolder, Model, Mount, Workspace } from "./types";
 import type { Where } from "./Workspaces";
 import { byUse } from "./WorkspaceHome";
@@ -111,6 +112,7 @@ export function Sidebar({
         settings: () => void;
         /** Of a mount or a folder. */
         properties: (id: string) => void;
+        memories: (at?: MemoryPlace) => void;
         /** To choose a folder of this computer. */
         mount: () => void;
         explore: (mount: Mount) => void;
@@ -640,6 +642,11 @@ export function Sidebar({
             ...(own
                 ? [{ label: "Share…", icon: "user" as const, onSelect: () => places.share("folder", f.id, f.name) }]
                 : []),
+            {
+                label: "Memories",
+                icon: "bulb" as const,
+                onSelect: () => places.memories({ kind: "folder", id: f.id })
+            },
             ...(may ? [{ label: "Properties", icon: "gear" as const, onSelect: () => places.properties(f.id) }] : []),
             ...(may
                 ? [
@@ -752,6 +759,7 @@ export function Sidebar({
             ? [{ label: "Open in file explorer", icon: "popOut" as const, onSelect: () => places.explore(m) }]
             : []),
         { label: "Copy its path", icon: "copy", onSelect: () => places.copyPath(m) },
+        { label: "Memories", icon: "bulb", onSelect: () => places.memories({ kind: "mount", id: m.id }) },
         ...(own && me.computer
             ? [
                   "line" as const,

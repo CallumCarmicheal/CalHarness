@@ -536,6 +536,8 @@ export interface ChatFolder {
     system_prompt: string | null;
 }
 
+export type MemoryLevel = "workspace" | "mount" | "folder" | "chat";
+
 export interface Workspace {
     /** Empty when only something in it is shared. */
     level: Level | "";
@@ -560,6 +562,8 @@ export interface Workspace {
     locks_by: "time" | "away" | null;
     /** Whether its Library has "All workspaces". */
     shared_library?: number;
+    /** On which levels something is remembered. */
+    memory_levels: MemoryLevel[];
     /** Knowledge Bases of "All workspaces" that its chats do not use. Only for its owner. */
     knowledge_off?: string[];
     id: string;
@@ -759,6 +763,7 @@ export interface Settings {
     /** Notes in place of old messages before the context is full. */
     compact: boolean;
     compact_at: number;
+    memory_budget: number;
     energy_price: number;
     energy_currency: string;
     /** Users see when "Proxy as" was used on them. */

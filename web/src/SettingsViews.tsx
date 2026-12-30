@@ -635,7 +635,8 @@ export function SettingsGroups({
             | "summary_tokens"
             | "summary_min"
             | "goal_turns"
-            | "goal_minutes",
+            | "goal_minutes"
+            | "memory_budget",
         label: string,
         min: number,
         max: number,
@@ -822,6 +823,13 @@ export function SettingsGroups({
                             />
                         )}
                     </PerChat>
+                    {number(
+                        "memory_budget",
+                        "Tokens for memories",
+                        100,
+                        20_000,
+                        "Up to this they go along word for word. Above it the model gets a headline of each, and reads the rest when it needs it. At most 15% of the context."
+                    )}
                     {number(
                         "attach_limit",
                         "Characters of an attached text",

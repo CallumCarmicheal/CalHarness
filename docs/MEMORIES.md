@@ -1,6 +1,6 @@
 # Memories on four levels
 
-The design for 8c in TODO.md, asked for by the user on 30 Dec 2026, and made simpler the same day after a look at how others do it. **Not built yet.** What is there today is the level "chat", see "Memories of a chat" in ARCHITECTURE.md.
+The design for 8c in TODO.md, asked for by the user on 30 Dec 2026, and made simpler the same day after a look at how others do it. **Built on 30 Dec 2026**, apart from the terminal. How it works inside is in ARCHITECTURE.md, what is left in 8c.
 
 ## How others do it (looked up on 30 Dec 2026)
 | | What is kept | Levels | What the model gets | When it is too much |
@@ -54,10 +54,8 @@ A page "Memories" of the workspace, also opened from a folder, a mount and the s
 - A folder or mount that is removed gives its memories to the next level up, or deletes them when its chats are deleted as well. A workspace: the same as its chats.
 - What is deleted is gone from the database.
 
-## Order of building
-1. Migration 056, levels, switches, budget with headlines, tools and rights.
-2. The editor with the box at the top. Which level it picks is tried with the real model and made-up sentences.
-3. The terminal.
+## Tried with the real model (30 Dec 2026)
+The box, with made-up memories: 11 of 11 sentences went to the right place, in about 2 seconds each. Among them a change of an old fact, "forget", a question, three facts in one sentence, and levels that were off.
 
 ## Later, if it is missed
 - "Tidy up": the model proposes what to merge or shorten, and the user approves it.

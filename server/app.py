@@ -51,6 +51,7 @@ from . import (
     mcp_config,
     media,
     memories,
+    memories_api,
     models,
     outbox,
     plan,
@@ -143,6 +144,7 @@ RANGES = {
     "summary_min": (0, 100_000),
     "monitor_seconds": (1, 10),
     "compact_at": (30, 95),
+    "memory_budget": (100, 20_000),
     "answer_limit": (0, 86_400),
     "undo_mb": (1, 1000),
     "library_idle": (1, 1440),
@@ -269,6 +271,7 @@ class Api:
         self.library.in_use = self._pictures_in_use
         self.sources.builtin["library"].forget = self.library.forget
         self.workspaces = workspaces.WorkspacesApi(self.db, body_of, self._delete_chat, config.library_dir, self.tidy)
+        self.memories = memories_api.MemoriesApi(self.agent, body_of)
         self.models = models.Models(self.agent, body_of)
         self.users = users.Users(
             self.db, body_of, config.port, {"media": config.media_dir, "library": config.library_dir}, config.auto_login
@@ -1624,14 +1627,22 @@ class Api:
         text = None if request.method == "DELETE" else (await body_of(request)).get("text")
         if number is not None:
             number = int(number) if number.isdecimal() and len(number) < 9 else 0
-        if number is None:
-            await self.db.run(memories.add, chat_id, text)
-        else:
-            await self.db.run(memories.change, chat_id, number, text if request.method == "DELETE" else text or "")
+
+        def work(c):
+            if "chat" not in memories.levels(c, store.get_chat(c, chat_id)["workspace_id"]):
+                raise store.Invalid("Memories of chats are switched off in this workspace")
+            place = memories.Place("chat", chat_id, "")
+            if number is None:
+                memories.add(c, place, text)
+            elif request.method == "DELETE":
+                memories.forget(c, place, number)
+            else:
+                memories.change(c, place, number, {"text": text})
+            return memories.of_chat(c, chat_id)
+
+        found = await self.db.run(work)
         await self.agent.publish_state(chat_id)
-        return JSONResponse(
-            {"memories": await self.db.run(memories.shown, chat_id)}, status_code=201 if number is None else 200
-        )
+        return JSONResponse({"memories": found}, status_code=201 if number is None else 200)
 
     async def pin(self, request: Request) -> Response:
         """A pinned message is always sent as it was. This can be changed at any time, also during a reply, which has its messages already."""
@@ -2696,6 +2707,7 @@ class Api:
                 Route("/api/status", self.status),
                 Route("/api/variables", self.list_variables),
                 *self.models.routes(),
+                *self.memories.routes(),
                 *self.workspaces.routes(),
                 Route("/api/settings", self.get_settings),
                 Route("/api/admin/settings", self.admin_settings, methods=["GET", "PATCH"]),

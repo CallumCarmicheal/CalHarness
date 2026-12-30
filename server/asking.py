@@ -66,6 +66,7 @@ class Call:
     call_id: str = ""
     page: int = 0  # The most letters of one piece of a text, or 0 for what the settings say.
     data: Any = None  # What the last call of this source above this one kept, see `ToolResult.data`.
+    used: tuple[str, ...] = ()  # The sources of tools whose results this reply has so far. Only for `ask`.
 
 
 class BadAnswer(Exception):

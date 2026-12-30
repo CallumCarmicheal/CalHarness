@@ -54,12 +54,12 @@ def test_told_only_where_the_chat_does_not_say_it(client, chat, requests):
     client.call("POST", f"/api/chats/{chat}/memories", {"text": "Water the plants."}, expect=201)
     client.call("DELETE", f"/api/chats/{chat}/memories/1")
     client.send(chat, "next")
-    assert "2. Water the plants." in sent(requests) and "taken away since, so do not go by them any more: 1." in sent(
+    assert "C2. Water the plants." in sent(requests) and "taken away since, so do not go by them any more: C1." in sent(
         requests
     )
     client.call("PATCH", f"/api/chats/{chat}/memories/2", {"text": "Water the roses."})
     client.send(chat, "next")
-    assert "2. Water the roses." in sent(requests) and "plants" not in sent(requests)
+    assert "C2. Water the roses." in sent(requests) and "plants" not in sent(requests)
     client.call("PATCH", f"/api/chats/{chat}/memories/1", {"text": "x"}, expect=404)
     client.call("PATCH", f"/api/chats/{chat}/memories/two", {"text": "x"}, expect=404)
     client.call("PATCH", f"/api/chats/{chat}/memories/2", {"text": " "}, expect=400)
@@ -71,7 +71,7 @@ def test_it_survives_compaction_and_goes_with_a_branch(client, chat, requests):
     fill(client, chat, 5)
     assert noted(client, chat)
     client.send(chat, "next")
-    assert "1. The lamp is red." in sent(requests)
+    assert "C1. The lamp is red." in sent(requests)
     branch = client.call("POST", f"/api/messages/{path_of(client.state(chat))[-1]['id']}/branch")["id"]
     assert kept(client, branch) == {1: "The lamp is red."}
     client.call("DELETE", f"/api/chats/{branch}/memories/1")

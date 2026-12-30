@@ -289,6 +289,7 @@ def test_a_workspace_goes_with_all_that_is_in_it(client, tmp_path):
         "folders": 1,
         "files": 2,
         "knowledge": 1,
+        "memories": 0,
         "chat_links": 0,
         "file_links": 0,
     }

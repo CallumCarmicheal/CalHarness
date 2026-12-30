@@ -66,6 +66,8 @@ function Section({
 export function SessionView({
     chat,
     memories,
+    remembers,
+    onMemories,
     path,
     model,
     size,
@@ -78,6 +80,9 @@ export function SessionView({
 }: {
     chat: Chat | null;
     memories: Memory[];
+    /** Whether chats have memories in this workspace. */
+    remembers: boolean;
+    onMemories: () => void;
     path: Message[];
     model?: Model;
     size: ChatSize | null;
@@ -178,7 +183,14 @@ export function SessionView({
             )}
             {chat && (
                 <Section id="memories" icon="bulb" title="Memories" value={memories.length || ""}>
-                    <MemoriesList key={chat.id} chat={chat.id} memories={memories} />
+                    {remembers ? (
+                        <MemoriesList key={chat.id} chat={chat.id} memories={memories} />
+                    ) : (
+                        <p className="hint">Memories of chats are switched off here.</p>
+                    )}
+                    <button type="button" className="link" onClick={onMemories}>
+                        All memories
+                    </button>
                 </Section>
             )}
             {chat && (

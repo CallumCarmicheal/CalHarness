@@ -185,7 +185,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
-| User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
+| User, and each chat | `default_model` `system_prompt` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `attention_sound` |
 | User, and each workspace | `appearance` |
 
@@ -420,11 +420,16 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - While notes are written, `Compactor.live` holds the phase, the thoughts and the text. The state has all of it, and `notes` events bring what is new, so a
   page that is opened later shows the same. The thoughts are kept with the notes and are never sent to the model.
 
-## Memories of a chat (`server/memories.py`)
+## Memories (`server/memories.py`, `server/memories_api.py`)
 
-Short notes in the table `memories` (040), numbered in each chat. The model has `save_memory`, `change_memory` and `forget_memory`, which run without asking, and the user the same under "Session".
-**A saved memory must not make the model read the chat again**, so they are not in the system message. `Request.lead` puts them in front of the first message that is sent, behind pins and notes, and `told` leaves out each one whose last call is still
-among the messages that are sent. So a memory shows up there by itself once its call was compacted, no longer fits, or is on another branch, or when the user wrote it. What the user took away is named as long as the chat still shows it.
+What it is for and why it is so: MEMORIES.md. Those of a chat are in the table `memories` (040), numbered in each chat (`C1`). Those of a workspace, a mount or a folder are in `place_memories` (056), with one number for all (`W3`, `M7`, `F9`), so one that moves keeps it.
+- `levels` says which are on, from `workspaces.memory_on` and `memory_levels`. `places` gives the chain of a chat, the widest first, with only what is on and what the user at hand may see. Everything else goes through these two: the tools, the prompt, the lists.
+- **A saved memory must not make the model read the chat again**, so they are not in the system message. `Request.lead` puts them in front of the first message that is sent, behind pins and notes, and `Known.told` leaves out each one whose last call is still
+among the messages that are sent. So a memory shows up there by itself once its call was compacted, no longer fits, or is on another branch, or when the user wrote it. What the user took away, or a level that was turned off, is named as long as the chat still shows it.
+- `Known._lines` keeps to the budget: all texts, or else headlines, with "[…]" where there is more to read, and the number of those that had no room at all.
+- `Memories.ask`: above the chat the user is asked first when the reply has results of tools other than `OURS`. `Call.used` has their names.
+- A place that is removed: `hand_over` gives its memories to the next one. What was not handed over goes by the triggers of migration 056.
+- The box of the editor is `MemoriesApi.tell`: one request to a loaded model, which answers in JSON. `_do` carries out what is possible and gives back what was there before, for "Undo".
 
 ## Whole files (`server/whole.py`)
 - A file part of a message with `whole` goes along in full, whatever `attach_limit` says. With `keep` it also stays when its message is replaced by notes or left

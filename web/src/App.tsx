@@ -52,6 +52,7 @@ import { ChatView, MonitorSettings, ServerNames, SettingsGroups } from "./Settin
 import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
+import { MemoriesPage, type MemoryPlace } from "./MemoriesPage";
 import { PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
@@ -140,9 +141,11 @@ const coverInUrl = () =>
             ? "workspaces"
             : location.hash === "#/pictures"
               ? "pictures"
-              : textsInUrl()
-                ? "texts"
-                : null;
+              : location.hash === "#/memories"
+                ? "memories"
+                : textsInUrl()
+                  ? "texts"
+                  : null;
 
 /** The plugin or server whose texts are shown. */
 const textsInUrl = () => {
@@ -318,8 +321,13 @@ export function App() {
     /** The command palette: what it starts with, and the text that was marked when it opened. */
     /** The picture a message is being written about. */
     const [palette, setPalette] = useState<{ start: string; marked: string } | null>(null);
+
     /** The monitor or the admin center covers the chat, which stays open behind it. */
-    const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | "texts" | "pictures" | null>(coverInUrl);
+    const [cover, setCover] = useState<"monitor" | "admin" | "workspaces" | "texts" | "pictures" | "memories" | null>(
+        coverInUrl
+    );
+
+    const [memoriesAt, setMemoriesAt] = useState<MemoryPlace | null>(null);
     const [mark, setMark] = useState<Mark | null>(null);
     const [seenAt, setSeenAt] = useState<number | undefined>();
     const [libraryItem, setLibraryItem] = useState<string | null>(null);
@@ -881,7 +889,7 @@ export function App() {
         const name = settings?.title ?? serverName();
 
         document.title = cover
-            ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : "Monitor"} · ${name}`
+            ? `${cover === "admin" ? "Admin center" : cover === "workspaces" ? "Workspaces" : cover === "texts" ? "What the model is told" : cover === "pictures" ? "Pictures" : cover === "memories" ? "Memories" : "Monitor"} · ${name}`
             : state
               ? `${state.chat.title} · ${name}`
               : name;
@@ -1955,6 +1963,7 @@ export function App() {
             }),
         settings: () => setPlacing("settings"),
         properties: (id: string) => setPlacing({ properties: id }),
+        memories: (at?: MemoryPlace) => showMemories(at),
         mount: () => setPlacing("mount"),
         explore: (m: Mount) => void attempt(api("POST", `/mounts/${m.id}/open`)),
         copyPath: (m: Mount) =>
@@ -1973,7 +1982,7 @@ export function App() {
             setConfirm({
                 title: `Take ${m.name} out?`,
                 action: "Take out",
-                text: "The chats sorted under it move to the other chats. Nothing in the folder itself changes.",
+                text: "The chats sorted under it move to the other chats, and what is remembered for it to the workspace. Nothing in the folder itself changes.",
                 run: () => void attempt(placed("DELETE", `/mounts/${m.id}`).then(loadChats))
             }),
         make: () =>
@@ -2055,7 +2064,7 @@ export function App() {
         void attempt(api("DELETE", `/chats/${c.id}`, { files }).then(loadChats));
     };
 
-    const showPage = (page: "monitor" | "admin" | "workspaces" | "pictures") => {
+    const showPage = (page: "monitor" | "admin" | "workspaces" | "pictures" | "memories") => {
         setAllSettings(null);
         location.hash = `/${page}`;
         setCover(page);
@@ -2074,6 +2083,17 @@ export function App() {
     };
 
     const openAdmin = () => showPage("admin");
+
+    /** Without a place it opens with the whole workspace. */
+    const showMemories = (at?: MemoryPlace) => {
+        setMemoriesAt(at ?? null);
+
+        if (narrow()) {
+            setView(null);
+        }
+
+        showPage("memories");
+    };
 
     const allPictures = (of?: Of) => {
         if (of) {
@@ -2403,6 +2423,14 @@ export function App() {
                 icon: "picture",
                 words: "gallery images library generated grid",
                 run: bare(() => allPictures())
+            },
+            {
+                id: "memories",
+                group,
+                title: "Memories",
+                icon: "bulb",
+                words: "remember forget facts notes knows about me",
+                run: bare(() => showMemories())
             },
             {
                 id: "monitor",
@@ -3274,6 +3302,16 @@ export function App() {
                                 onClose={() => open(chatId)}
                                 onChat={pictureActs.chat}
                                 onLibrary={pictureActs.library}
+                            />
+                        ) : cover === "memories" && workspace ? (
+                            <MemoriesPage
+                                key={`${workspace.id} ${memoriesAt?.id}`}
+                                workspace={workspace}
+                                chat={state?.chat.workspace_id === workspace.id ? state.chat.id : null}
+                                start={memoriesAt}
+                                onSwitched={setWorkspaces}
+                                onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)}
+                                onClose={() => open(chatId)}
                             />
                         ) : cover === "monitor" ? (
                             <div className="stage">
@@ -4154,6 +4192,12 @@ export function App() {
                                                 <SessionView
                                                     chat={state?.chat ?? null}
                                                     memories={state?.memories ?? []}
+                                                    remembers={!!workspace?.memory_levels.includes("chat")}
+                                                    onMemories={() =>
+                                                        showMemories(
+                                                            state ? { kind: "chat", id: state.chat.id } : undefined
+                                                        )
+                                                    }
                                                     path={path}
                                                     model={activeModel}
                                                     size={sizeNow}

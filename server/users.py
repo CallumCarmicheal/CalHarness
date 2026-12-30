@@ -344,6 +344,11 @@ class Access:
     def all(self, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [shown for chat in chats if (shown := self.seen(chat))]
 
+    def _memory_levels(self, w: dict[str, Any]) -> list[str]:
+        from .memories import levels  # It builds on this module.
+
+        return levels(self.c, w["id"])
+
     def listed(self) -> list[dict[str, Any]]:
         """The workspaces this user has a part in, with only what they may see of them."""
         chats = {
@@ -395,6 +400,8 @@ class Access:
                 del row["shared_library"], row["knowledge_off"]  # Only its owner has a Library there.
             else:
                 row["knowledge_off"] = json.loads(w["knowledge_off"] or "[]")
+            row["memory_levels"] = [] if row["locked"] else self._memory_levels(w)
+            del row["memory_on"]
             if row["locked"]:
                 row["system_prompt"], row["defaults"] = None, {}
             else:
@@ -563,6 +570,13 @@ RULES: dict[tuple[str, str], Any] = {
     ("PUT", f"{_W}/relock"): ("workspace", OWN),
     ("PUT", f"{_W}/autolock"): ("workspace", OWN),
     ("POST", "/api/session/here"): "user",
+    # Of someone with only a folder too, so these look at the place itself, see memories_api.py.
+    ("GET", f"{_W}/memories"): "user",
+    ("POST", f"{_W}/memories"): "user",
+    ("GET", f"{_W}/memories/given"): "user",
+    ("POST", f"{_W}/memories/tell"): "user",
+    ("PATCH", f"{_W}/memories/{{name}}"): "user",
+    ("DELETE", f"{_W}/memories/{{name}}"): "user",
     ("GET", f"{_W}/drafts"): ("workspace", READ),
     ("PUT", f"{_W}/drafts"): ("workspace", "locked"),  # What was typed last is kept, also when it just locked.
     ("PUT", f"{_W}/look"): ("workspace", READ),  # Only how it is for oneself.

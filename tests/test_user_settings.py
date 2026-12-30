@@ -55,7 +55,8 @@ def test_what_was_set_stays_and_becomes_the_first_users_own():
         == 3
     )
     text = (ROOT / "server/migrations/047_user_settings.sql").read_text("utf-8")
-    assert set(re.findall(r"'(\w+)'", text)) - {"first"} == USER_LEVEL
+    since = {"memory_budget"}  # Settings that came later.
+    assert set(re.findall(r"'(\w+)'", text)) - {"first"} == USER_LEVEL - since
 
 
 def test_each_user_has_their_own(client, requests):

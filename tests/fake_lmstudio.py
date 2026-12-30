@@ -394,6 +394,9 @@ async def completions(request: Request):
         asked = text_of(messages[-3]["content"] if len(messages) > 2 else "")
         full = "" if "untitled" in asked else '**Title:** "A smart name."\n\nmore'
 
+    if messages[0]["role"] == "system" and "You look after the memories" in text_of(messages[0]["content"]):
+        told = text_of(messages[-1]["content"])  # A test says itself what the model answers.
+        prompt, full = "", told.partition("<user>")[2].partition("</user>")[0].strip()
     if messages[0]["role"] == "system" and "Write a title for it" in text_of(messages[0]["content"]):
         full = "A second name" if "did not like" in prompt else "A fresh name"
     if prompt.startswith("Suggest 3 or 4 short messages") or (

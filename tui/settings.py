@@ -101,6 +101,13 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 {"min": 30, "max": 95},
             ),
             (
+                "memory_budget",
+                "Tokens for memories",
+                "number",
+                "Up to this they go along word for word. Above it the model gets a headline of each, and reads the rest when it needs it. At most 15% of the context.",
+                {"min": 100, "max": 20_000, "step": 100},
+            ),
+            (
                 "attach_limit",
                 "Characters of an attached text",
                 "number",

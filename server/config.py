@@ -341,6 +341,7 @@ DEFAULT_SETTINGS = {
     "compact_at": 80,  # Percent of the context.
     "summary_model": "",  # Empty: the model that wrote the reply.
     "summary_tokens": 4000,
+    "memory_budget": 1000,  # Tokens. Above it the model gets headlines, see memories.py.
     "summary_min": 240,  # Characters. A shorter thought is its own summary.
     "appearance": {},  # Belongs to the page, which checks it when reading.
     "max_steps": 20,
@@ -448,4 +449,5 @@ CHAT_LEVEL = {
     "approval",
     "undo_files",
     "project_notes",
+    "memory_budget",
 }
