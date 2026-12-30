@@ -68,6 +68,11 @@ def test_a_card_with_sets(page, client, forge_on, forge):
     page.wait_for_timeout(400)
     card.scroll_into_view_if_needed()
     page.screenshot(path=SHOTS / "forge-sets-made.png")
+    tabs.get_by_role("button", name="Select new").click()  # Only the one that failed has nothing yet.
+    expect(card.get_by_role("button", name="Generate 1 of 4")).to_be_visible()
+    expect(tabs.get_by_role("button", name="Select new")).to_be_disabled()
+    page.screenshot(path=SHOTS / "forge-sets-new.png")
+    tabs.get_by_role("button", name="Select all").click()
     # In a chat that was exported and imported, they are in the card as well, and not below it.
     here = page.url
     file = client.call("GET", f"/api/chats/{here.rsplit('/', 1)[1]}/export.json")

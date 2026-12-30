@@ -13,7 +13,7 @@ from textual.widgets import Input, TextArea
 from tui.box import Box
 from tui.forms import Row
 from tui.incard import Head
-from tui.mixing import filled, size_option
+from tui.mixing import filled, is_fresh, size_option
 from tui.partcard import PartCard
 from tui.pictures import Picture
 
@@ -113,6 +113,18 @@ def test_a_prompt_is_mixed_as_on_the_page(tmp_path):
     assert [mine, sizes] == json.loads(page.stdout)
 
 
+def test_which_prompts_are_new():
+    failed = {"status": "error", "images": []}
+    assert is_fresh([]) and is_fresh([failed])
+    for one in (
+        {"status": "running", "images": []},
+        {"status": "done", "images": ["a"]},
+        {**failed, "stopped": True},
+        {**failed, "partial": True, "images": ["a"]},
+    ):
+        assert not is_fresh([one]) and not is_fresh([one, failed])
+
+
 def test_several_prompts_by_keyboard(painter):
     chat, message = reply_with(painter, SET)
 
@@ -162,6 +174,8 @@ def test_several_prompts_by_keyboard(painter):
         all_.press(action("all"))
         await s.until(lambda: len(all_.known["ticked"]) == 3, "all of them")
         assert "all" not in [a["id"] for a in all_.known["panel"]["actions"]]
+        all_.press(action("new"))
+        await s.until(lambda: all_.known["ticked"] == ["Blue car"], "only the one without a picture")
         blue = next(c for c in s.app.main.query(PartCard) if c.title == "Blue car")
         s.app.to_control(blue, None)
         await s.press("g")

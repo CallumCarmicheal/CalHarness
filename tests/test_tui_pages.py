@@ -506,7 +506,11 @@ def test_what_waits_is_moved_by_keyboard(client, forge):
         await s.until(lambda: isinstance(s.app.page, Made) and len(s.app.page.busy) == 7, "the page")
         page = s.app.page
         said = queue_of(page)
-        assert said[0].startswith("Waiting 6") and "All done about" in said[0] and "Hold back" in said[0]
+        assert (
+            said[0].startswith("Waiting 6")
+            and re.search(r"All done in .+ \(\d\d:\d\d\)", said[0])
+            and "Hold back" in said[0]
+        )
         assert "Done about" in said[1] and re.search(r"^1 .*\d\d:\d\d", said[2]) and said[-1].strip() == "and 3 more"
         await s.shows("Q what waits")
 

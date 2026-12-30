@@ -13,6 +13,7 @@ const paths = {
     tools: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
     import: "M12 3v11M7 9l5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4",
     upload: "M12 16V5M7 10l5-5 5 5M5 20h14",
+    swap: "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4",
     undo: "M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6",
     branch: "M7 4v16M7 14c7 0 10-2 10-7M14 9l3-3 3 3",
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",

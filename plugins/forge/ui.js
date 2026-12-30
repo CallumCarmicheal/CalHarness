@@ -657,6 +657,10 @@ export const presetNamed = (presets, said, off = []) => {
     return exact?.id ?? (near.length === 1 ? near[0].id : null);
 };
 
+/** Whether nothing came of it yet: no picture, none on the way, and none that was stopped. One that failed without a picture is still to be made. plugin.py and the terminal do the same. */
+export const isFresh = (results) =>
+    !results.some((e) => e.status !== "error" || e.stopped || e.partial || e.images?.length > 0);
+
 /** Whether a preset can change a picture that is there. */
 export const canEdit = (preset) => preset?.edit === true;
 
@@ -2166,6 +2170,8 @@ export default function components({
         const [quality, setQuality] = useOwn("quality", "asked");
 
         const [ownSize, setOwnSize] = useOwn("own size", "");
+        const [flip, setFlip] = useOwn("flipped", false);
+        const flipped = flip === true && size !== "own"; // What was typed is changed itself.
         const [pickedHires, setHires] = useOwn("hires", "asked");
         const hr = asksHr(asked);
         const hires = pickedHires !== "asked" ? pickedHires : hr ? "on" : "";
@@ -2183,14 +2189,18 @@ export default function components({
 
         const wish = wished(asked, usualSize, list, block.settings.megapixels || undefined);
 
-        const start =
+        const unflipped =
             size === "asked"
                 ? (wish ?? usualSize)
                 : listed
                   ? [listed.width, listed.height]
                   : (size === "own" && typedSize(ownSize)) || usualSize;
 
-        const inList = !!listed || sizes.some((s) => s.width === start[0] && s.height === start[1]); // Then it is made for the usual quality.
+        const inList = !!listed || sizes.some((s) => s.width === unflipped[0] && s.height === unflipped[1]); // Then it is made for the usual quality.
+        const start = flipped ? unflipped.toReversed() : unflipped;
+
+        /** The size behind an option. The one that is picked shows it as it will be made. */
+        const shown = (value, pixels) => (flipped && value === size ? pixels.toReversed() : pixels).join(" × ");
 
         const most = (block.settings.megapixels || 4.2) * 1e6;
         const wantedQuality = qualityAsked(askedQuality, list, size === "asked" ? asked : "");
@@ -2212,6 +2222,20 @@ export default function components({
         };
 
         const shapes = [...new Set(sizes.map((s) => s.label.split(/\s[—–-]\s/)[0]))];
+
+        const swap = h(
+            "button",
+            {
+                type: "button",
+                className: "icon-button",
+                "aria-label": `Flip ${title}`,
+                "aria-pressed": flipped,
+                "data-tip": `Flip to ${start.toReversed().join(" × ")}`,
+                disabled: block.live || start[0] === start[1],
+                onClick: () => (size === "own" ? setOwnSize(start.toReversed().join("x")) : setFlip(!flipped))
+            },
+            h(Icon, { name: "swap", size: 14 })
+        );
 
         const choose = (label, value, set, about, options) =>
             h(
@@ -2335,6 +2359,7 @@ export default function components({
                         listed || size === "own" || (size === "asked" && wish) ? size : "",
                         (to) => {
                             setSize(to);
+                            setFlip(false);
 
                             if (!to) {
                                 setQuality("");
@@ -2346,9 +2371,9 @@ export default function components({
                                 h(
                                     "option",
                                     { key: "asked", value: "asked" },
-                                    `${askedAbove ? "As chosen above" : "As the model chose"}, ${wish.join(" × ")}`
+                                    `${askedAbove ? "As chosen above" : "As the model chose"}, ${shown("asked", wish)}`
                                 ),
-                            h("option", { key: "", value: "" }, `As the preset, ${usualSize.join(" × ")}`),
+                            h("option", { key: "", value: "" }, `As the preset, ${shown(wish ? "" : size, usualSize)}`),
                             shapes.map((shape) => {
                                 const of = sizes
                                     .filter((s) => s.label.split(/\s[—–-]\s/)[0] === shape)
@@ -2356,7 +2381,7 @@ export default function components({
                                         h(
                                             "option",
                                             { key: s.id, value: s.label },
-                                            `${s.label}, ${sized([s.width, s.height], better, list, true).join(" × ")}`
+                                            `${s.label}, ${shown(s.label, sized([s.width, s.height], better, list, true))}`
                                         )
                                     );
 
@@ -2365,6 +2390,8 @@ export default function components({
                             h("option", { key: "own", value: "own" }, "Another size…")
                         ]
                     ),
+                !sizes.length && h("span", { className: "forge-plain" }, `Size ${start.join(" × ")}`),
+                swap,
                 size === "own" &&
                     h("input", {
                         type: "text",
@@ -3053,6 +3080,7 @@ export default function components({
         size: "asked",
         quality: "asked",
         "own size": "",
+        flipped: false,
         hires: "asked",
         "own hires": {},
         seed: "",
@@ -3063,9 +3091,10 @@ export default function components({
 
     /** The settings that several prompts share. They are kept with each card as if they were set there, so there is no second place for them.
      *  What most of the cards have is shown and changed here. The others keep theirs. Needs a new key when the prompts are others, as it has hooks for each. */
-    /** Ticks all of them, or none, so that one can be picked without unticking all others. */
-    function Ticks({ names, off, setOff, disabled }) {
+    /** Ticks all of them, none, or the `fresh` ones, so that one can be picked without unticking all others. */
+    function Ticks({ names, fresh, off, setOff, disabled }) {
         const left = names.filter((n) => off.includes(n)).length;
+        const done = names.every((n) => fresh.includes(n) !== off.includes(n));
 
         return h(
             "span",
@@ -3089,6 +3118,20 @@ export default function components({
                     onClick: () => setOff([...new Set([...off, ...names])])
                 },
                 "Select none"
+            ),
+            h(
+                "button",
+                {
+                    type: "button",
+                    className: "link",
+                    title: fresh.length
+                        ? "Those without a picture, and with none on the way"
+                        : "All of them have a picture, or one on the way",
+                    disabled: disabled || !fresh.length || done,
+                    onClick: () =>
+                        setOff([...off.filter((n) => !names.includes(n)), ...names.filter((n) => !fresh.includes(n))])
+                },
+                "Select new"
             )
         );
     }
@@ -3168,7 +3211,14 @@ export default function components({
                 "header",
                 null,
                 h("h4", null, `${many} prompts`, h("small", null, "Settings for all of them")),
-                many > 1 && h(Ticks, { names: prompts.map((p) => p.title), off, setOff, disabled: block.live })
+                many > 1 &&
+                    h(Ticks, {
+                        names: prompts.map((p) => p.title),
+                        fresh: prompts.filter((p) => isFresh(block.results(p.title))).map((p) => p.title),
+                        off,
+                        setOff,
+                        disabled: block.live
+                    })
             ),
             h(Start, {
                 text: "-",
@@ -3859,7 +3909,14 @@ export default function components({
                             "aria-label": "More for sets",
                             onClick: onMore
                         }),
-                    !block.live && runs.length > 1 && h(Ticks, { names: runs.map((r) => r.title), off, setOff }),
+                    !block.live &&
+                        runs.length > 1 &&
+                        h(Ticks, {
+                            names: runs.map((r) => r.title),
+                            fresh: runs.filter((r) => isFresh(block.results(r.source))).map((r) => r.title),
+                            off,
+                            setOff
+                        }),
                     !block.live &&
                         onBack &&
                         runs.length === 1 &&

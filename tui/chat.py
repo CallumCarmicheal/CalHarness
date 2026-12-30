@@ -152,6 +152,15 @@ def duration(seconds: float | None) -> str:
     return f"{int(seconds // 60)} min {int(seconds % 60)} s"
 
 
+def roughly(seconds: float) -> str:
+    """In words, for something that is only guessed. The same as in web/src/lasts.ts."""
+    minutes = int(seconds / 60 + 0.5)
+    if minutes < 1:
+        return "less than a minute"
+    parts = ((minutes // 60, "hour"), (minutes % 60, "minute"))
+    return "about " + " ".join(f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in parts if n)
+
+
 def tokens(count: float) -> str:
     if count >= 1_000_000:
         return f"{count / 1_000_000:.1f}M"

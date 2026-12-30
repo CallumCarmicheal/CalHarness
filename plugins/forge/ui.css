@@ -24,6 +24,9 @@
 .forge-fields select:hover:not(:disabled) { background-color: var(--hover); }
 .forge-fields > label { min-width: 0; }
 .forge-fields .forge-size { width: 11ch; }
+.forge-fields > .icon-button { margin-left: -14px; }
+.forge-fields > .icon-button[aria-pressed="true"] { color: var(--accent); }
+.forge-plain { color: var(--muted); font-size: var(--small); }
 .forge-fields[role="group"] input { width: 7ch; }
 .forge-seed { display: inline-flex; align-items: center; gap: 4px; }
 .forge-fields .forge-seed input { width: auto; min-width: 5ch; max-width: 13ch; field-sizing: content; }
@@ -187,7 +190,7 @@
 .forge-prompt.within > header { min-height: 24px; margin-left: 6px; }
 .forge-prompt.within > header h4 { margin-left: 0; font-size: inherit; }
 .forge-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 6px; }
-.forge-ticks { display: inline-flex; flex: none; gap: 16px; margin: 0 6px 0 auto; }
+.forge-ticks { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 6px 0 auto; }
 .forge-ticks .link { font-size: var(--small); }
 .forge-tab { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: var(--small); }
 .forge-tab > input { flex: none; margin: 0 0 0 9px; }

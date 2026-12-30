@@ -3466,6 +3466,8 @@ def _card(view: View, card: dict) -> dict:
         else usual
     )
     in_list = bool(listed) or any((x["width"], x["height"]) == start for x in sizes)
+    if flipped := kept("flipped") is True and size != OWN:
+        start = start[::-1]
     asked = (
         next((q for q in qualities if _plain(q["label"]) == _plain(card["quality"])), None) if card["quality"] else None
     )
@@ -3540,6 +3542,7 @@ def _card(view: View, card: dict) -> dict:
         "of": of,
         "final": final,
         "own_size": own_size,
+        "flipped": flipped,
         "size_problem": size == OWN and bool(own_size.strip()) and not own,
         "hires": hires,
         "hr": hr,
@@ -3827,6 +3830,16 @@ def _image_fields(view: View, now: dict) -> tuple[list, dict[str, str], str]:
                     else "",
                 )
             )
+    if now["size"] != OWN and start[0] != start[1]:
+        body.append(
+            Field(
+                "switch",
+                key("flipped"),
+                "Flip width and height",
+                now["flipped"],
+                hint=f"Now {_times(now['final'])}",
+            )
+        )
     if now["qualities"]:
         body.append(
             Field(
@@ -4205,6 +4218,11 @@ def _set_card(view: View, card: dict, editing: bool) -> dict:
                 "card": one,
                 "now": (_edit_card if editing else _card)(view, one),
                 "last": next((e["status"] for e in reversed(view.made) if e.get("source") == one["title"]), ""),
+                "fresh": not any(
+                    e["status"] != "error" or e.get("stopped") or e.get("partial") or e.get("images")
+                    for e in view.made
+                    if e.get("source") == one["title"]
+                ),  # As in ui.js.
             }
         )
     gone, off = kept("taken out", list), kept("left out", list)
@@ -4456,6 +4474,19 @@ def _sets_panel(view: View, card: dict, editing: bool) -> Panel:
         ),
         *([Action("all", "Select all", "All sets are made", more=True)] if len(ticked) < len(runs) else []),
         *([Action("none", "Select none", "Then choose those to make", more=True)] if ticked and not alone else []),
+        *(
+            [
+                Action(
+                    "new",
+                    "Select new",
+                    "Those without a picture, and with none on the way",
+                    more=True,
+                    off="" if any(r["fresh"] for r in runs) else "All of them have a picture, or one on the way",
+                )
+            ]
+            if not alone
+            else []
+        ),
         Action("alone", "Leave out all others", more=True, off=alone),
         Action("take_out", "Take it out", f"“{at['title']}” can be brought back", more=True, danger=True, off=alone),
         *(Action(f"back:{name}", f"Bring back {name}", more=True) for name in all_["gone"]),
@@ -4651,6 +4682,8 @@ async def _press_sets(view: View, card: dict, action: str, editing: bool) -> Pre
         return Pressed(state={key("as sets"): None})
     if action in ("all", "none"):
         return Pressed(state={key("left out"): [r["title"] for r in runs] if action == "none" else []})
+    if action == "new":
+        return Pressed(state={key("left out"): [r["title"] for r in runs if not r["fresh"]]})
     if action == "alone":
         return Pressed(state={key("left out"): [r["title"] for r in runs if r is not at]})
     if action == "take_out":

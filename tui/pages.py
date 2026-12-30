@@ -22,7 +22,7 @@ from textual.widgets.option_list import Option
 from . import files as local
 from .acting import Acting, counted
 from .box import Box
-from .chat import clean, duration, one_line, tokens
+from .chat import clean, duration, one_line, roughly, tokens
 from .client import Failed
 from .commands import Command
 from .fields import Field
@@ -346,7 +346,13 @@ class Made(Page):
         lines, waiting, sep = [], self.waiting, f" {app.signs['sep']} "
         if waiting or self.paused:
             ends = waiting[-1].get("ends") if waiting else None
-            how = "Paused" if self.paused else f"All done about {self.clock(ends)}" if ends else ""
+            how = (
+                "Paused"
+                if self.paused
+                else f"All done in {roughly(ends / 1000 - time.time())} ({self.clock(ends)})"
+                if ends
+                else ""
+            )
             lines.append(
                 Content.assemble(
                     ("Waiting ", "$ink bold"),

@@ -201,7 +201,7 @@ Keys, menus and clicks are the client's business. A plugin names actions and nev
 For Forge the first page would be **Saved sets**: `rows` with the sets, one step further what is in a set, and rename, delete and "use in a new card" as actions.
 
 ## Forge as the first one
-1. **`ImagePrompt` without sets** (`forgeui`, `imagegen`): prompt, negative prompt and its type, preset, size, quality, hires, seed, batches, variation. Buttons: `generate` (main), `review`, `attach`, `refer`. Names of the state as in `ui.js`: `{title}: prompt`, `: negative`, `: type`, `: preset`, `: size`, `: quality`, `: own size`, `: hires`, `: own hires`, `: seed`, `: batches`, `: batch size`, `: variation`.
+1. **`ImagePrompt` without sets** (`forgeui`, `imagegen`): prompt, negative prompt and its type, preset, size, quality, hires, seed, batches, variation. Buttons: `generate` (main), `review`, `attach`, `refer`. Names of the state as in `ui.js`: `{title}: prompt`, `: negative`, `: type`, `: preset`, `: size`, `: quality`, `: own size`, `: flipped`, `: hires`, `: own hires`, `: seed`, `: batches`, `: batch size`, `: variation`.
 2. **`ImageEdit`** (`forgeedit`): instruction, pictures, preset, quality, size, seed, batches.
 3. **Sets**: `tabs`, with leave out, take out, bring back, add, generate all, saved sets, "Smart" (`asks`).
 

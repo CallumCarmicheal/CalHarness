@@ -1503,6 +1503,55 @@ def test_how_a_prompt_is_coloured(page, client, forge_on):
         page.screenshot(path=SHOTS / f"forge-colours-{name.split()[-1].lower()}.png")
 
 
+def test_swap_width_and_height(page, client, forge_on):
+    """The size of the preset, of the list and one that was typed, on their side."""
+    presets = [
+        {"id": "x", "name": "Tall", "kind": "SDXL", "width": 1024, "height": 1344},
+        {"id": "q", "name": "Square", "kind": "SDXL", "width": 1024, "height": 1024},
+    ]
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": presets}})
+    visual(page, client, 'root = Card([p])\np = ImagePrompt("Tower", "a tower by the sea")')
+    size, state = page.get_by_label("Size for Tower", exact=True), page.locator(".forge-state")
+    swap = page.get_by_role("button", name="Flip Tower")
+    expect(state).to_contain_text("1024 × 1344")
+    swap.click()
+    expect(swap).to_have_attribute("aria-pressed", "true")
+    expect(size.locator("option:checked")).to_have_text("As the preset, 1344 × 1024")
+    expect(state).to_contain_text("1344 × 1024")
+    with page.expect_request(lambda r: r.method == "POST" and "generate" in (r.post_data or "")) as asked:
+        page.get_by_role("button", name="Generate", exact=True).click()
+    data = asked.value.post_data_json["data"]
+    assert (data["width"], data["height"], data["preset"]) == (1344, 1024, "x")
+    expect(page.locator(".collage, .extra img").first).to_be_visible()
+    page.wait_for_timeout(700)
+    page.reload()
+    expect(state).to_contain_text("1344 × 1024")  # Kept with the card.
+    for scheme in ("light", "dark"):
+        for name, width in (("wide", 1300), ("phone", 390)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size({"width": width, "height": 850})
+            page.wait_for_timeout(250)
+            swap.scroll_into_view_if_needed()
+            page.screenshot(path=SHOTS / f"forge-swap-{name}-{scheme}.png")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    swap.click()
+    expect(state).to_contain_text("1024 × 1344")
+    swap.click()
+    size.select_option("Portrait — 2:3")  # Another size starts as it is written.
+    expect(state).to_contain_text("832 × 1216")
+    swap.click()
+    expect(size.locator("option:checked")).to_have_text("Portrait — 2:3, 1216 × 832")
+    expect(state).to_contain_text("1216 × 832")
+    size.select_option("own")
+    page.get_by_label("Width and height for Tower").fill("960x1680")
+    swap.click()
+    expect(page.get_by_label("Width and height for Tower")).to_have_value("1680x960")
+    expect(state).to_contain_text("1680 × 960")
+    size.select_option("")
+    page.get_by_label("Preset for Tower").select_option("q")
+    expect(swap).to_be_disabled()
+
+
 def test_pick_a_size_and_hires(page, client, forge_on):
     client.call(
         "PATCH",

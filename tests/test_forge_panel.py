@@ -65,6 +65,11 @@ CASES = [
     ("<preset>f</preset><size>landscape hr</size>", {}),
     ("<size>HR</size>", {}),
     ("", {"hires": "on"}),
+    ("", {"flipped": True, "preset": "a"}),
+    ("<preset>f</preset>", {"flipped": True, "hires": "on"}),
+    ("<size>3:2</size>", {"flipped": True, "quality": "High"}),
+    ("", {"size": SIZE, "flipped": True, "quality": "Draft"}),
+    ("", {"size": "own", "own size": "1000x650", "flipped": True}),
 ]
 
 
@@ -614,6 +619,8 @@ def test_what_can_be_done_with_sets(many_sets, forge, fake, requests):
     assert "none" not in ids(card) and ids(card)["generate"]["label"] == "Generate 0 of 4"
     card = press("all")["panel"]
     assert "all" not in ids(card) and "none" in ids(card)
+    card = press("new")["panel"]
+    assert ids(card)["generate"]["label"] == "Generate all 4"  # Nothing was made of any.
     card = press("alone")["panel"]
     assert ids(card)["generate"]["label"] == "Generate 1 of 4" and field(card, "S0: left out")["value"] == [
         "As it is",

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from .chat import clean, one_line
 from .incard import InCard
-from .mixing import About, asks_for, mixer_of, prompt_of, together_of
+from .mixing import About, asks_for, is_fresh, mixer_of, prompt_of, together_of
 from .openui import Node
 
 if TYPE_CHECKING:
@@ -61,7 +61,12 @@ class PartCard(InCard):
 
     def renew(self) -> None:
         """As it is by now."""
-        self.known = together_of(self.nodes, self.about("")) if self.together else self.card_of(self.nodes[0])
+        titles = dict.fromkeys(n.get("title") or "Image prompt" for n in self.nodes)
+        self.known = (
+            together_of(self.nodes, self.about(""), [t for t in titles if is_fresh(self.mine(t))])
+            if self.together
+            else self.card_of(self.nodes[0])
+        )
         self.title = self.known["panel"]["title"]
         id = f"{self.visual.block}/{self.nodes[0].name if self.together else ''}/{self.title}"
         self.one = {**self.one, "id": id, "source": self.title, "panel": self.known["panel"]}
@@ -127,6 +132,10 @@ class PartCard(InCard):
 
         if id in ("all", "none"):
             self.keep(self.known["off"], self.known["titles"] if id == "none" else [])
+            return self.others()
+
+        if id == "new":
+            self.keep(self.known["off"], [t for t in self.known["titles"] if t not in self.known["fresh"]])
             return self.others()
 
         if id == "more":

@@ -432,7 +432,12 @@ def mixer_of(node: Node, about: About) -> dict[str, Any]:
     }
 
 
-def together_of(nodes: list[Node], about: About) -> dict[str, Any]:
+def is_fresh(made: list[dict[str, Any]]) -> bool:
+    """Whether nothing came of a prompt yet: no picture, none on the way, and none that was stopped. As in ui.js."""
+    return not any(e["status"] != "error" or e.get("stopped") or e.get("partial") or e.get("images") for e in made)
+
+
+def together_of(nodes: list[Node], about: About, fresh: list[str]) -> dict[str, Any]:
     """What stands above several prompts: which of them are made, with which settings, and one button for all."""
     titles = list(dict.fromkeys(string(n.get("title")) or "Image prompt" for n in nodes))
     first = f"{titles[0]}: prompts left out"
@@ -476,6 +481,13 @@ def together_of(nodes: list[Node], about: About) -> dict[str, Any]:
                     else []
                 ),
                 {
+                    "id": "new",
+                    "label": "Select new",
+                    "hint": "Those without a picture, and with none on the way",
+                    "more": True,
+                    "off": "" if fresh else "All of them have a picture, or one on the way",
+                },
+                {
                     "id": "more",
                     "label": f"{len(titles)} more like these",
                     "hint": "Asks the model for them in the chat",
@@ -485,6 +497,7 @@ def together_of(nodes: list[Node], about: About) -> dict[str, Any]:
         },
         "titles": titles,
         "ticked": ticked,
+        "fresh": fresh,
         "off": first,
     }
 

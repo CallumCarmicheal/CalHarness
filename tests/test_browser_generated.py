@@ -66,7 +66,9 @@ def test_a_long_queue_is_slim_and_hides_nothing(page, client, forge_on, forge):
 
     was = line()
     expect(rows.first.locator("time")).to_have_text(re.compile(r"\d+:\d\d"))
-    expect(queue.locator("header")).to_contain_text("All done about")
+    expect(queue.locator("header")).to_contain_text(
+        re.compile(r"All done in (about \d+|less than a) (minute|hour).*\(\d+:\d\d")
+    )
     rows.nth(3).click(button="right")
     page.screenshot(path=SHOTS / "generated-menu.png")
     page.get_by_role("menuitem", name="Make this one next").click()
@@ -86,7 +88,9 @@ def test_a_long_queue_is_slim_and_hides_nothing(page, client, forge_on, forge):
     expect(rows.first.locator("time")).to_have_count(0)
     shoot(page, "paused")
     queue.get_by_role("button", name="Go on with what waits").click()
-    expect(queue.locator("header")).to_contain_text("All done about")
+    expect(queue.locator("header")).to_contain_text(
+        re.compile(r"All done in (about \d+|less than a) (minute|hour).*\(\d+:\d\d")
+    )
 
     # One that waits is taken out, and the large one stays as tall for the next.
     row = queue.get_by_role("listitem").first

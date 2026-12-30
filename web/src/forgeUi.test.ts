@@ -14,6 +14,7 @@ import {
     filledParts,
     muchAlike,
     hiresOver,
+    isFresh,
     ownHires,
     isTags,
     kindOf,
@@ -646,4 +647,19 @@ test("one of several prompts is only compared with what is much alike", () => {
             "a red sports car, dark mountain road at night, headlight beams, starry sky, low angle"
         )
     ).toBe(false);
+});
+
+test("what has no picture yet", () => {
+    const failed = { status: "error", images: [] };
+
+    expect([[], [failed]].map(isFresh)).toEqual([true, true]);
+
+    expect(
+        [
+            [{ status: "running", images: [] }],
+            [{ status: "done", images: ["a"] }, failed],
+            [{ ...failed, stopped: true }],
+            [{ ...failed, partial: true, images: ["a"] }]
+        ].map(isFresh)
+    ).toEqual([false, false, false, false]);
 });

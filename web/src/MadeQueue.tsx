@@ -2,7 +2,8 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { shareOf, useStop, WriteContext, type Progress } from "./Extras";
 import { Icon } from "./icons";
-import { clock, lasts } from "./lasts";
+import { useNow } from "./hooks";
+import { clock, lasts, roughly } from "./lasts";
 import type { Made } from "./MadeView";
 import { IconButton } from "./ui";
 
@@ -222,6 +223,7 @@ export function MadeQueue({
     const shown = all ? made : made.slice(0, FIRST);
     const [dragged, setDragged] = useState("");
     const ends = made.at(-1)?.ends;
+    const now = useNow(10_000);
 
     /** Dropped on one further down it goes behind that one, else in front. */
     const drop = (id: string, on: string | null) => {
@@ -235,7 +237,15 @@ export function MadeQueue({
             <header>
                 <b>Waiting</b>
                 <small>{made.length}</small>
-                {paused ? <span>Paused</span> : !!ends && <span>All done about {clock(ends)}</span>}
+                {paused ? (
+                    <span>Paused</span>
+                ) : (
+                    !!ends && (
+                        <span>
+                            All done in {roughly((ends - now) / 1000)} ({clock(ends)})
+                        </span>
+                    )
+                )}
                 {made.length > FIRST && (
                     <button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>
                         {all ? "Show fewer" : "Show all"}
