@@ -302,7 +302,7 @@ def from_account(look: object) -> dict:
 
 def theme_for(c: dict[str, str]) -> Theme:
     """Textual works its own colours out of these. The names of the page are there as variables too: $bg, $side, $muted and so on."""
-    from textual.theme import Theme  # Only here: "calharness start" has to work without what the terminal needs.
+    from textual.theme import Theme  # Only here: "calharness serve" has to work without what the terminal needs.
 
     return Theme(
         name="calharness",

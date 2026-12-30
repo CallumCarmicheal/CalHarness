@@ -25,15 +25,14 @@ def parser() -> argparse.ArgumentParser:
     )
     out = argparse.ArgumentParser(
         prog="calharness",
-        description="CalHarness: a chat for the models on your own computer.",
+        description="CalHarness: a chat for the models on your own computer. Without a command it opens in this terminal.",
         parents=[where],
     )
-    todo = out.add_subparsers(dest="todo", metavar="")
-    app = todo.add_parser("tui", parents=[where], help="open the app in this terminal")
-    app.add_argument("-c", "--continue", dest="last", action="store_true", help="open the chat that was used last")
-    app.add_argument("--chat", metavar="ID", help="open this chat")
-    todo.add_parser("serve", help="start the server without a window, and open the page in the browser")
-    todo.add_parser("start", help="run the server in this window. Closing the window ends it")
+    out.add_argument("-c", "--continue", dest="last", action="store_true", help="open the chat that was used last")
+    out.add_argument("--chat", metavar="ID", help="open this chat")
+    todo = out.add_subparsers(title="commands", dest="todo", metavar="")
+    todo.add_parser("serve", help="run the server in this window. Closing the window ends it")
+    todo.add_parser("web", help="open the page in the browser, with a server that needs no window")
     end = todo.add_parser("stop", help="stop the server")
     end.add_argument("--force", action="store_true", help="also while it works on something, without asking")
     one = todo.add_parser(
@@ -55,7 +54,7 @@ def parser() -> argparse.ArgumentParser:
     return out
 
 
-COMMANDS = {"start": ["--window"], "serve": ["--background", "--open"], "stop": ["--stop"]}
+COMMANDS = {"serve": ["--window"], "web": ["--background", "--open"], "stop": ["--stop"]}
 
 
 async def here(client: Client) -> None:
@@ -103,13 +102,10 @@ def main() -> int:
         if stream and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parser().parse_args()
-    if not args.todo:
-        parser().print_help()
-        return 0
     try:
         if args.todo in COMMANDS:
             return server.command(*COMMANDS[args.todo], *(["--force"] if getattr(args, "force", False) else []))
-        if args.todo != "tui":
+        if args.todo:
             return asyncio.run(without_screen(args))
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             print('This needs a terminal. For scripts there is: calharness ask "…"', file=sys.stderr)

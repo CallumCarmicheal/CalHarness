@@ -51,7 +51,7 @@ def test_start_and_stop(folder, monkeypatch):
     assert said["code"] and said["code"] in begun.stdout  # Nobody has an account, and there is no window that shows it.
     assert "until" not in begun.stdout
 
-    # A second terminal uses the same one. "calharness serve" makes it stay.
+    # A second terminal uses the same one. "calharness web" makes it stay.
     assert command("--background", "--ends").returncode == 0
     assert running.about(folder)["pid"] == said["pid"]
     assert running.start(Config(), ends=False, page=False) == 0
@@ -203,7 +203,7 @@ def test_what_the_keys_open(tmp_path, monkeypatch, capsys):
     os.utime(web / "src" / "main.tsx", (1, 1))
     assert running.show(config, "terminal") == 0 and len(built) == 1
     assert opened == ["page", "terminal"]
-    assert running.show(config, "terminal") == 1 and "calharness tui" in capsys.readouterr().out
+    assert running.show(config, "terminal") == 1 and "run: calharness" in capsys.readouterr().out
 
 
 def test_starting_and_stopping_need_nothing_of_the_terminal():

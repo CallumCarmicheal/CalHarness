@@ -4,7 +4,7 @@ The investigation for 8zm in TODO.md, made on 27 Dec 2026. **Steps 1 to 3 are bu
 It follows the server and the page, see WORKING.md.
 
 ## What is built (steps 1 to 3)
-Start: `calharness tui`, with the folder `bin` in PATH, or `start-terminal`. With `-c` the chat that was used last opens. In a script: `calharness ask "…"`, with `--json`, `--save`, `-m`, `--chat`, `-c`, and text from a pipe. `login` and `logout` work without the screen too. `--server https://…` and `--certificate` are for another computer.
+Start: `calharness`, with the folder `bin` in PATH, or `start-terminal`. With `-c` the chat that was used last opens. In a script: `calharness ask "…"`, with `--json`, `--save`, `-m`, `--chat`, `-c`, and text from a pipe. `login` and `logout` work without the screen too. `--server https://…` and `--certificate` are for another computer.
 
 | File in `tui/` | What it does |
 |---|---|
@@ -100,7 +100,7 @@ WSL has Python but no pip. A copy of `pip` from `.venv-dev`, run with `python3 -
 2. **Python with Textual** (MIT). It needs no Node, and was tried here, see "The trial".
 3. **The whole screen**, as OpenCode does it, with a list of chats that can be hidden. Not lines that scroll away in the terminal: old messages have to stay alive, to be folded, edited and switched between versions.
 4. **`calharness ask "…"`** for scripts, without the screen.
-5. In a folder of its own, `tui/`, started by `calharness tui`. It imports nothing from `server/`, so the two can be worked on at once.
+5. In a folder of its own, `tui/`, started by `calharness`. It imports nothing from `server/`, so the two can be worked on at once.
 
 ## What the others do
 Read on 27 Dec 2026. Codex (Apache 2.0), OpenCode (MIT) and Mistral Vibe (Apache 2.0) from their code. Claude Code's code is not public and all rights are reserved: only its changelog was read, for how it behaves. Nothing was copied.

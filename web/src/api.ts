@@ -22,7 +22,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
         });
     } catch {
         signal?.throwIfAborted();
-        throw new Error("CalHarness is not responding. If it has stopped, “calharness start” starts it again.");
+        throw new Error("CalHarness is not responding. If it has stopped, “calharness web” starts it again.");
     }
 
     noteRun(response);

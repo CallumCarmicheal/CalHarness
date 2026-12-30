@@ -1,5 +1,5 @@
 @echo off
-rem CalHarness as a command. Alone it says what it can do. With this folder in PATH it works from everywhere.
+rem CalHarness as a command. Alone it opens the terminal, and "calharness --help" says what else there is. With this folder in PATH it works from everywhere.
 rem It also sets up what is missing. What it says about that goes to the error output, as "calharness ask" can be used in a pipe.
 setlocal
 for %%i in ("%~dp0..") do set "HERE=%%~fi\"

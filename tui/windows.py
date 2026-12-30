@@ -400,7 +400,7 @@ class SignIn(Window):
                     "This address has no HTTPS: others in the network could read the password.", classes="problem"
                 )
             if self.new:
-                code = Input(self.code, placeholder="Code, which “calharness start” shows", id="code")
+                code = Input(self.code, placeholder="Code, which “calharness serve” shows", id="code")
                 code.display = not self.code  # Known already when the server is one of this computer.
                 yield code
                 yield Input(placeholder="Your name", id="name")
