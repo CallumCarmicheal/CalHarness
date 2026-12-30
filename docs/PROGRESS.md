@@ -330,3 +330,5 @@
 - [x] The queue of pictures is ours (30 Dec 2026, migration 060): Forge gets the next picture only when the one before is done. In "Generated" waiting ones can be dragged by a handle or any part of the row, made the next one or put at the end, and held back. Each says when it
   will probably be done, from the last times of pictures with the same model, size, hires fix and detailers, without odd ones. The Library says how long a picture took. Only tried with the stand-in for Forge. Not in the terminal yet, except "Waiting, 2 before it".
 - [x] Names with a hyphen in an OpenUI block (30 Dec 2026): `solo-bed = …` was read as a subtraction and the block broke. It is one name now, on the page and in the terminal.
+- [x] The order of the queue of pictures and the pause stay over a restart (30 Dec 2026).
+- [x] The mark of sub-agents in the list of chats has the indent of the titles, also in folders and mounts, and the sub-agents hang below it (30 Dec 2026).

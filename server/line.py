@@ -72,6 +72,13 @@ class Lines:
                 return True
         return False
 
+    def order(self) -> list[str]:
+        """All that is being made or waits, as it comes. Kept in the database, so that it is the same after a restart."""
+        return [p.id for line in {**self.at, **self.waiting} for p in self._row(line)]
+
+    def _row(self, line: str) -> list[Place]:
+        return [*([self.at[line]] if line in self.at else []), *self.waiting.get(line, [])]
+
     def before(self, id: str) -> int | None:
         """How many come before one that waits. None when it does not wait."""
         for line, rows in self.waiting.items():

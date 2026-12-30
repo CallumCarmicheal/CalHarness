@@ -2219,6 +2219,7 @@ class Api:
             raise HTTPException(400, "id and before name what waits")
         if not self.plugins.lines.move(users.current().id, id, before):
             raise HTTPException(409, "It does not wait any more.")
+        await self.db.run(store.put_value, "made_order", self.plugins.lines.order())
         return JSONResponse({"ok": True})
 
     async def pause_made(self, request: Request) -> Response:
@@ -2227,6 +2228,7 @@ class Api:
         if not isinstance(on, bool):
             raise HTTPException(400, "paused must be true or false")
         self.plugins.lines.pause(users.current().id, on)
+        await self.db.run(store.put_value, "made_paused", sorted(self.plugins.lines.paused))
         return JSONResponse({"paused": on})
 
     async def pictures(self, request: Request) -> Response:
@@ -2334,7 +2336,8 @@ class Api:
         if not isinstance(run, bool):
             raise store.Invalid("run must be true or false")
         begun, problem = 0, ""
-        for one in await self._unfinished():
+        items = await self._unfinished()
+        for one in items:
             if run:
                 try:
                     await self.plugins.again(one["message"], one["id"])
@@ -2344,6 +2347,13 @@ class Api:
                     problem = str(error)
             else:
                 await self.db.run(store.leave_unfinished, one["message"], one["id"])
+        # They begin in the order they had, so when they began says it from now on.
+        over = {one["id"] for one in items}
+        await self.db.run(
+            lambda c: store.put_value(
+                c, "made_order", [id for id in store.get_value(c, "made_order", []) if id not in over]
+            )
+        )
         return JSONResponse({"begun": begun, "problem": problem})
 
     async def _review(self, chat_id: str, message_id: str, extra_ids: list[str], title: str, question: str) -> None:
@@ -2933,6 +2943,7 @@ def create_app(config: Config) -> Starlette:
         await api.db.run(store.mark_interrupted)
         await api.db.run(store.forget_folders)
         await api.db.run(first_library, config)
+        api.plugins.lines.paused.update(await api.db.run(store.get_value, "made_paused", []))
         await api.finish_deleting()
         api.monitor.settings = await api.db.run(store.get_settings)
         api.monitor.rows.extend(await api.db.run(store.saved_requests))
