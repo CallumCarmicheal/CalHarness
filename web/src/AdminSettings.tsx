@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { ModelCapabilities, type Capabilities } from "./Capabilities";
 import { Input } from "./fields";
 import { Icon } from "./icons";
 import { nameOfSetting, SETTINGS_OF, type UserKey } from "./settingKeys";
@@ -8,11 +9,9 @@ import { Field } from "./ui";
 
 type Access = "change" | "see" | "hidden";
 
-interface Rule {
+interface Rule extends Partial<Capabilities> {
     name?: string;
     off?: boolean;
-    /** Levels of its thinking, in place of what the model server tells. */
-    efforts?: string[];
     /** It may see and decide calls that have to do with passwords or keys, for auto-approve. */
     sensitive?: boolean;
 }
@@ -23,10 +22,12 @@ interface Shown {
     mine: Pick<Settings, UserKey>;
     access: Partial<Record<UserKey, "see" | "hidden">>;
     load_by: "admins" | "everyone";
-    models: { key: string; original: string; loaded: boolean | null; efforts: string[] }[];
+    models: { key: string; original: string; loaded: boolean | null; told: Capabilities }[];
     rules: Record<string, Rule>;
     error: string | null;
 }
+
+const NOTHING: Capabilities = { vision: null, context_length: null, efforts: [] };
 
 const ACCESS: Record<Access, string> = { change: "Can change it", see: "Can only see it", hidden: "Do not see it" };
 
@@ -115,7 +116,7 @@ export function AdminSettings({
             ...all.models,
             ...Object.keys(all.rules)
                 .filter((key) => !there.has(key))
-                .map((key) => ({ key, original: key, loaded: null, efforts: [] as string[] }))
+                .map((key) => ({ key, original: key, loaded: null, told: NOTHING }))
         ];
     }, [all]);
 
@@ -157,10 +158,11 @@ export function AdminSettings({
                     on a computer you trust. Deleting, system settings and the like stay with the user.
                 </p>
                 <p className="hint">
-                    Some models can think for a shorter or longer time. Few model servers tell which levels a model has:
-                    write them down here, such as “none, low, medium, high”, and they can be chosen beside the message
-                    box. “none” is an answer without thinking. A level that the model does not know can make its answers
-                    fail.
+                    Model servers often do not say what a model can do, or say it wrong. Under
+                    &ldquo;Capabilities&rdquo; you set it yourself. The reasoning levels can then be chosen beside the
+                    message box. Only pick those that the model has: another one can do the same as its neighbour, or
+                    make answers fail. &ldquo;Off&rdquo; also keeps titles and summaries short, which are then written
+                    without thinking.
                 </p>
                 <Field label="Who loads and unloads models" hint="A model takes memory from everyone.">
                     <select value={all.load_by} onChange={(e) => save({ load_by: e.target.value as Shown["load_by"] })}>
@@ -196,43 +198,12 @@ export function AdminSettings({
                                         />
                                         Allow usage for sensitive queries
                                     </label>
-                                    <label className="efforts">
-                                        Reasoning levels
-                                        <Input
-                                            aria-label={`Reasoning levels of ${called(m.key)}`}
-                                            placeholder={
-                                                m.efforts.length
-                                                    ? `${m.efforts.join(", ")} (told by the server)`
-                                                    : "None"
-                                            }
-                                            maxLength={200}
-                                            value={own.efforts?.join(", ") ?? ""}
-                                            onSave={(text) =>
-                                                rule(m.key, {
-                                                    efforts: [
-                                                        ...new Set(
-                                                            text
-                                                                .toLowerCase()
-                                                                .split(/[\s,;]+/)
-                                                                .filter(Boolean)
-                                                        )
-                                                    ]
-                                                })
-                                            }
-                                        />
-                                        {!own.efforts?.length && !m.efforts.length && (
-                                            <button
-                                                type="button"
-                                                aria-label={`Usual reasoning levels for ${called(m.key)}`}
-                                                data-tip="none, low, medium, high"
-                                                onClick={() =>
-                                                    rule(m.key, { efforts: ["none", "low", "medium", "high"] })
-                                                }
-                                            >
-                                                Use the usual ones
-                                            </button>
-                                        )}
-                                    </label>
+                                    <ModelCapabilities
+                                        name={called(m.key)}
+                                        told={m.told}
+                                        own={own}
+                                        onChange={(change) => rule(m.key, change)}
+                                    />
                                 </span>
                                 <Input
                                     aria-label={`Name for ${m.original}`}

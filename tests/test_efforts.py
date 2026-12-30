@@ -80,9 +80,8 @@ def test_levels_by_hand(client, strata):
     use(client, server)
     chat = client.new_chat(model="qwen4-small")
     client.send(chat, "hello")
-    assert (
-        model_of(client)["efforts"] == [] and level_sent(server) is None
-    )  # Nothing is asked of a model without levels.
+    assert model_of(client)["efforts"] == ["none"]  # Strata only tells that it can stop thinking.
+    assert level_sent(server) is None  # So nothing is asked by itself.
     rules = set_levels(client, ["low", "high", "ultra"])["rules"]
     assert rules == {"qwen4-small": {"efforts": ["low", "high", "ultra"]}}
     client.send(chat, "again")
@@ -93,9 +92,11 @@ def test_levels_by_hand(client, strata):
 
     server.app.state.strata.update(HERETIC)  # What an administrator wrote counts more.
     shown = client.call("GET", "/api/admin/settings")["models"][0]
-    assert shown["efforts"] == HERETIC["reasoning_options"][0]["values"]
+    assert shown["told"]["efforts"] == HERETIC["reasoning_options"][0]["values"]
     assert model_of(client)["efforts"] == ["low", "high", "ultra"]
-    assert set_levels(client, [])["rules"] == {}
+    assert set_levels(client, [])["rules"] == {"qwen4-small": {"efforts": []}}  # It has none, whatever the server says.
+    assert model_of(client)["efforts"] == [] and not model_of(client)["can_skip_thinking"]
+    client.call("PATCH", "/api/admin/settings", {"model_rules": {"qwen4-small": {}}})
     assert model_of(client)["efforts"] == ["none", "low", "high", "xhigh"]
     for wrong in ("high", ["High"], ["a b"], ["low", "low"], [1], [""]):
         client.call("PATCH", "/api/admin/settings", {"model_rules": {"x": {"efforts": wrong}}}, expect=400)
@@ -109,20 +110,41 @@ def test_choosing_it_on_the_page(page, client, strata):
     expect(box).to_be_visible()
     button = page.get_by_role("button", name="Reasoning effort")
     expect(page.get_by_role("button", name="Tool calls: Ask me")).to_be_visible()
-    expect(button).to_have_count(0)  # It has no levels yet.
+    expect(button).to_have_accessible_name("Reasoning effort: Usual")  # Only told that it can stop thinking.
 
     client.call("PATCH", "/api/settings", {"default_model": "qwen4-small"})
     page.keyboard.press("Control+Space")
     page.get_by_role("combobox").fill(">admin")
     page.keyboard.press("Enter")
-    page.get_by_role("button", name="Usual reasoning levels for Qwen 4 Small").click()
-    levels = page.get_by_label("Reasoning levels of Qwen 4 Small")
-    expect(levels).to_have_value("none, low, medium, high")
-    page.wait_for_timeout(300)
-    page.screenshot(path=SHOTS / "effort-admin.png")
-    levels.fill("None low, HIGH xhigh")
-    levels.press("Enter")
-    expect(levels).to_have_value("none, low, high, xhigh")
+    page.locator(".capabilities > summary").first.click()
+    levels = page.get_by_role("group", name="Reasoning levels of Qwen 4 Small")
+    for name in ("Extra high", "Low", "High"):
+        levels.get_by_role("button", name=name, exact=True).click()
+    expect(levels.get_by_role("button", name="High", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(levels.get_by_role("button", name="Medium")).to_have_attribute("aria-pressed", "false")
+    page.get_by_label("Qwen 4 Small sees images").select_option("no")
+    size = page.get_by_label("Context of Qwen 4 Small in tokens")
+    size.fill("32000")
+    size.press("Enter")
+    levels.get_by_label("Another reasoning level").fill("ultra")
+    levels.get_by_label("Another reasoning level").press("Enter")
+    levels.get_by_role("button", name="Ultra").click()  # Taken away again.
+    expect(levels.get_by_role("button", name="Ultra")).to_have_count(0)
+    expect(page.locator(".capabilities > summary").first).to_contain_text("32K")
+    levels.scroll_into_view_if_needed()
+    for scheme in ("light", "dark"):
+        for name, width in (("wide", 1300), ("phone", 390)):
+            page.emulate_media(color_scheme=scheme)
+            page.set_viewport_size({"width": width, "height": 850})
+            page.wait_for_timeout(250)
+            levels.scroll_into_view_if_needed()
+            page.screenshot(path=SHOTS / f"capabilities-{name}-{scheme}.png")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    known = model_of(client)
+    assert known["efforts"] == ["none", "low", "high", "xhigh"]
+    assert known["vision"] is False and known["context_length"] == 32000
+    assert known["told"] == {"vision": True, "context_length": 262144, "efforts": ["none"]}
     page.goto(client.base)
     page.reload()
     expect(button).to_have_accessible_name("Reasoning effort: High")
@@ -143,3 +165,19 @@ def test_choosing_it_on_the_page(page, client, strata):
     page.wait_for_timeout(400)
     page.screenshot(path=SHOTS / "effort-phone.png")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_other_capabilities_by_hand(client, strata):
+    server = strata()
+    use(client, server)
+    rule = {"vision": False, "context_length": 32000}
+    client.call("PATCH", "/api/admin/settings", {"model_rules": {"qwen4-small": rule}})
+    chat = client.new_chat(model="qwen4-small")
+    assert client.call("GET", f"/api/chats/{chat}/context")["context_length"] == 32000
+    assert model_of(client)["vision"] is False
+    shown = client.call("GET", "/api/admin/settings")
+    assert shown["models"][0]["told"]["vision"] is True and shown["rules"] == {"qwen4-small": rule}
+    client.call("PATCH", "/api/admin/settings", {"model_rules": {}})
+    assert model_of(client)["vision"] is True and model_of(client)["context_length"] == 262144
+    for wrong in ({"vision": "yes"}, {"vision": None}, {"context_length": 10}, {"context_length": True}):
+        client.call("PATCH", "/api/admin/settings", {"model_rules": {"x": wrong}}, expect=400)

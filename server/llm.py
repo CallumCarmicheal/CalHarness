@@ -30,6 +30,28 @@ SAMPLING_KEYS = {
 }
 
 
+def as_ruled(model: dict[str, Any], rule: dict[str, Any]) -> dict[str, Any]:
+    """A model as an administrator says it is. What they say nothing about is as the model server tells it, which `told` keeps."""
+    levels = model["efforts"]
+    if model["can_skip_thinking"] and efforts.NONE not in levels:
+        levels = [efforts.NONE, *levels]
+    told = {
+        "vision": model["vision"],
+        "context_length": model["context_length"],
+        "efforts": levels,
+    }
+    can = {k: rule.get(k, v) for k, v in told.items()}
+    return {
+        **model,
+        **can,
+        "can_skip_thinking": efforts.NONE in can["efforts"],
+        "name": rule.get("name") or model["name"],
+        "original": model["name"],
+        "off": bool(rule.get("off")),
+        "told": told,
+    }
+
+
 class LLM:
     def __init__(self) -> None:
         # Prompt processing can take minutes on a long chat, so only connecting has a short limit.
@@ -101,19 +123,7 @@ class LLM:
         """`every`: also those that are switched off."""
         found = await self._ask_models(url)
         self.keys = {m["id"]: m.get("key") or m["id"] for m in found}
-        return [
-            {
-                **m,
-                "name": rule.get("name") or m["name"],
-                "original": m["name"],
-                "off": bool(rule.get("off")),
-                "efforts": (levels := rule.get("efforts") or m["efforts"]),
-                "efforts_told": m["efforts"],
-                "can_skip_thinking": m["can_skip_thinking"] or efforts.NONE in levels,
-            }
-            for m in found
-            if not (rule := self.rule(m["id"])).get("off") or every
-        ]
+        return [as_ruled(m, rule) for m in found if not (rule := self.rule(m["id"])).get("off") or every]
 
     async def _ask_models(self, url: str) -> list[dict[str, Any]]:
         known = self._known(url)

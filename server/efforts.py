@@ -1,6 +1,6 @@
 """How long a model thinks before it answers: the levels it has, and which one a request asks for (`reasoning_effort`).
 
-Only some model servers tell the levels. For the others an administrator writes them down (`efforts` in `model_rules`), and that also counts
+Only some model servers tell the levels. For the others an administrator sets them (`efforts` in `model_rules`), and that also counts
 over what a server tells. A model without levels is asked for nothing, so all is as the model server does it.
 """
 

@@ -92,7 +92,7 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "reasoning_effort",
                 "Reasoning effort",
                 "choice",
-                "How long a model thinks before it answers. It counts for models that have this level, and the others use high, or do it their own way. /effort shows the levels of the model at hand. Where the model server does not tell them, an administrator can add them on the page, in the admin center.",
+                "How long a model thinks before it answers. It counts for models that have this level, and the others use high, or do it their own way. /effort shows the levels of the model at hand. Where the model server does not tell them, an administrator can set them on the page, in the admin center, under Models, Capabilities.",
                 {"of": {"": "High, where a model has it", **EFFORTS}},
             ),
             (

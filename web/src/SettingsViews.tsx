@@ -849,7 +849,7 @@ export function SettingsGroups({
                         {(value, save) => (
                             <Field
                                 label="Reasoning effort"
-                                hint="How long a model thinks before it answers. It counts for models that have this level, and the others use high, or do it their own way. The message box shows the levels of the model at hand. Where the model server does not tell them, an administrator can add them in the admin center, under Models."
+                                hint="How long a model thinks before it answers. It counts for models that have this level, and the others use high, or do it their own way. The message box shows the levels of the model at hand. Where the model server does not tell them, an administrator can set them in the admin center, under Models, Capabilities."
                             >
                                 <select value={value} onChange={(e) => save(e.target.value)}>
                                     <option value="">{EFFORT_USUAL}</option>

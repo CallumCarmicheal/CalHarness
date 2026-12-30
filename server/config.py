@@ -399,7 +399,7 @@ DEFAULT_SETTINGS = {
     "energy_price": 0.0,  # Per kWh. 0 shows no cost.
     "energy_currency": "",  # Such as EUR. Empty: as the browser's region.
     "setting_access": {},  # What users who are no administrators cannot change: "see" or "hidden", by setting.
-    "model_rules": {},  # By the key of a model: `name` it has here, `off` when nobody can use it, and its `efforts`.
+    "model_rules": {},  # By the key of a model: `name` it has here, `off` when nobody can use it, and what it can do, over what the model server tells: `vision`, `context_length`, `efforts`.
     "load_by": "admins",  # Who loads and unloads models: "admins" or "everyone".
 }
 

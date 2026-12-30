@@ -124,6 +124,12 @@ CHOICES = {
     "approval": ("ask", "auto"),
     "goal_check": ("model", "checked", "always"),
 }
+CAPABILITIES = (
+    "vision",
+    "context_length",
+    "efforts",
+)  # Of a model, where the model server does not tell them or is wrong.
+CONTEXT = (256, 10_000_000)
 SAMPLING_RANGES = {
     "temperature": (0, 2),
     "top_p": (0, 1),
@@ -612,18 +618,21 @@ class Api:
                 or len(rules) > 5000
                 or not all(
                     isinstance(r, dict)
-                    and not r.keys() - {"name", "off", "sensitive", "efforts"}
+                    and not r.keys() - {"name", "off", "sensitive", *CAPABILITIES}
                     and isinstance(r.get("name", ""), str)
                     and len(r.get("name", "")) <= 100
                     and isinstance(r.get("off", False), bool)
                     and isinstance(r.get("sensitive", False), bool)
                     and (given := r.get("efforts", [])) == efforts.tidy(given)
+                    and isinstance(r.get("vision", False), bool)
+                    and type(size := r.get("context_length", CONTEXT[0])) is int
+                    and CONTEXT[0] <= size <= CONTEXT[1]
                     for r in rules.values()
                 )
             ):
                 raise HTTPException(
                     400,
-                    "model_rules has a name of up to 100 characters for a model, whether it is off, whether it may judge what is sensitive, and its reasoning levels, such as low and high, in small letters",
+                    "model_rules has a name of up to 100 characters for a model, whether it is off, whether it may judge what is sensitive, whether it sees images, its context_length in tokens, and its reasoning levels, such as low and high, in small letters",
                 )
             body["model_rules"] = {
                 id: kept
@@ -633,7 +642,7 @@ class Api:
                         **({"name": n} if (n := " ".join(r.get("name", "").split())) else {}),
                         **({"off": True} if r.get("off") else {}),
                         **({"sensitive": True} if r.get("sensitive") else {}),
-                        **({"efforts": r["efforts"]} if r.get("efforts") else {}),
+                        **{k: r[k] for k in CAPABILITIES if k in r},
                     }
                 )
             }
@@ -648,7 +657,7 @@ class Api:
             settings,
         )
         if "model_rules" in values:
-            self.agent.models_of = ""  # The next request asks for the models again, with their new levels.
+            self.agent.models_of = ""  # The next request asks for the models again.
         if "auto_update" in values:
             background = asyncio.create_task(self.updates.by_itself())
             self.updating.add(background)
@@ -705,7 +714,7 @@ class Api:
                         "key": m.get("key") or m["id"],
                         "original": m["original"],
                         "loaded": m["loaded"],
-                        "efforts": m["efforts_told"],
+                        "told": m["told"],
                     }
                     for m in {m.get("key") or m["id"]: m for m in models}.values()
                 ],
