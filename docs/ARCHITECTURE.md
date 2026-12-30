@@ -521,6 +521,7 @@ among the messages that are sent. So a memory shows up there by itself once its 
 - **`#lib:<id>` and `#kb:<id>`** stand in the stored text of a message. `web/src/named.ts` shows the name in its place, in the message box as well (`show`, `hide`), so a new name or place changes nothing. `library_tags.parts`
   adds what each names when the message is sent: a text or a picture as with the paperclip, a folder or a Knowledge Base as a word on where to look. Only the owner of the Library can name things in it, and the server checks that.
   A file that is named and still in the request goes along only once.
+  A `#` alone lists the prefixes that have something in them (`prefixes` in `web/src/tags.ts` and `tui/named.py`), and choosing one lists what it holds.
 - **How a picture was made** is kept beside it (`library_items.made`, JSON from `_facts`): its prompt, seed, preset and the rest, and `partial`. It stays when the chat is deleted. `how_made` says it to the model.
 - **Files of messages** are entered when the message is saved (`adopt`), under the id of the message part. The message keeps its own copy, so what was sent
   never changes when the item is edited. Older chats were taken in once (`library_filled`). Chats that are not saved leave nothing here.

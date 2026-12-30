@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { Named } from "./named";
 import { cutTags, findMade, madeIn, nameOf, picturesIn, readTag, type Made } from "./tags";
 
 const made = (tag: string, label: string, images = ["/a"]): Made => ({
@@ -37,7 +38,8 @@ test("what fits while it is written", () => {
         "img:1"
     ]);
 
-    expect(names("#")).toEqual(["forge:sea-1.1", "forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);
+    expect(names("#f")).toEqual(["forge:sea-1.1", "forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);
+    expect(names("#forge:")).toEqual(names("#f"));
     expect(names("like #forge:f")).toEqual(["forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);
     expect(names("(#sno")).toEqual(["forge:fox-2.1", "forge:fox-2.2", "forge:fox-1.1"]);
     expect(names("#forge:fox-2.")).toEqual(["forge:fox-2.1", "forge:fox-2.2"]);
@@ -45,6 +47,34 @@ test("what fits while it is written", () => {
     for (const none of ["# ", "#include", "a#", "#forge:sea-1.1", "#forge:sea-1.1 ", "#123", "C#"]) {
         expect(names(none)).toBeUndefined();
     }
+});
+
+test("a # alone says what each prefix names", () => {
+    const file = {
+        id: "a",
+        path: "a.md",
+        name: "a.md",
+        kind: "text",
+        url: null,
+        size: 1,
+        updated_at: 1,
+        base: false
+    } as const;
+
+    const read = (made: Made[], named: Named[]) => readTag("see #", 5, made, named);
+
+    expect(read(all, [file])?.items.map((i) => [i.tag, i.label])).toEqual([
+        ["forge:", "pictures made with Forge"],
+        ["lib:", "files of the Library"]
+    ]);
+
+    expect(read([], [{ ...file, base: true }])).toMatchObject({
+        prefixes: true,
+        items: [{ tag: "lib:" }, { tag: "kb:" }]
+    });
+
+    expect(read([made("img:1", "car.png")], [])?.items.map((i) => i.tag)).toEqual(["img:"]);
+    expect(read([], [])).toBeNull();
 });
 
 test("pictures the user attached", () => {

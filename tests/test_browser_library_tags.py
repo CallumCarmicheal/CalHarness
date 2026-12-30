@@ -31,8 +31,27 @@ def test_naming_files(page, client):
     page.keyboard.press("Control+z")
     expect(box).to_have_value("Compare #lib:Plan for May.md ")
     page.keyboard.press("Control+y")
+    # A # alone says what each prefix names, and choosing one lists what it has.
+    page.keyboard.type("and #")
+    line = page.get_by_role("listbox", name="What a # can name")
+    expect(line.get_by_role("option")).to_have_text(
+        ["#lib: files of the Library", "#kb: Knowledge Bases and what is in them"]
+    )
+    for name, width in (("wide", 1600), ("phone", 390)):
+        for scheme in ("light", "dark"):
+            page.set_viewport_size({"width": width, "height": 950 if width > 1000 else 800})
+            page.emulate_media(color_scheme=scheme)
+            page.screenshot(path=SHOTS / f"tags-prefixes-{name}-{scheme}.png")
+    page.emulate_media(color_scheme="light")
+    page.set_viewport_size({"width": 1600, "height": 950})
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(box).to_have_value("Compare #lib:Plan for May.md #kb:guides and #kb:")
+    expect(page.get_by_role("listbox", name="What can be named").get_by_role("option")).to_have_count(2)
+    for _ in "#kb:":
+        page.keyboard.press("Backspace")
     # The # list has them too.
-    page.keyboard.type("and #lib:se")
+    page.keyboard.type("#lib:se")
     expect(page.get_by_role("listbox", name="What can be named").get_by_role("option")).to_have_count(1)
     page.screenshot(path=SHOTS / "tags-list.png")
     page.keyboard.press("Enter")

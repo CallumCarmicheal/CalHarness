@@ -96,8 +96,22 @@ def made_in(path: list[Message]) -> list[dict[str, Any]]:
     return out
 
 
+def prefixes(made: list[dict[str, Any]], items: list[Item]) -> list[tuple[str, str, str]]:
+    """What can stand after a `#`, and what each names. Only those with something in them."""
+    kinds = list(dict.fromkeys(m["tag"].partition(":")[0] for m in made))
+    return [
+        *([("img:", "Pictures you attached", "")] if "img" in kinds else []),
+        *((f"{k}:", f"Pictures made with {k.capitalize()}", "") for k in kinds if k != "img" and k not in KINDS),
+        *([("lib:", "Files of the Library", "")] if items else []),
+        *([("kb:", "Knowledge Bases and what is in them", "")] if any(i["base"] for i in items) else []),
+    ]
+
+
 def fitting(word: str, made: list[dict[str, Any]], items: list[Item]) -> list[tuple[str, str, str]]:
-    """What fits to the letters after a `#`: what is written, its name, and a word about it. Pictures first, the newest on top."""
+    """What fits to the letters after a `#`: what is written, its name, and a word about it. Pictures first, the newest on top.
+    After a `#` alone these are the prefixes."""
+    if not word:
+        return prefixes(made, items)
     wanted = word.lower()
     prefix, colon, rest = wanted.partition(":")
     if not colon:

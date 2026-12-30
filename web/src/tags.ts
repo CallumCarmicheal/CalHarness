@@ -184,13 +184,34 @@ export interface Choice {
 
 const KINDS: Record<string, "lib" | "kb"> = { lib: "lib", library: "lib", kb: "kb", knowledge: "kb" };
 
-/** The tag that is being written before the cursor, and what fits it, newest first. */
+/** What can stand after a `#`, and what each names. Only those with something in them. */
+function prefixes(all: Made[], named: Named[]): Choice[] {
+    const plugins = [...new Set(all.map((m) => m.tag.split(":")[0]))].filter((k) => k !== "img" && !KINDS[k]);
+
+    const kinds: [string, string, IconName, boolean][] = [
+        ["img", "pictures you attached", "picture", all.some((m) => m.tag.startsWith("img:"))],
+        ...plugins.map((k): [string, string, IconName, boolean] => [
+            k,
+            `pictures made with ${k[0].toUpperCase()}${k.slice(1)}`,
+            "picture",
+            true
+        ]),
+        ["lib", "files of the Library", "text", named.length > 0],
+        ["kb", "Knowledge Bases and what is in them", "book", named.some((i) => i.base)]
+    ];
+
+    return kinds
+        .filter(([, , , any]) => any)
+        .map(([kind, label, icon]) => ({ key: kind, tag: `${kind}:`, label, note: "", image: null, icon }));
+}
+
+/** The tag that is being written before the cursor, and what fits it, newest first. After a `#` alone these are the `prefixes`. */
 export function readTag(
     text: string,
     cursor: number,
     all: Made[],
     named: Named[] = []
-): { from: number; items: Choice[] } | null {
+): { from: number; items: Choice[]; prefixes?: boolean } | null {
     const word = text.slice(0, cursor).match(/(?:^|[\s([“"'])#([\p{L}\p{N}_:./-]*)$/u);
 
     if (!word || /^[\p{L}\p{N}_:./-]/u.test(text.slice(cursor))) {
@@ -199,6 +220,12 @@ export function readTag(
 
     const wanted = word[1].toLowerCase();
     const from = cursor - word[1].length - 1;
+
+    if (!wanted) {
+        const items = prefixes(all, named);
+
+        return items.length ? { from, items, prefixes: true } : null;
+    }
 
     const [prefix, rest] = wanted.includes(":")
         ? [wanted.slice(0, wanted.indexOf(":")).replace(/^image$/, "img"), wanted.slice(wanted.indexOf(":") + 1)]

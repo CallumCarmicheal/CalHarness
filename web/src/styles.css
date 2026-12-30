@@ -1724,6 +1724,11 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .composer-tags { position: absolute; inset: 0; padding: 5px 9px 9px; overflow: hidden; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
 .composer-tags mark { border-radius: 4px; background: color-mix(in oklab, var(--accent) 22%, transparent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 22%, transparent); color: transparent; }
 .slash-list.tag-list [role="option"] { align-items: center; padding-block: 4px; }
+.slash-list.tag-prefixes { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--muted); font-size: 0.8rem; }
+.slash-list.tag-prefixes [role="option"] { align-items: center; gap: 7px; padding: 4px 9px; }
+.slash-list.tag-prefixes [aria-selected="true"] { color: var(--text); }
+.slash-list.tag-prefixes kbd { display: inline; margin: 0; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; color: var(--accent); font: 0.78rem/1.6 var(--font); }
+.slash-list.tag-prefixes > p { padding: 4px 9px; }
 .tag-list img { flex: none; width: 34px; height: 34px; border-radius: 5px; object-fit: cover; }
 .tag-list [role="option"] > svg { width: 34px; }
 .tag-chip { display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--accent) 14%, transparent); color: inherit; font-size: 0.93em; line-height: 1.4; vertical-align: middle; translate: 0 -1px; }

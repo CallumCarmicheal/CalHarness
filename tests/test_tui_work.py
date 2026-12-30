@@ -73,9 +73,10 @@ def test_names_go_there_and_back():
         "12", [], items
     ) == []
     made = [{"tag": "forge:fox.1", "label": "Fox"}, {"tag": "img:2", "label": "Photo"}]
-    assert [f[0] for f in named.fitting("", made, [])] == ["img:2", "forge:fox.1"] and [
+    assert [f[0] for f in named.fitting("", made, [])] == ["img:", "forge:"] and [
         f[0] for f in named.fitting("forge:", made, items)
     ] == ["forge:fox.1"]
+    assert [f[0] for f in named.fitting("", [], items)] == ["lib:", "kb:"] and named.fitting("", [], []) == []
 
 
 def test_a_plan_as_text():

@@ -671,7 +671,11 @@ export function Composer({
     }, [tagChosen?.key]);
 
     const pickTag = (m: Choice) =>
-        write.current(tagging!.from, cursor, `#${m.tag}${/^\s/.test(typed.slice(cursor)) ? "" : " "}`);
+        write.current(
+            tagging!.from,
+            cursor,
+            `#${m.tag}${tagging!.prefixes || /^\s/.test(typed.slice(cursor)) ? "" : " "}`
+        );
 
     // --- slash commands ---
     const [at, setAt] = useState(0);
@@ -949,7 +953,25 @@ export function Composer({
                     )}
                 </div>
             )}
-            {tagging && (
+            {tagging?.prefixes && (
+                <div className="slash-list tag-prefixes" role="listbox" aria-label="What a # can name">
+                    {tagging.items.map((m, i) => (
+                        <div
+                            key={m.key}
+                            id={m.key === tagChosen?.key ? "tag-at" : undefined}
+                            role="option"
+                            aria-selected={m.key === tagChosen?.key}
+                            onPointerMove={() => m.key !== tagChosen?.key && setTagAt(i)}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => pickTag(m)}
+                        >
+                            <kbd>#{m.tag}</kbd> {m.label}
+                        </div>
+                    ))}
+                    <p>or type a name</p>
+                </div>
+            )}
+            {tagging && !tagging.prefixes && (
                 <div className="slash-list tag-list" id="tag-list" role="listbox" aria-label="What can be named">
                     {tagging.items.map((m, i) => (
                         <div

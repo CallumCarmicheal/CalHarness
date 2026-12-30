@@ -746,7 +746,7 @@ class Acting(App[int]):
             if self.library_of[0] != self.workspace_id or time.monotonic() - self.library_of[1] > 60:
                 self.names_for_box()
             return m.start(1) - 1, [
-                Command(f"tag {tag}", "", f"#{tag}", hint=f"{label}  {what}", insert=f"#{tag}")
+                Command(f"tag {tag}", "", f"#{tag}", hint=f"{label}  {what}".strip(), insert=f"#{tag}")
                 for tag, label, what in named.fitting(m[1], named.made_in(self.chat.path), self.library)
             ]
         if (m := local.TYPED.search(line)) and not re.match(r"[^\s)\]\"'”’,;]", after):
@@ -763,6 +763,8 @@ class Acting(App[int]):
 
     def completed(self: Any, c: Command) -> str:
         """What is written for it. A folder goes on, so that something in it can be chosen."""
+        if c.id.startswith("tag ") and c.insert.endswith(":"):
+            return c.insert  # Only a prefix. What it holds is listed next.
         if c.id.startswith("file "):
             if c.title.endswith("/"):
                 return c.insert.removesuffix('"')

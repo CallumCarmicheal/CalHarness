@@ -265,7 +265,8 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 
 - [ ] In this order: `#attachment:`, then `#prompt:`, `#msg:` and `#file:`, then the rest.
 - [ ] The long and the short form are the same and turn into one chip. A prefix has one meaning only: `#file:` is always the disk, `#attachment:` always this chat, `#lib:` always the Library.
-- [ ] A kind with nothing in it is not listed, such as `#forge:` in a chat without pictures from it. `/` does something, `#` names something: no command becomes a tag.
+- [x] A `#` alone shows a line with each prefix and what it names, in place of the newest things (30 Dec 2026). A kind with nothing in it is not listed, such as `#forge:` in a chat without pictures from it.
+- [ ] `/` does something, `#` names something: no command becomes a tag.
 - [ ] A source says itself what can be tagged (`prefixes`, `find(text)`, `resolve(id)`), like `in_chat` today, so that tool sources and plugins can add theirs.
 - [ ] **A small `#` in the corner of everything attached** (asked for on 26 Dec 2026): pictures and texts in a message, in the message box, in "Generated" and in the Library. A press puts its id in the message being written,
       so nothing has to be uploaded or attached again. One rule for every kind: the id alone goes along while the model still has the thing, and the thing itself goes along again once it is compacted, left out or hidden, as with `#forge:` today.
