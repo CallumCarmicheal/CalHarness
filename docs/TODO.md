@@ -281,12 +281,13 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 ### A quicker test suite (asked for on 29 Dec 2026)
 - [ ] The 11 groups run at once but are split by the size of the files: on 29 Dec 2026 the quickest took 2 minutes and the slowest 9 and a half. Split them by how long each file took the last time, and cut the longest files in two. Memory was at 87 %, so more groups at once is not the way.
 
-### The order of the queue of pictures (asked for on 30 Dec 2026)
-So the user can change at will when, or in which order, pictures are made.
-- [ ] First look it up: whether Forge's API can move, hold or take out a waiting picture, in its source and online, also for what extensions add, such as a scheduler. Today every picture is sent to Forge at once and waits there, and one that is stopped while it waits is only stopped once its turn comes.
-- [ ] If it cannot: CalHarness keeps the queue itself and sends the next picture only when the one before is done. Then the order is ours, and a waiting picture can be taken out at once. To look out for: the short gap between two pictures, a queue that lasts over a restart, several users, and pictures that someone started in Forge itself.
-- [ ] **An optional extension of our own for Forge** (decided by the user on 30 Dec 2026): it adds addresses to its API that move, hold and take out what waits, also for pictures started in Forge itself. CalHarness notices by itself whether it is there, as it tells Strata from LM Studio, and then offers more. Without it everything works as today. Keeping it working with new versions of Forge is no reason against it.
-- [ ] In "Generated": drag a waiting line, "Make this one next" and "To the end" in its menu, and pausing the queue. The same in the terminal, by key and by mouse.
+### The order of the queue of pictures (asked for on 30 Dec 2026, built on the page)
+CalHarness keeps the queue itself and sends Forge one picture at a time, see ARCHITECTURE. What is left:
+- [ ] The terminal: move, hold back and see when each is done, by key and by mouse.
+- [ ] Try it with the real Forge, also with a picture started in Forge itself in between.
+- [ ] After a restart CalHarness offers to go on with what was waiting, but not in the order the user gave it.
+- [ ] **An optional extension of our own for Forge** (decided by the user on 30 Dec 2026), now only for pictures that are started in Forge itself: its queue is a plain first-in, first-out lock (`modules/fifo_lock.py`), and its API only lists the ids that wait
+  (`GET /internal/pending-tasks`) and stops the current one. The extension adds addresses that move, hold and take out what waits. CalHarness notices by itself whether it is there. Without it everything works as today. Keeping it working with new versions of Forge is no reason against it.
 
 ### Tries with the real Forge
 - [ ] `scripts/dev/try_forge.py` uses the helpers of the tests, whose guard now keeps it from the real Forge. Start the app without them, as `readme_live.py` does. The guard stays as it is.
@@ -353,11 +354,12 @@ The repository will be https://github.com/CallumCarmicheal/CalHarness.git. The v
 - [ ] Tests use a stand-in for GitHub, never the real one.
 - [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
 
-### The list of chats: wider, and "Go into" (asked for on 30 Dec 2026)
-For places several folders deep, where the names have no room left.
-- [ ] Drag the right edge of the left panel to make it wider. **Its least width is that of today.** The width is remembered in the browser, a double click gives today's back, and it works with the keyboard. On a phone it stays as it is.
-- [ ] **"Go into"** in the menu of a folder and a mount: the list shows it as the top level, with what is in it from the left edge on. A line at the top says where one is and leads back, one level up or all the way. A new chat and a new folder made there go into it. A chat opened from elsewhere, such as from the search, leads out of it.
-- [ ] The same "Go into" in the terminal, by key and by mouse.
+### The mark of sub-agents in the list of chats (asked for on 30 Dec 2026)
+- [ ] The robot with the number of sub-agents goes to the right side of the row, so that all titles begin at the same place. On the left it takes the room that the turning circle of a running chat needs.
+- [ ] It looks right for loose chats, but is out of line in a mount, two folders deep. Look at that depth, with a chat that is running and one that is not, and with its sub-agents shown.
+
+### "Go into" in the terminal (the page has it since 30 Dec 2026)
+- [ ] "Go into" a folder or a mount in the list of chats of the terminal, by key and by mouse.
 
 ### "Lock": what is left of it (built on 30 Dec 2026)
 - [ ] "Lock" in the terminal, which is a session of its own.

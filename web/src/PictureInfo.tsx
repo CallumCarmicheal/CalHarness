@@ -1,3 +1,4 @@
+import { timeTaken } from "./lasts";
 import { useState, type ReactNode } from "react";
 import { weight, type FileBehind } from "./compress";
 import type { GalleryItem } from "./gallery";
@@ -169,8 +170,8 @@ export function PictureInfo({
                         ))}
                         {!!seconds && (
                             <div>
-                                <dt>Time</dt>
-                                <dd>{seconds} s</dd>
+                                <dt>Time taken</dt>
+                                <dd>{timeTaken(seconds)}</dd>
                             </div>
                         )}
                     </dl>

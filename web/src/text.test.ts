@@ -144,6 +144,12 @@ it("reads code between three quotes as one string", () => {
     expect(withPlainStrings('a = Input("x", "", "")')).toBe('a = Input("x", "", "")');
 });
 
+it("a name with a hyphen is one name, and not a subtraction", () => {
+    const code = 'root = Card([solo-bed, c])\nsolo-bed = Text("solo-bed")\nc = Text(solo-tax)';
+
+    expect(withPlainStrings(code)).toBe('root = Card([solo_bed, c])\nsolo_bed = Text("solo-bed")\nc = Text(solo-tax)');
+});
+
 it.each(strings)("reads the string %j as it is meant", (written, means) => {
     const component = (name: string) => ({ properties: { [name]: {} }, required: [name] });
     const parser = createParser({ $defs: { Card: component("children"), Text: component("text") } } as never, "Card");

@@ -1,4 +1,4 @@
-/** The edge of a panel at the right, to pull it wider with the mouse or the arrow keys. It stands first in the panel. */
+/** The edge of a panel, to pull it wider with the mouse or the arrow keys. */
 export function WidthHandle({
     label,
     value,
@@ -6,7 +6,9 @@ export function WidthHandle({
     max,
     step,
     widthAt,
-    onResize
+    onResize,
+    left = false,
+    onReset
 }: {
     label: string;
     value: number;
@@ -17,6 +19,10 @@ export function WidthHandle({
     /** The width when the edge is at this place in the window. */
     widthAt: (x: number, panel: HTMLElement) => number;
     onResize: (width: number) => void;
+    /** The panel is at the left of the window, so its edge moves the other way. */
+    left?: boolean;
+    /** By a double click. */
+    onReset?: () => void;
 }) {
     return (
         <div
@@ -27,6 +33,7 @@ export function WidthHandle({
             aria-valuemax={max}
             aria-valuenow={value}
             tabIndex={0}
+            onDoubleClick={onReset}
             onPointerDown={(e) => {
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
@@ -37,7 +44,8 @@ export function WidthHandle({
                 }
             }}
             onKeyDown={(e) => {
-                const by = { ArrowLeft: step, ArrowRight: -step }[e.key];
+                const wider = left ? step : -step;
+                const by = { ArrowLeft: -wider, ArrowRight: wider }[e.key];
 
                 if (by) {
                     e.preventDefault();

@@ -71,6 +71,7 @@ A setting of the type `list` holds entries the user makes, each with a name and 
   `"chat": true` offers a setting only in the settings of a single chat, never for all. It works for every type but `list`.
 - An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
 - `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. On the first of a group of ordinary settings it does the same, and the group is open where a single chat gets its own values. A bar needs `default` to show where it stands.
+- `"key": "give_up"` with the type `number` says after how many minutes the app stops waiting for a job of the plugin. 0 waits for as long as it takes. Without it that is one hour.
 - `"key": "library_folder"` with the type `text` says where the pictures of the plugin go in the Library, such as `Forge/{chat}-{slug}`. The app fills in `{chat}`, `{slug}`, `{mount}` and `{folder}`. Without it they go in a folder with the id of the plugin.
 - `"limit": 256` is the most letters of a `text` or `long`, counted below the box, and `"rows": 12` makes the box of a `long` taller. Both work in lists.
 - `colours` of the list gives groups a dot in a colour: `"colours": {"Model": "#a855f7"}`.
@@ -176,6 +177,10 @@ async def run(job: Job) -> Result:
   raising `Stopped` or with what is finished.
 - `job.tell(share=0.4, note="about 12 s left", picture="data:image/jpeg;base64,…")` says how far a long job is. All three are optional. It is kept in memory only.
   But if the job is stopped or fails, the last `picture` stays as one that is not finished. `job.tell(data={"Seed": 42})` gives it its facts, so say them at the start.
+- `"one_at_a_time": true` in plugin.json is for a program that does one thing at a time, like Forge. The app then keeps the queue: `run` is only called when the job before is done, and the user can change the order and hold it back.
+  If the program is busy with something of somebody else, say so with `job.tell(note="Waiting for Forge", queued=True)`. The time until then does not count as time that the job took.
+- `def profile(job) -> tuple[what, rounds]` in plugin.py says what a job is like, for the time it will probably take. `what` is anything that JSON can hold: jobs with the same `what` take about as long. `rounds` is how often it is done in one go,
+  such as 4 pictures. Without `profile` nothing is estimated.
 - Raise `PluginError` for problems worth reading. Other errors are logged and shown as a general failure.
 - `run` must be async. Use `asyncio.to_thread` for slow blocking work, or the whole server waits. A job may take an hour.
 

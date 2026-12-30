@@ -242,6 +242,82 @@ def test_closing_the_app_ends_a_job(forged, start_app):
     assert extra["status"] == "error" and "closed" in extra["note"]
 
 
+def test_pictures_go_to_forge_one_at_a_time(forged, forge):
+    state = forge.app.state
+    while state.now:
+        time.sleep(0.02)
+    chat, message = reply_with(forged, "Here")
+    made = lambda: forged.call("GET", f"/api/chats/{chat}/made")  # noqa: E731
+    line = lambda: [e["id"] for e in sorted(made()["items"], key=lambda e: e.get("turn", 99)) if "turn" in e]  # noqa: E731
+    start(forged, message, "a quick one")  # So that there is something to go by.
+    settled(forged, chat, message)
+    first = start(forged, message, "endless a")["extra"]
+    b, c, d = (start(forged, message, f"tower {n}")["extra"] for n in "bcd")
+    while not state.now:
+        time.sleep(0.02)
+    assert line() == [first, b, c, d] and state.waiting == []  # Forge has only the first.
+    e = next(e for e in made()["items"] if e["id"] == b)
+    assert e["takes"]["of"] == 1 and "rough" not in e["takes"] and e["ends"]
+    assert forged.call("GET", f"/api/messages/{message}/progress")[c]["note"] == "Waiting, 2 before it"
+    forged.call("POST", "/api/made/move", {"id": d, "before": ""})
+    forged.call("POST", "/api/made/move", {"id": b, "before": None})
+    assert line() == [first, d, c, b]
+    forged.call("POST", "/api/made/move", {"id": b, "before": c})
+    assert line() == [first, d, b, c]
+    forged.call("POST", "/api/made/move", {"id": first, "before": None}, expect=409)
+    forged.call("POST", f"/api/messages/{message}/extras/{b}/stop")  # Gone at once.
+    deadline = time.time() + 5
+    while line() != [first, d, c]:
+        assert time.time() < deadline
+        time.sleep(0.02)
+    # Held back, the one at work goes on, and nothing follows it.
+    forged.call("POST", "/api/made/pause", {"paused": True})
+    assert made()["paused"] and all(not x["ends"] for x in made()["items"] if x["id"] in (c, d))
+    sent = len(state.requests)
+    forged.call("POST", f"/api/messages/{message}/extras/{first}/stop")
+    while first in line():
+        time.sleep(0.02)
+    time.sleep(0.2)
+    assert len(state.requests) == sent and line() == [d, c]
+    forged.call("POST", "/api/made/pause", {"paused": False})
+    while line():
+        time.sleep(0.02)
+    assert [r["prompt"].split()[-1] for r in state.requests[sent:]] == ["d", "c"]
+
+
+def test_time_behind_somebody_else_does_not_count(forged, forge):
+    state = forge.app.state
+    while state.now:
+        time.sleep(0.02)
+    chat, message = reply_with(forged, "Here")
+    state.busy = True
+    try:
+        start(forged, message, "tower")
+        time.sleep(2.3)
+    finally:
+        state.busy = False
+    assert settled(forged, chat, message)["seconds"] < 1.6
+
+
+def test_how_long_a_picture_is_waited_for(forged):
+    given = json.loads((Path(__file__).parents[1] / "plugins" / "forge" / "plugin.json").read_text("utf-8"))["settings"]
+    assert next(s for s in given if s["key"] == "give_up")["default"] == 0  # As long as it takes.
+    chat, message = reply_with(forged, "Here")
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"give_up": 0.01}})
+    begun = start(forged, message, "slow tower")
+    deadline = time.time() + 8
+    while (extra := forged.message(chat, message)["extras"][0])["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.03)
+    assert extra["id"] == begun["extra"] and "more than 0.01 minutes" in extra["note"]
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"give_up": 0}})
+    start(forged, message, "slow tower")
+    while (extra := forged.message(chat, message)["extras"][-1])["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.03)
+    assert extra["status"] == "done"
+
+
 def test_own_plugins(client, tmp_path):
     def write(name, manifest, code="async def run(job): pass"):
         folder = tmp_path / "plugins" / name
@@ -831,19 +907,20 @@ def test_what_was_waiting_at_a_close_is_made_again(forged, forge, start_app):
     chat, message = reply_with(forged, "Here")
     for name in ("very slow a", "very slow b", "very slow c"):
         start(forged, message, name)
-    until(lambda: len(forge.app.state.requests) == 3)
-    forged.served.stop()  # Forge goes on with all three.
+    until(lambda: len(forge.app.state.requests) == 1)
+    forged.served.stop()  # Forge goes on with the one it has.
     app, old = start_app(), [r["force_task_id"] for r in forge.app.state.requests]
     items = app.call("GET", "/api/unfinished")["items"]
     assert len(items) == 3 and {i["chat_id"] for i in items} == {chat}
     app.call("POST", "/api/unfinished", {"run": "yes"}, expect=400)
     assert app.call("POST", "/api/unfinished", {"run": True}) == {"begun": 3, "problem": ""}
     assert app.call("GET", "/api/unfinished")["items"] == []
-    until(lambda: len(forge.app.state.requests) == 6)
-    # The old ones are taken back as soon as each has its turn, and only they are.
+    # The old one is taken back, and only that.
     until(lambda: set(old) <= set(forge.app.state.interrupts), 25)
-    assert not {r["force_task_id"] for r in forge.app.state.requests[3:]} & {*old, *forge.app.state.interrupts}
-    until(lambda: all(e["status"] == "done" for e in app.message(chat, message)["extras"]), 30)
+    until(lambda: all(e["status"] == "done" for e in app.message(chat, message)["extras"]), 40)
+    new = forge.app.state.requests[1:]
+    assert sorted(r["prompt"].split()[-1] for r in new) == ["a", "b", "c"]
+    assert not {r["force_task_id"] for r in new} & {*old, *forge.app.state.interrupts}
 
 
 def test_what_an_older_version_cut_off_is_offered_once(forged, start_app, tmp_path):

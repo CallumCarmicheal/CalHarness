@@ -283,6 +283,19 @@ def _plain_strings(code: str) -> str:
     return _repaired(plain)
 
 
+def _plain_names(code: str) -> str:
+    """`solo-bed` would be "solo minus bed". What the block defines by such a name gets one without hyphens, everywhere but in strings."""
+    names = set(re.findall(r"^[ \t]*([A-Za-z_]\w*(?:-\w+)+)[ \t]*=(?!=)", code, re.M | re.A))
+    if not names:
+        return code
+    return re.sub(
+        r'"(?:[^"\\]|\\.)*(?:"|\Z)|[A-Za-z_]\w*(?:-\w+)+',
+        lambda m: m[0].replace("-", "_") if m[0] in names else m[0],
+        code,
+        flags=re.S | re.A,
+    )
+
+
 def _icons(code: str) -> str:
     """The name of an icon alone becomes Icon("name")."""
     open_: list[list[int]] = []
@@ -829,7 +842,7 @@ def read(code: str, done: bool = True) -> Reply:
     try:
         if len(code) > LONGEST:
             raise TooMuch("The block is too long to be shown here.")
-        text, whole = _closed(_without_comments(_icons(_plain_strings(clean(code)))))
+        text, whole = _closed(_without_comments(_icons(_plain_names(_plain_strings(clean(code))))))
         lines = {name: _Expression(words).read() for name, words in _lines(_words(text)).items()}
         b = _Builder(lines, not whole)
         entry = (

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from .test_browser import SHOTS, browser, expect, page
 from .test_browser_look import view as open_view
 from .test_browser_plugin_ui import forge_on
@@ -55,6 +57,37 @@ def test_a_long_queue_is_slim_and_hides_nothing(page, client, forge_on, forge):
     view.locator(".page").evaluate("e => e.scrollTo(0, 0)")
     queue.get_by_role("button", name="Show fewer").click()
 
+    # When each is done, by how long others took. The user says which is next, and holds them back.
+    rows = queue.get_by_role("listitem")
+
+    def line() -> list[str]:
+        items = client.call("GET", f"/api/chats/{chat}/made")["items"]
+        return [e["id"] for e in sorted(items, key=lambda e: e.get("turn", 99)) if e.get("turn")]
+
+    was = line()
+    expect(rows.first.locator("time")).to_have_text(re.compile(r"\d+:\d\d"))
+    expect(queue.locator("header")).to_contain_text("All done about")
+    rows.nth(3).click(button="right")
+    page.screenshot(path=SHOTS / "generated-menu.png")
+    page.get_by_role("menuitem", name="Make this one next").click()
+    until(lambda: line()[:4] == [was[3], was[0], was[1], was[2]])
+    page.wait_for_timeout(400)  # The page has asked again.
+    rows.first.drag_to(rows.nth(2))  # By any part of it, or by its handle.
+    until(lambda: line()[:4] == [was[0], was[1], was[3], was[2]])
+    page.wait_for_timeout(400)
+    rows.nth(2).locator(".grip").drag_to(rows.first)
+    until(lambda: line()[:4] == [was[3], was[0], was[1], was[2]])
+    page.wait_for_timeout(400)
+    rows.nth(2).get_by_role("button", name="Stop").drag_to(rows.first)  # Not by its buttons.
+    page.wait_for_timeout(400)
+    assert line()[:4] == [was[3], was[0], was[1], was[2]]
+    queue.get_by_role("button", name="Hold back what waits").click()
+    expect(queue.locator("header")).to_contain_text("Paused")
+    expect(rows.first.locator("time")).to_have_count(0)
+    shoot(page, "paused")
+    queue.get_by_role("button", name="Go on with what waits").click()
+    expect(queue.locator("header")).to_contain_text("All done about")
+
     # One that waits is taken out, and the large one stays as tall for the next.
     row = queue.get_by_role("listitem").first
     row.get_by_role("button", name="Stop").click()
@@ -65,6 +98,11 @@ def test_a_long_queue_is_slim_and_hides_nothing(page, client, forge_on, forge):
 
     view.get_by_role("radio", name="Workspace").click()
     expect(queue.get_by_role("listitem").first).to_contain_text("Lighthouses")
+    shoot(page, "workspace")
+    page.goto(f"{client.base}/#/")
+    expect(page).not_to_have_url(re.compile(chat))
+    queue.get_by_role("button", name="Go to the reply in its chat").first.click()
+    expect(page).to_have_url(re.compile(chat))
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(400)
     if not view.is_visible():

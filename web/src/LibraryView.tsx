@@ -1,4 +1,5 @@
 import { useUnsaved } from "./restarts";
+import { timeTaken } from "./lasts";
 import { roughly, shareOf, tokensOf, weightOf } from "./tokens";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, api as everywhere } from "./api";
@@ -1672,6 +1673,7 @@ function ItemPage({
                 {sizeOf(shown)}
                 {item.compressed && ", compressed"} · <Tokens tokens={tokensOf(shown)} length={length} />
                 {!!length && `, ${shareOf(tokensOf(shown), length)}`}
+                {!!item.made?.seconds && ` · made in ${timeTaken(item.made.seconds)}`}
                 {item.history.length > 1 ? (
                     <select
                         aria-label="Version"
@@ -1794,7 +1796,7 @@ function HowMade({ made }: { made: NonNullable<LibraryItem["made"]> }) {
 
     const facts = [
         ...Object.entries(made.data ?? {}).filter(([name]) => !made.read || name !== "Negative prompt"),
-        ...(made.seconds ? [["Time", `${made.seconds} s`]] : []),
+        ...(made.seconds ? [["Time taken", timeTaken(made.seconds)]] : []),
         ...(made.tag ? [["Id in its chat", `#${made.tag}`]] : []),
         ...(made.from?.length ? [["Edited from", made.from.map((p) => `#${p.tag}`).join(", ")]] : [])
     ];

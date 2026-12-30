@@ -774,6 +774,34 @@ def new_task() -> str:
     return f"task(calharness-{uuid.uuid4().hex[:12]})"
 
 
+TAKES = (
+    *("width", "height", "steps", "sampler_name", "scheduler", "batch_size", "refiner_checkpoint", "refiner_switch_at"),
+    *(
+        "enable_hr",
+        "hr_scale",
+        "hr_resize_x",
+        "hr_resize_y",
+        "hr_second_pass_steps",
+        "hr_upscaler",
+        "denoising_strength",
+    ),
+)  # Of a request, what decides how long it takes.
+DETECTOR_TAKES = ("ad_model", "ad_checkpoint", "ad_steps", "ad_inpaint_width", "ad_inpaint_height", "ad_mask_k")
+
+
+def profile(job: Job) -> tuple[list, int]:
+    """Pictures with the same profile take about as long, and how often it is made in one go. Prompts and seeds do not matter, and a CFG scale only when it is 1, which is twice as fast."""
+    body = job.saved["body"]
+    parts = body.get("alwayson_scripts", {}).get("ADetailer", {}).get("args", [])[2:]
+    return [
+        body.get("override_settings"),
+        {k: body.get(k) for k in TAKES},
+        [body.get(k) == 1 for k in ("cfg_scale", "hr_cfg")],
+        [{k: p.get(k) for k in DETECTOR_TAKES} for p in parts],
+        len(job.pictures),
+    ], body.get("n_iter", 1)
+
+
 def prepare_again(job: Job) -> dict:
     """The same picture as a new request. Forge may still have the old one: it goes on without whoever asked."""
     return {**job.saved, "task": new_task(), "old": job.saved.get("task")}
@@ -1093,7 +1121,8 @@ async def watch(job: Job, url: str, task: str, shown: list[bool]) -> None:
                     return  # Another version of Forge. The picture comes all the same.
                 now = answer.json()
                 if not now.get("active"):
-                    job.tell(note="Waiting for Forge" if now.get("queued") else None)
+                    if now.get("queued"):  # Somebody else's picture is before it.
+                        job.tell(note="Waiting for Forge", queued=True)
                     continue
                 picture, left = now.get("live_preview"), now.get("eta")
                 seen = now.get("id_live_preview") if isinstance(now.get("id_live_preview"), int) else seen

@@ -577,6 +577,9 @@ among the messages that are sent. So a memory shows up there by itself once its 
 `LiveBlock` offers both. The panel is that of the OpenUI blocks (`SidePanel.tsx`). The tab is `/view/<chat>/<message>/<block>` (`LivePage.tsx`): the same sandboxed frame over
 the whole window, below a bar with the chat's name, a way back and a button that hides the bar. What the view sends goes to the chat, and waits there if a reply is being written.
 
+**The list of chats** (`web/src/Sidebar.tsx`): its width is that of the appearance or, if it was pulled wider, `sidebar-width` in the browser (`--wide` on `.app`). "Go into" keeps the id of the folder or mount in the browser (`inside`), and
+`App.tsx` gives new chats that place. A chat that lies elsewhere leads out of it when it is opened.
+
 ## Users
 
 `server/users.py`, migrations 020, 025, 028, 029 and 059, `web/src/Users.tsx`, `web/src/AdminPage.tsx`, `web/src/Setup.tsx`.
@@ -851,6 +854,11 @@ back. The server only hands out the two files named in plugin.json, and only whi
   other chats tell the page nothing. An index holds the few messages that have some.
   What is being made or waits always comes, whatever `limit` is, or a long queue would hide the finished ones. `MadeQueue.tsx` draws the top of it: the one at work in a frame that keeps its height, and a line for each that waits.
   `useProgressOf` asks once for each message, not once for each picture.
+- **The queue of pictures** (`server/line.py`): Forge has one of its own that nobody can change, so it only gets the next picture when ours before is done. What somebody starts in Forge itself goes in between, and ours then waits for it there.
+  Users move only what is theirs (`POST /api/made/move`), by swapping places among their own, so nobody else waits longer. `POST /api/made/pause` holds back what the user has waiting, not the one at work. Both are only in memory. After a restart the user is asked whether to go on with what was waiting (`/api/unfinished`).
+- **When each is done** (`server/times.py`, migration 060): `made_times` keeps the last 20 times of each kind, and 2000 for a plugin. It has a hash of the kind and the seconds, and nothing about the picture or who made it, so it stays when a picture is deleted.
+  The usual time is the average without odd ones: those further from the median than three times the usual distance from it (MAD), and at least 15 %. A kind that was never made takes the last 50 of any kind and says so (`rough`).
+  `/made` gives each one `turn`, `takes` and `ends`. The time a result keeps (`seconds`) is only the making. Until migration 060 it had the waiting in it.
 - **Suggested messages** (`Suggestions.tsx`) are lines with `role="button"` and not buttons, so that their text can be selected. While the mouse is down, only the line where it went down can be selected.
 - **Stop**: Forge's interrupt hits whatever it works on, whoever started it. So it is only sent while Forge says that our own picture is the current one. A picture that still waits cannot be taken out of its queue:
   the card says "Stopped" at once, and `drop` interrupts it when its turn comes. If CalHarness is closed before that, Forge makes it.

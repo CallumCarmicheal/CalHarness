@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
+import hashlib
 import importlib.util
 import json
 import logging
@@ -21,10 +22,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import library, media, pictures, programs, store, tags, users
+from . import library, media, pictures, programs, store, tags, times, users
 from .asking import Ask, Call, Control
 from .config import ROOT, Config
 from .db import Database
+from .line import Lines, Place
 from .panels import Action, Element, Field, Page, PageView, Panel, Pressed, View  # noqa: F401  Plugins take them from here.
 from .prompt import TOOL_SIDE
 from .texts import Texts, of_tools
@@ -45,7 +47,7 @@ TYPES = {
 }
 TOOLS = "plugin-"  # Before the id of a plugin that has tools for the model.
 LIST_LIMIT = 200  # Entries of a list, and names in one.
-JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
+JOB_LIMIT = 60  # Minutes, for a plugin without a setting "give_up".
 PICTURE_LIMIT = 8  # That one job works with.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
@@ -724,6 +726,7 @@ class Plugins:
         self.all: dict[str, Plugin] = {}
         self.saved: dict[str, dict[str, Any]] = {}  # id -> {"enabled": bool, "settings": {...}}
         self.jobs: set[asyncio.Task] = set()
+        self.lines = Lines()
         self.ended: dict[
             str, asyncio.Event
         ] = {}  # Of each result that is being made. It is set when the result is saved.
@@ -942,7 +945,56 @@ class Plugins:
         return await work(data, self.values(plugin, chat), lambda system, text: beside(chat["id"], system, text))
 
     def progress(self, message_id: str) -> dict[str, Any]:
-        return {id: told for id, (message, told) in self.running.items() if message == message_id}
+        return {
+            id: told if (n := self.lines.before(id)) is None else {**told, "note": self._waits(n)}
+            for id, (message, told) in self.running.items()
+            if message == message_id
+        }
+
+    def _waits(self, before: int) -> str:
+        if (who := users.current()) and who.id in self.lines.paused:
+            return "Paused"
+        return f"Waiting, {before} before it" if before else "Waiting"
+
+    async def expected(self) -> dict[str, dict[str, Any]]:
+        """Of all that is being made or waits: its turn, what one like it usually takes, and when it is expected to be over."""
+
+        kinds = {
+            (line, p.profile)
+            for line in {*self.lines.at, *self.lines.waiting}
+            for p in (self.lines.at.get(line), *self.lines.waiting.get(line, []))
+            if p and p.profile
+        }
+        usual = await self.db.run(lambda c: {kind: times.usual(c, *kind) for kind in kinds}) if kinds else {}
+        out: dict[str, dict[str, Any]] = {}
+        for line in {*self.lines.at, *self.lines.waiting}:
+            now, ends = time.monotonic(), 0.0  # Seconds from now. None once one comes that nothing is known of.
+            for turn, p in enumerate([self.lines.at.get(line), *self.lines.waiting.get(line, [])]):
+                if not p:
+                    continue
+                held, takes = bool(turn) and p.who in self.lines.paused, usual.get((line, p.profile))
+                if takes:
+                    takes = {**takes, **{k: takes[k] * p.rounds for k in ("avg", "min", "max")}}
+                if not held:
+                    left = takes and max(takes["avg"] - (0 if turn else now - p.began), 0)
+                    ends = None if ends is None or left is None else ends + left
+                out[p.id] = {
+                    "turn": turn,
+                    "takes": takes,
+                    "ends": None if held or ends is None else store.now() + round(ends * 1000),
+                }
+        return out
+
+    def _profile(self, plugin: Plugin, job: Job) -> tuple[str, int]:
+        """What decides how long it takes, as a hash. A plugin without `profile` gets no estimates."""
+        if not callable(of := getattr(plugin.module, "profile", None)):
+            return "", 1
+        try:
+            what, rounds = of(job)
+        except Exception:  # `run` says what is wrong with it.
+            log.info("Plugin %s could not say what a job is like", plugin.id, exc_info=True)
+            return "", 1
+        return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16], max(1, int(rounds))
 
     def stop(self, message_id: str, extra_id: str) -> None:
         """Stops something that runs. When it is over already, nothing happens."""
@@ -1257,15 +1309,30 @@ class Plugins:
         self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], action: dict[str, Any]
     ) -> None:
         closing = False
-        started = time.monotonic()
+        minutes = job.settings.get("give_up", JOB_LIMIT)  # 0 waits for as long as it takes.
+        limit = None
         told: dict[str, Any] = {}
+        place = Place(extra["id"], who.id if (who := users.current()) else "", *self._profile(plugin, job))
+        line = plugin.id if plugin.manifest.get("one_at_a_time") is True else extra["id"]
         self.running[extra["id"]] = (message["id"], told)
-        job.tell = lambda **news: told.update({k: v for k, v in news.items() if v is not None})
+
+        def tell(queued: bool = False, **news: Any) -> None:
+            if queued:  # The program is busy with something else, which does not count as time for this.
+                place.began = time.monotonic()
+            told.update({k: v for k, v in news.items() if v is not None})
+
+        job.tell = tell
         try:
-            async with asyncio.timeout(JOB_LIMIT):
-                if not callable(getattr(plugin.module, "run", None)):
-                    raise PluginError("This plugin has no run function.")
-                result = await plugin.module.run(job)
+            async with self.lines.turn(line, place, job.stopping) as mine:
+                if not mine:
+                    raise Stopped()
+                async with asyncio.timeout(minutes * 60 or None) as limit:
+                    if not callable(getattr(plugin.module, "run", None)):
+                        raise PluginError("This plugin has no run function.")
+                    result = await plugin.module.run(job)
+                took = time.monotonic() - place.began
+            if place.profile and result.images and not job.stopping.is_set():
+                await self.db.run(times.note, plugin.id, place.profile, took / place.rounds)
             images = [
                 await asyncio.to_thread(media.save, self.config.media_dir, data, media.sniff(data) or kind)
                 for data, kind in result.images
@@ -1283,7 +1350,7 @@ class Plugins:
                 "data": dict(result.data),
                 "again": None,
                 "job": {"text": job.block.text, "data": job.data},
-                "seconds": round(time.monotonic() - started, 1),
+                "seconds": round(took, 1),
             }
         except asyncio.CancelledError:
             stopped = job.stopping.is_set()
@@ -1309,7 +1376,9 @@ class Plugins:
                 **extra,
                 "status": "error",
                 "title": plugin.name,
-                "note": "This took more than an hour, so CalHarness stopped waiting.",
+                "note": f"This took more than {minutes:g} minutes, so CalHarness stopped waiting. The settings of the plugin say how long it waits."
+                if limit and limit.expired() and "give_up" in job.settings
+                else "This took too long, so CalHarness stopped waiting.",
                 **await self._last(told),
             }
         except PluginError as error:

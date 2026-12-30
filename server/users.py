@@ -665,6 +665,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", f"{_W}/pictures"): "user",
     ("GET", f"{_C}/made"): ("chat", READ),
     ("GET", f"{_W}/made"): "user",  # Only of the chats they see.
+    ("POST", "/api/made/move"): "computer",  # Only among their own.
+    ("POST", "/api/made/pause"): "computer",
     ("GET", f"{_C}/project"): ("chat", READ),
     ("POST", f"{_C}/project"): ("chat", FULL, "computer"),
     ("POST", f"{_M}/activate"): ("message", INTERACT),

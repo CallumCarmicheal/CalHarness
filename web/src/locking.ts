@@ -4,7 +4,7 @@ import { dropDrafts, heldDraft, holdDraft } from "./drafts";
 const NEWS = "calharness-locked";
 const BACK = "after-unlock"; // Only the id of a chat.
 
-const channel = "BroadcastChannel" in window ? new BroadcastChannel(NEWS) : null;
+const channel = "BroadcastChannel" in globalThis ? new BroadcastChannel(NEWS) : null;
 
 /** The other tabs look at once whether they show something of it. */
 export const tellLocked = () => channel?.postMessage("");
@@ -14,7 +14,7 @@ export function onLockedElsewhere(look: () => void): () => void {
     return () => channel?.removeEventListener("message", look);
 }
 
-const whole = "BroadcastChannel" in window ? new BroadcastChannel("calharness-session") : null;
+const whole = "BroadcastChannel" in globalThis ? new BroadcastChannel("calharness-session") : null;
 
 /** All of CalHarness was locked or opened again, for every tab of this browser. */
 export const tellSession = (locked: boolean) => whole?.postMessage(locked);
