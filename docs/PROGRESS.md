@@ -332,3 +332,5 @@
 - [x] Names with a hyphen in an OpenUI block (30 Dec 2026): `solo-bed = …` was read as a subtraction and the block broke. It is one name now, on the page and in the terminal.
 - [x] The order of the queue of pictures and the pause stay over a restart (30 Dec 2026).
 - [x] The mark of sub-agents in the list of chats has the indent of the titles, also in folders and mounts, and the sub-agents hang below it (30 Dec 2026).
+- [x] The terminal is level with the page again (30 Dec 2026). `/memories` has all levels, their switches, the box "Tell me something to remember", moving, search and what the model gets. "Generated images" says when each picture is done, and what waits is moved, held back and taken out by key or by dragging. `Alt+L` locks this terminal. A new chat gets its tools (`/chat-tools`) and all its settings (`/chat-settings`) before its first message. A picture that was sent has the switch for its prompt.
+  Only tried with the fake model and the stand-in for Forge, on Windows and in Ubuntu (WSL).

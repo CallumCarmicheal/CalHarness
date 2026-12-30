@@ -12,7 +12,7 @@ The user chose this order on 28 Dec 2026, by what makes chatting better:
 
 1. **8f** web search and opening pages: **built**. What is left is there, first of all a try with the real model.
 2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
-3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there, first the terminal.
+3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there.
 4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
 5. **Commands in the background**, and **plan first** (both in "Features of an agent harness").
 
@@ -95,7 +95,6 @@ The icon and a dialog (`ImportDialog.tsx`) are there: files are dropped, pasted 
 
 ### 8c. Memories (asked for on 26 Dec 2026)
 **Built on 30 Dec 2026** for all four levels, with the editor and the box "Tell me something to remember": see [MEMORIES.md](MEMORIES.md). What is left:
-- [ ] **The terminal**: `/memories` still shows only those of the chat. It needs the levels, their switches, the box and "What the model gets", all by keyboard and mouse. The routes are in `server/memories_api.py`.
 - [ ] Whether the model saves the right things by itself in long real chats, and reads a text when it only has the headline. Only the box was tried with the real model.
 - [ ] An "Undo" at the tool call in the chat. Today it is undone in the editor.
 - [ ] They are not in exported chats yet.
@@ -283,7 +282,6 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 
 ### The order of the queue of pictures (asked for on 30 Dec 2026, built on the page)
 CalHarness keeps the queue itself and sends Forge one picture at a time, see ARCHITECTURE. What is left:
-- [ ] The terminal: move, hold back and see when each is done, by key and by mouse.
 - [ ] Try it with the real Forge, also with a picture started in Forge itself in between.
 - [ ] **An optional extension of our own for Forge** (decided by the user on 30 Dec 2026), now only for pictures that are started in Forge itself: its queue is a plain first-in, first-out lock (`modules/fifo_lock.py`), and its API only lists the ids that wait
   (`GET /internal/pending-tasks`) and stops the current one. The extension adds addresses that move, hold and take out what waits. CalHarness notices by itself whether it is there. Without it everything works as today. Keeping it working with new versions of Forge is no reason against it.
@@ -361,7 +359,6 @@ In folders and mounts it did not have the indent of the titles. That is fixed, a
 - [ ] "Go into" a folder or a mount in the list of chats of the terminal, by key and by mouse.
 
 ### "Lock": what is left of it (built on 30 Dec 2026)
-- [ ] "Lock" in the terminal, which is a session of its own.
 - [ ] The locked screen says that something is waiting, without saying what.
 - [ ] Perhaps: it locks by itself after some minutes without anyone there.
 
@@ -439,10 +436,6 @@ Many presets, and none says which is for Anima and which for SDXL, or which is f
 **Built on 30 Dec 2026**, on the page and in the terminal. When the model names one that is off, its tool says so, and a card takes the usual one and says so. What is left:
 - [ ] The same choice for a workspace, as with the other defaults.
 - [ ] Settings of a plugin in one chat can only be changed by the person who runs CalHarness. For this one the owner of the chat would be enough.
-
-### 8p1. A new chat is set up before its first message (asked for on 30 Dec 2026)
-Built on the page: tools under "Session", the rest with "Set up this chat". What is left:
-- [ ] The terminal: the web and the approval can be chosen there before the first message, but not each tool, and the settings of a chat only open once it is there.
 
 ### Select all and none in a PromptSet (asked for on 30 Dec 2026)
 - [ ] Two buttons in a `PromptSet`, "Select all" and "Select none", so that the user can pick one prompt without unticking all the others. The same in the terminal.
@@ -589,7 +582,6 @@ Four suggestions of what to do next, made from the user's recent chats while not
 
 What is there, the choices and every feature of the page with its place in the terminal: TUI.md. Steps 1 to 3, "Talk", "Work" and "Around it", are built, and pictures, the Library, generated images, cards of plugins, visual replies and live HTML. Everything there works by keyboard alone and also by mouse.
 - [ ] **Next: Settings › Model server says more** (asked for on 30 Dec 2026: "very barebones"). Today an address and a key. What is connected, its name and version if it tells them, how many models there are and which is loaded, how long it took to answer, and "Check again". Below it a list of features with a check mark for each that the API of this server has, and in a few words what is missing without it: loading and unloading models, options while loading, the log, timings, thinking, tools, pictures, saved slots. `features` and `load_options` of `/api/status` (`server/providers/base.py`) have a part of it. The same list on the page and in the terminal, so it begins in the server.
-- [ ] A picture of a message that was sent: whether the model gets its prompt, as on the page. The terminal has the switch only before sending. `PUT /api/messages/{id}/whole` with `file` and `told`.
 - [ ] The list of chats: dragging a chat or a folder into another with the mouse, as on the page. "Move to…" in its menu does it today.
 - [ ] Left of step 3: own texts of plugins and servers.
 - [ ] Compressing a picture from the terminal (`POST /api/media/{name}/compress`): in the menu of a picture and of the Library, and its size there. Saving one gives it the right ending already.
@@ -666,7 +658,7 @@ How it works is in ARCHITECTURE.md. Left:
 - [ ] "Read" in the Forge presets still has a reader of its own (`read` in `plugins/forge/plugin.py`), which only knows Forge.
 - [ ] Sharing a picture as a file gives its prompt away with it: say so when there is one, and offer to leave it out.
 - [ ] A graph of ComfyUI without its `prompt` part (only `workflow`), which `sd-parse` does not read.
-- [ ] The switch on an attached picture (built on 30 Dec 2026) is missing on pictures that were sent before it, and in the terminal on a message that was sent.
+- [ ] The switch on an attached picture (built on 30 Dec 2026) is missing on pictures that were sent before it.
 - Decided against (30 Dec 2026): a way for the model to leave out the positive prompt of a preset. It only makes things harder for smaller models. The user clones the preset instead.
 - [ ] Tries with real files of many programs. So far they were made for the tests, in the form the programs write.
 

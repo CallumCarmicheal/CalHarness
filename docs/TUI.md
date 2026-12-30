@@ -26,6 +26,7 @@ Start: `calharness`, with the folder `bin` in PATH, or `start-terminal`. With `-
 | `settings.py` | Every setting, for the user and for one chat, in one table (`SECTIONS`) |
 | `tools.py` | Models, tool servers with their tools, and the settings of plugins |
 | `working.py`, `sharing.py` | Sub-agents and tasks; links, people, export and import |
+| `memories.py` | Memories of every level |
 | `around.py` | The commands that open these, the account, and About |
 | `cards.py`, `incard.py`, `fences.py` | Cards of plugins: as a page, in the chat itself, and where in a reply they stand |
 | `steps.py` | Pages of plugins, such as Forge's saved sets, with a page for each step below them |
@@ -61,6 +62,14 @@ Start: `calharness`, with the folder `bin` in PATH, or `start-terminal`. With `-
 **Live HTML and SVG** (`html-live`, `svg`) run in the reply where the terminal shows real pictures. A click uses a block at once; `Ctrl+X Tab` goes into one, then the keys are its own and Esc comes back out, where Tab leads to the next one. Its menu shows it as large as the terminal, starts it again, copies its code, opens it in the browser, and asks the model to fix it. `/look` turns all of it off. How it works, what it lacks and what keeps it in: TUI-LIVE.md.
 
 **Pictures in the making** stand below their reply: how far each is, how long it still takes, and its preview, which goes on in the large view and becomes the picture there. "Stop" is a click, or `Ctrl+X G` and S; T makes one that did not work once more. The terminal asks once a second, and only while the line can be seen. Previews stay in memory, the last two of each.
+
+**What waits for Forge** stands above the pictures of "Generated images", with the time each will probably be done. Q or ↑ goes into it. There F makes one the next, Shift+↑ ↓ moves it, E puts it at the end, X takes it out, and P holds all of them back or goes on. By mouse a line is dragged onto another, and the right button has the same.
+
+**Memories** (`/memories`, or E in the menu of a mount or folder): "Where" goes through the levels, T tells the model something to remember, and below it stands what it did, with a way back. "From above", "What the model gets" and "What is remembered" unfold.
+
+**A new chat before its first message**: `/chat-tools` chooses its tools and what each may do; nothing is made until something is said. `/chat-settings`, or "Set up the new chat" in the settings, makes the chat right away, and what was typed goes along.
+
+**Lock**: `Alt+L`, `/lock` or the menu of the user. Everything goes off the screen and out of the app until the password is given, also after leaving and starting again. Only this terminal is locked, not the page. A workspace with a password is locked by itself, in its menu.
 
 **Another server**: F2 or a click on "Change" while signing in, and also when nobody answers. The address is kept once somebody signed in there, in `server.json` beside the options. `--server`, or a `CALHARNESS_URL` that was changed since, counts more. Nothing of one server is shown on another.
 
@@ -213,7 +222,7 @@ Why not something else:
 | What the model sees | Same, as a tree to unfold |
 | Ask on the side | Same |
 | Sub-agents, tasks, alerts | Same. Alerts by the terminal's own notification and bell |
-| Memories | Those of the chat, `/memories` (built). The other levels, the switches and the box are still to do (8c) |
+| Memories | Same, `/memories`: every level with its switches, the box, search and what the model gets (built) |
 | Fork with edits | Same, with the change shown as a diff |
 | Import and export (Markdown, JSON, ZIP, HTML, PDF) | Same, to a path. Choosing parts of an import: differently, as a list to tick |
 | Share, links and passwords | Same |

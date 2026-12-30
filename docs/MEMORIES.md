@@ -1,6 +1,6 @@
 # Memories on four levels
 
-The design for 8c in TODO.md, asked for by the user on 30 Dec 2026, and made simpler the same day after a look at how others do it. **Built on 30 Dec 2026**, apart from the terminal. How it works inside is in ARCHITECTURE.md, what is left in 8c.
+The design for 8c in TODO.md, asked for by the user on 30 Dec 2026, and made simpler the same day after a look at how others do it. **Built on 30 Dec 2026**, on the page and in the terminal. How it works inside is in ARCHITECTURE.md, what is left in 8c.
 
 ## How others do it (looked up on 30 Dec 2026)
 | | What is kept | Levels | What the model gets | When it is too much |
