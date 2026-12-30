@@ -342,3 +342,4 @@
 - [x] Forge: a button beside "Size" flips width and height, of the preset, the list or a typed size (30 Dec 2026). A switch in the terminal. Not for changing a picture that is there.
 - [x] "Select new" beside "Select all" and "Select none" ticks what has no picture yet, none on the way and none that was stopped, on the page and in the terminal (30 Dec 2026).
 - [x] What waits says "All done in about 25 minutes (14:35)", on the page and in the terminal (30 Dec 2026).
+- [x] The page can be installed as an app (30 Dec 2026): it had no manifest and no PNG icons, so Chrome on Android had "Install app" greyed out. Chromium says it can be installed now. Not tried on a real phone.

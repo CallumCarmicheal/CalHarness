@@ -130,6 +130,10 @@ CAPABILITIES = (
     "efforts",
 )  # Of a model, where the model server does not tell them or is wrong.
 CONTEXT = (256, 10_000_000)
+INSTALL = (  # With the cookie, as the title is only told to who is signed in.
+    '<link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials" />'
+    '<link rel="apple-touch-icon" href="/icon-full.png" />'
+)
 SAMPLING_RANGES = {
     "temperature": (0, 2),
     "top_p": (0, 1),
@@ -2770,12 +2774,38 @@ class Api:
             lambda c: (store.get_settings(c, who.id if who else None), store.title(c, who is not None))
         )
         text = await asyncio.to_thread(page.read_text, "utf-8")
+        # A shared chat is not the app, so it cannot be installed.
+        app = "" if request.url.path.startswith("/s/") else INSTALL
         return HTMLResponse(
-            text.replace("<title>CalHarness</title>", f"<title>{html.escape(title)}</title>", 1),
+            text.replace("<title>CalHarness</title>", f"{app}<title>{html.escape(title)}</title>", 1),
             headers={
                 "Content-Security-Policy": content_security_policy(settings["load_remote_images"]),
                 "Cache-Control": "no-cache",
             },
+        )
+
+    async def manifest(self, request: Request) -> Response:
+        """What a browser needs to install the page as an app. Chrome asks for PNG icons of these two sizes."""
+        title = await self.db.run(lambda c: store.title(c, users.current() is not None))
+        icon = lambda name, size, use: {  # noqa: E731
+            "src": f"/icon-{name}.png",
+            "sizes": f"{size}x{size}",
+            "type": "image/png",
+            "purpose": use,
+        }
+        return JSONResponse(
+            {
+                "id": "/",
+                "name": title,
+                "short_name": title,
+                "start_url": "/",
+                "scope": "/",
+                "display": "standalone",
+                "background_color": "#2a1e17",
+                "icons": [icon("192", 192, "any"), icon("512", 512, "any"), icon("full", 512, "maskable")],
+            },
+            headers={"Cache-Control": "no-cache"},
+            media_type="application/manifest+json",
         )
 
     async def live(self, request: Request) -> Response:
@@ -2804,6 +2834,7 @@ class Api:
                 *self.users.routes(),
                 *invites.Invites(self.users).routes(),
                 Route("/", self.index),
+                Route("/app.webmanifest", self.manifest),
                 Route(CERTIFICATE, self.certificate),
                 Route("/api/https", self.https),
                 Route("/live", self.live),

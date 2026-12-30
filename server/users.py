@@ -492,6 +492,7 @@ _C, _M, _Q, _W, _F = (
 )
 RULES: dict[tuple[str, str], Any] = {
     ("GET", "/"): "open",
+    ("GET", "/app.webmanifest"): "open",
     ("GET", "/live"): "open",
     ("GET", "/{path:path}"): "open",
     ("GET", "/api/me"): "open",
