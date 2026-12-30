@@ -21,27 +21,32 @@ from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
+from textual.geometry import Offset
 from textual.style import Style
 from textual.widgets import Markdown, Static
+from textual.widgets.text_area import Selection
 
 from . import server
-from .acting import AGAIN, Suggest, counted
+from .acting import Suggest, counted
 from .asking import AskCard
 from .box import Box, Offers
 from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, versions_of
 from .chords import Chords, as_shown, as_written
 from .client import Client, Failed, remember_address, tidy_address
 from .commands import Command
+from .fields import Area, Field
 from .live import Lives
 from .named import hide
 from .options import KEYS, Options
 from .parts import ASCII, UNICODE, Log
 from .pictures import Pictures
 from .places import place_name
+from .reading import Reading
 from .settings import WEB, WEB_SEARCH, web_of
 from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
-from .windows import Choose, Line, Look, Palette, SignIn, Write
+from .welcome import Welcome
+from .windows import Choose, Line, Look, Menu, Palette, SignIn, Write
 
 PHASES = {
     "waiting": "Waiting for the model",
@@ -62,7 +67,7 @@ STOPPED = {
 }
 
 
-class Terminal(Siding):
+class Terminal(Reading, Siding):
     CSS_PATH = "style.tcss"
     TITLE = "CalHarness"
     ENABLE_COMMAND_PALETTE = False
@@ -264,7 +269,9 @@ class Terminal(Siding):
                         # It runs already, without a window that shows the code. This only asks it.
                         self.setup_code = server.code_in((await asyncio.to_thread(server.begin))[1])
                     what = await self.push_screen_wait(
-                        SignIn(self.client, bool(me["setup"]), self.called, self.setup_code if self.client.own else "")
+                        Welcome(self.client, self.setup_code if self.client.own else "", short=not me.get("new", True))
+                        if me["setup"]
+                        else SignIn(self.client, self.called)
                     )
                     if what == "server":
                         await self.other_server()
@@ -711,7 +718,8 @@ class Terminal(Siding):
             card.styles.max_width = self.options["text_width"] if self.options["align"] == "centre" else None
             card.fit(self.size.height)
             await self.main.query_one("#under").mount(card, before=self.main.query_one(Offers))
-            if self.main.focused in (None, box) and not box.text.strip():  # Whoever is writing goes on writing.
+            # Whoever is writing or reading goes on with it.
+            if self.main.focused in (None, box) and not box.text.strip() and not self.in_chat:
                 card.focus_first()
             if not self.app_focus and self.options["alert"] == "bell":
                 self.bell()
@@ -779,6 +787,12 @@ class Terminal(Siding):
         hints = Content(sep).join(
             Content(f"{key} {what}").stylize(Style.from_meta({"@click": f"app.{does}"}))
             for key, what, does in (
+                *(
+                    [(o.key("read" if self.chat.running else "stop"), "scroll", "key_name('read')")]
+                    if self.chat.path and not self.pages
+                    else []
+                ),
+                *([] if self.shown_list() else [(o.key("chats"), "chats", "key_name('chats')")]),
                 (o.key("palette"), "find", "key_name('palette')"),
                 (o.key("commands"), "commands", "key_name('commands')"),
                 (as_shown(first), "more keys", "pairs"),
@@ -795,6 +809,10 @@ class Terminal(Siding):
                 hints if k == "hints" else Content(clean(said[k])) for k in o["status"] if said.get(k) or k == "hints"
             )
         )
+        for one in (self.main.query_one(Log), self.main.query_one("#status")):
+            one.set_class(self.in_chat, "reading")
+        if self.in_chat:
+            text = self.reading_hint()
         if self.chosen:
             text = Content.styled(
                 "Esc back   ↑ ↓ others   "
@@ -902,8 +920,17 @@ class Terminal(Siding):
             self.touched, self.typed = time.monotonic(), event.character or ""
             if self._take_key(event.key):
                 return
+        elif (
+            isinstance(event, events.MouseDown)
+            and self.peek
+            and len(self.screen_stack) == 1
+            and not self.main.query_one(Side).region.contains(event.screen_x, event.screen_y)
+        ):
+            self.leave_side()  # A click beside it, which also does what it does there.
         elif isinstance(event, (events.Paste, events.MouseDown)) and self._live_event(event):
             return
+        elif isinstance(event, events.Paste) and len(self.screen_stack) == 1 and self.in_chat:
+            self.to_box(box_only=True)
         elif (
             isinstance(event, events.MouseDown)
             and self.chord
@@ -944,6 +971,8 @@ class Terminal(Siding):
             return True
         if self.chosen and self._message_key(key):
             return True
+        if self.in_chat and not self.chosen and self._reading_key(key):
+            return True
         if key == "ctrl+c":
             self._ctrl_c()
             return True
@@ -955,13 +984,19 @@ class Terminal(Siding):
         ):
             return True
         box = self.main.query_one(Box)
-        if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and box.has_focus and box.selected_text):
+        at = self.main.focused if isinstance(self.main.focused, (Area, Field)) else box
+        if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and at.has_focus and at.selected_text):
             self.begin_pairs(key)
             return True
         if key not in keys:
             return False
         if key == "escape" and self._escape():
             return True
+        # First within what is written, and from its end through the chat.
+        if key in ("ctrl+home", "ctrl+end") and isinstance(at, Area) and at.has_focus and at.text:
+            there = at.document.end if key == "ctrl+end" else (0, 0)
+            if at.selection != Selection.cursor(there):
+                return False
         return self.press(keys[key])
 
     chord_key = typed = ""
@@ -1015,8 +1050,11 @@ class Terminal(Siding):
         return False
 
     def _ctrl_c(self) -> None:
-        box = self.main.query_one(Box)
-        if text := self.screen.get_selected_text() or box.selected_text:
+        box, at = self.main.query_one(Box), self.main.focused
+        if isinstance(at, Field) and at.secret:
+            at = box
+        chosen = at.selected_text if isinstance(at, (Area, Field)) else box.selected_text
+        if text := self.screen.get_selected_text() or chosen:
             self.copy(text)
             self.screen.clear_selection()
         elif box.text.strip():
@@ -1053,6 +1091,28 @@ class Terminal(Siding):
                     check=False,
                 )
         self.tell(said)
+
+    def text_menu(self, box: Area | Field, at: Offset) -> None:
+        """The right button in a text box. The rows have the letters of the keys that do the same."""
+
+        def do(what: str) -> Callable[[], Any]:
+            return lambda: self.run_worker(box.run_action(what))
+
+        nothing = "A password is not copied." if box.secret else "" if box.selected_text else "Nothing is selected."
+        self.push_screen(
+            Menu(
+                [
+                    Command("cut", "", "Cut", do("cut"), keys="X", off=nothing),
+                    Command("copy", "", "Copy", do("copy"), keys="C", off=nothing),
+                    Command("paste", "", "Paste", do("paste"), keys="V"),
+                    Command("all", "", "Select all", do("select_all"), keys="A"),
+                    Command("undo", "a", "Undo", do("undo"), keys="Z"),
+                    Command("redo", "a", "Redo", do("redo"), keys="Y"),
+                ],
+                at,
+            ),
+            lambda c: self.start(c) if c else None,
+        )
 
     def press(self, name: str) -> bool:
         log = self.main.query_one(Log)
@@ -1099,7 +1159,8 @@ class Terminal(Siding):
             "page_up": lambda: self._page(-1),
             "page_down": lambda: self._page(1),
             "top": lambda: (log.release_anchor(), log.scroll_home(animate=False)),
-            "bottom": lambda: (log.scroll_end(animate=False), log.anchor()),
+            "bottom": log.follow_end,
+            "read": self.to_chat,
             "stop": self.stop,
         }
         done[name]()
@@ -1110,14 +1171,8 @@ class Terminal(Siding):
             self.do("POST", f"/chats/{self.chat_id}/stop")
         elif self.chat.compacting:
             self.do("DELETE", f"/chats/{self.chat_id}/compact")
-        elif not self.writing.strip() and self.chat.path:
-            # Twice goes back to what was written, as in other programs like this one.
-            if time.monotonic() - self.escaped < AGAIN:
-                self.escaped = 0.0
-                mine = next((m for m in reversed(self.chat.path) if m["role"] == "user"), self.chat.path[-1])
-                self.choose(mine["id"])
-            else:
-                self.escaped = time.monotonic()
+        else:
+            self.to_chat()
 
     def box_changed(self) -> None:
         self.say_around()
@@ -2154,7 +2209,16 @@ class Terminal(Siding):
                     ("Send", "Ctrl+Enter" if self.send_key == "ctrl" else "Enter"),
                     ("New line", "Enter" if self.send_key == "ctrl" else "Shift+Enter, Ctrl+J"),
                     ("What you wrote before", "Up, in an empty box"),
-                    ("Copy what is selected", "Ctrl+C"),
+                    ("Between the text box and the chat", "Esc"),
+                    ("Scroll the chat, after Esc", "Up, Down, Home, End"),
+                    ("Choose the message you read, after Esc", "Enter"),
+                    ("Select everything in a text box", "Ctrl+A"),
+                    ("Copy, cut and paste", "Ctrl+C, Ctrl+X, Ctrl+V"),
+                    ("Undo and redo in a text box", "Ctrl+Z, Ctrl+Y"),
+                    ("Go by word, with Shift to select", "Ctrl+Left, Ctrl+Right"),
+                    ("Delete a word", "Ctrl+Backspace, Ctrl+Delete"),
+                    ("Delete up to the start or the end of the line", "Ctrl+U, Ctrl+K"),
+                    ("Start and end of the line, then of the text", "Home, End, Ctrl+Home, Ctrl+End"),
                 )
             )
         ]

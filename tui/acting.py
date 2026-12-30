@@ -47,7 +47,6 @@ from .viewer import Viewer
 from .windows import Bar, Choose, Line, Menu, Palette, Reader, UndoFiles, Write
 
 START = 4000  # Characters of a long text that go along, as in server/attachments.py.
-AGAIN = 0.6  # Seconds in which a second Esc counts as one of two.
 
 
 MOST = 4  # Suggestions at once.
@@ -103,7 +102,6 @@ class Acting(App[int]):
         self.picked: dict[str, Path] = {}
         self.asides: dict[str, str] = {}
         self.folded = False
-        self.escaped = 0.0
         self.uploading = 0
         self.kept_drafts: dict[tuple[str, str | None], tuple[str, str]] = {}  # As the server has them.
         self.unsaved: tuple[str, str | None, str, list[Any]] | None = None
@@ -141,7 +139,7 @@ class Acting(App[int]):
             return self.leave_message()
         at = max(0, path.index(self.chosen) + way)
         if at >= len(path):
-            return self.leave_message()
+            return self.main.query_one(Log).follow_end()  # Its last lines, and it stays chosen.
         while at < log.hidden:
             before = log.hidden
             await log.older(self.chat.path, versions_of(self.chat.messages))
@@ -204,9 +202,7 @@ class Acting(App[int]):
 
     def to_end(self: Any) -> None:
         self.leave_message()
-        log = self.main.query_one(Log)
-        log.scroll_end(animate=False)
-        log.anchor()
+        self.main.query_one(Log).follow_end()
 
     def message_commands(self: Any, m: Message) -> list[Command]:
         """The buttons and the menu of a message on the page, each with its letter."""

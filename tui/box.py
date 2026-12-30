@@ -5,13 +5,14 @@ from __future__ import annotations
 from textual import events
 from textual.content import Content
 from textual.message import Message as Event
-from textual.widgets import Static, TextArea
+from textual.widgets import Static
 
 from .chat import one_line
 from .commands import Command, matching, plain, read_slash
+from .fields import Area
 
 
-class Box(TextArea):
+class Box(Area):
     class Sent(Event):
         def __init__(self, text: str):
             super().__init__()
@@ -172,6 +173,9 @@ class Box(TextArea):
             self.closed = ""
         self.refresh_items()
         self.app.box_changed()  # type: ignore[attr-defined]
+
+    def on_focus(self) -> None:
+        self.app.back_in_box()  # type: ignore[attr-defined]
 
     def on_text_area_selection_changed(self) -> None:
         self.refresh_items()

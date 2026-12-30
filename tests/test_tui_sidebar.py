@@ -303,16 +303,19 @@ def test_the_keys_that_go_into_them_and_hide_them(client, home):
         await s.press("ctrl+b", "h")
         assert not s.app.shown_list() and s.app.main.focused is box
         assert s.app.options["chats"] == "hidden" and 'chats = "hidden"' in s.app.options.file.read_text("utf-8")
-        await s.press("ctrl+b")  # It stays hidden: only its letters show.
-        await s.shows("Show the list")
+        # It stays hidden, and lies over the chat for as long as one is in it.
+        await s.shows("Ctrl+B chats")
+        await s.press("ctrl+b")
+        await s.shows("h keep open")
+        assert s.app.floating and at(s) == chat and s.app.main.query_one("#main").region.x == 0
         await s.press("escape")
-        assert not s.app.shown_list() and s.app.main.focused is box
+        await s.until(lambda: not s.app.shown_list(), "the chat alone")
+        assert s.app.main.focused is box and s.app.options["chats"] == "hidden"
         await s.press("ctrl+b", "slash")
-        await s.until(lambda: isinstance(s.app.screen, Palette), "the search")
-        await s.press("escape", "ctrl+b")
-        await s.pilot.click("#menu-rows", offset=(4, 0))
-        await s.until(s.app.shown_list, "the list, by mouse")
+        await s.until(lambda: s.app.main.focused.id == "side-find", "the search")
         await s.press("escape", "ctrl+b", "h")
+        assert s.app.shown_list() and not s.app.floating
+        await s.press("h")
         assert not s.app.shown_list()
         await s.press("ctrl+b", "h")
         await s.shows("h hide")
@@ -388,6 +391,10 @@ def test_the_list_at_the_right(client, tmp_path):
         await click(s, "Reads the soil", inside="#right-list")
         await s.until(lambda: s.app.chat_id == one and not s.app.pages, "the sub-agent")
         await s.until(lambda: chat in rows(s, "#right-list"), "the way back")
+        # The rows come one after the other, and a click must not meet the heading that stood there before.
+        before = ""
+        while before != (before := s.text()):
+            await s.pilot.pause(0.3)
         await click(s, "All", inside="#right-list") if "All of them" in s.text() else await click(
             s, "Nothing runs", inside="#right-list"
         )
@@ -531,3 +538,80 @@ def test_two_users_at_one_terminal(client, home):
     play(client, story)
     kept = (home / "sessions.json").read_text("utf-8")
     assert json.loads(kept) == {} and PASSWORD not in kept and MAIL not in kept
+
+
+def test_a_hidden_list_lies_over_the_chat_until_something_is_done(client):
+    one, two = client.new_chat(title="Tomatoes"), client.new_chat(title="Beans")
+
+    async def story(s: Screen):
+        box, side = s.app.main.query_one(Box), s.app.main.query_one("#side")
+
+        async def gone(what: str) -> None:
+            await s.until(lambda: not s.app.shown_list() and not side.region.width, f"the end of it after {what}")
+
+        s.app.options.set("chats", "hidden")
+        s.app.fit()
+        await gone("the option")
+        width = s.app.main.query_one("#main").region.width
+        # By mouse: the bottom line, the parts of the list, and a click beside it.
+        await click(s, "Ctrl+B chats", inside="#status")
+        await s.until(lambda: s.app.floating, "the list")
+        await click(s, "Recent", inside="#side-view")
+        await s.until(lambda: s.app.is_recent, "the other view")
+        await click(s, "Beans", button=3)
+        await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
+        await s.press("escape")
+        await s.pilot.pause(0.2)
+        assert s.app.floating and s.app.main.query_one("#main").region.width == width  # The chat does not move.
+        await s.pilot.click(offset=Offset(90, 10))
+        await gone("a click beside it")
+        await s.press("ctrl+b")
+        await click(s, "Beans")
+        await s.until(lambda: s.app.chat_id == two, "the chat")
+        await gone("choosing a chat")
+        # By keyboard: opening, a page, something out of a menu.
+        await s.press("ctrl+b")
+        await to(s, one)
+        await s.press("enter")
+        await s.until(lambda: s.app.chat_id == one, "the other chat")
+        await gone("Enter")
+        await s.press("ctrl+b", "s")
+        await s.until(lambda: s.app.pages, "the settings")
+        await gone("the settings")
+        await s.press("escape", "ctrl+b", "m")
+        await s.until(lambda: isinstance(s.app.screen, Menu), "the menu")
+        await s.press("r")
+        await gone("the menu")
+        await s.press("escape", "ctrl+b", "tab")
+        await s.press(*["shift+tab"] * 9)
+        await gone("Tab out of it")
+        assert s.app.main.focused is box and s.app.options["chats"] == "hidden"
+        # In a narrow window it takes all of it, and goes the same way.
+        await s.pilot.resize_terminal(60, 24)
+        await s.until(lambda: s.app.size.width == 60, "the size")
+        await s.press("ctrl+b")
+        await s.until(lambda: side.region.width == 60, "all of it")
+        await s.press("escape")
+        await gone("Esc")
+        assert s.app.main.query_one("#main").display
+
+    play(client, story, chat=one)
+
+
+def test_the_hidden_list_comes_at_the_open_chat(client):
+    first = client.new_chat(title="The oldest")
+    for n in range(40):
+        client.new_chat(title=f"Number {n}")
+
+    async def story(s: Screen):
+        s.app.options.set("chats", "hidden")
+        s.app.fit()
+        await s.until(lambda: not s.app.shown_list(), "the chat alone")
+        for _ in range(2):  # Also when it was somewhere else the last time.
+            await s.press("ctrl+b")
+            await s.until(lambda: "The oldest" in s.text().split("\n", 3)[3] and at(s) == first, "the open chat")
+            await s.pilot.pause(0.3)
+            assert "The oldest" in s.text().split("\n", 3)[3] and at(s) == first
+            await s.press(*["up"] * 30, "escape")
+
+    play(client, story, chat=first)

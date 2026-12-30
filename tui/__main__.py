@@ -120,6 +120,9 @@ def main() -> int:
             from .terminal import ask
 
             app.pictures.can, app.pictures.cell = ask()
+        from .terminal import tell_backspaces_apart
+
+        tell_backspaces_apart()
         heart = server.Heart(lambda: app.client.own)
         try:
             app.run(mouse=app.options["mouse"])

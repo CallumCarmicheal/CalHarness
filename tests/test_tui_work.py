@@ -165,10 +165,12 @@ def test_a_message_is_chosen_and_changed(client):
 
     async def story(s: Screen):
         await s.until(lambda: len(s.app.chat.path) == 4, "the chat")
-        await s.press("escape", "escape")
-        assert s.app.chosen == s.app.chat.path[2]["id"]
+        await s.press("ctrl+x", "g", "up")
+        await s.until(lambda: s.app.chosen == s.app.chat.path[2]["id"], "my last message")
         await s.shows("Esc back")
-        await s.press("up", "up")
+        await s.press("down", "down", "down")  # After the last one it stays there.
+        await s.until(lambda: s.app.chosen == s.app.chat.path[3]["id"], "the last message")
+        await s.press("up", "up", "up")
         await s.until(lambda: s.app.chosen == s.app.chat.path[0]["id"], "the first message")
         await s.press("p")
         await s.until(lambda: s.app.chat.path[0]["pinned"], "the pin")

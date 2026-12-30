@@ -1102,7 +1102,7 @@ class Placing(Stepping):
                 at,
                 it["name"],
             ),
-            lambda c: self.start(c) if c else None,
+            self.from_menu,
         )
 
     def show_place(self: Any, w: dict[str, Any], it: dict[str, Any]) -> None:

@@ -17,6 +17,7 @@ from textual.widgets import Button, Input, Label, Static
 from .asking import AskCard
 from .chat import Chat, duration, versions_of
 from .client import Client, Failed
+from .fields import Field
 from .parts import Log
 from .windows import Window
 
@@ -41,7 +42,7 @@ class Aside(Window):
             )
             yield Log()
             yield Static(id="aside-busy")
-            yield Input(placeholder="Ask more", id="aside-box")
+            yield Field(placeholder="Ask more", id="aside-box")
             with Horizontal(classes="buttons"):
                 yield Button("Keep as a chat", id="aside-keep", compact=True)
                 yield Button("Throw away", id="aside-drop", compact=True)
