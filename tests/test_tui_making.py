@@ -19,6 +19,7 @@ from tui.client import remember_address, tidy_address, usual_address
 from tui.making import Making, share_of
 from tui.pictures import Picture
 from tui.viewer import Viewer
+from tui.welcome import Welcome
 from tui.windows import Choose, Line, Menu, SignIn
 
 from . import fake_forge
@@ -318,23 +319,25 @@ def test_the_terminal_starts_a_server_once(fake, tmp_path, home, monkeypatch):
         app = Terminal(Connection())
         async with app.run_test(size=(120, 36)) as pilot:
             s = Screen(app, pilot)
-            await s.until(lambda: isinstance(app.screen, SignIn), "the first account")
-            code = app.screen.query_one("#code", Input)
-            assert code.value == begun[0].app.state.api.users.code and not code.display
+            await s.until(lambda: isinstance(app.screen, Welcome) and app.focused, "the first account")
+            code, row = app.screen.query_one("#code", Input), app.screen.query_one("#code-row")
+            assert code.value == begun[0].app.state.api.users.code and not row.display
             await s.until(lambda: app.focused and app.focused.id == "name", "the first empty field")
             SHOTS.mkdir(exist_ok=True)
             app.save_screenshot(str(SHOTS / "tui-first-account.svg"))
             # An old one, from before a restart: it is asked for, and the rest stays.
             code.value = "OLD1-CODE-HERE"
-            for id, value in (("name", "Ada"), ("login", MAIL), ("password", PASSWORD)):
+            for id, value in (("name", "Ada"), ("login", MAIL), ("password", PASSWORD), ("again", PASSWORD)):
                 app.screen.query_one(f"#{id}", Input).value = value
-            app.screen.query_one("#password").focus()
+            app.screen.query_one("#again").focus()
             await s.press("enter")
-            await s.until(lambda: code.display and app.focused is code, "the question for the code")
+            await s.until(lambda: row.display and app.focused is code, "the question for the code")
             assert not code.value and app.screen.query_one("#password", Input).value == PASSWORD
             app.save_screenshot(str(SHOTS / "tui-first-account-code.svg"))
             code.value = begun[0].app.state.api.users.code
             await s.press("enter")
+            await s.until(lambda: app.screen.step == 1, "the models")
+            await s.press("escape")
             await s.until(lambda: app.live, "the connection")
             # Stopped by somebody, it is not started again without a question.
             await asyncio.to_thread(begun[0].stop)
@@ -358,9 +361,9 @@ def test_a_server_that_runs_already_tells_the_code(fake, tmp_path, home, monkeyp
         app = Terminal(Connection())
         async with app.run_test(size=(120, 36)) as pilot:
             s = Screen(app, pilot)
-            await s.until(lambda: isinstance(app.screen, SignIn), "the first account")
-            box = app.screen.query_one("#code", Input)
-            assert box.value == code and not box.display
+            await s.until(lambda: isinstance(app.screen, Welcome) and app.focused, "the first account")
+            assert app.screen.query_one("#code", Input).value == code
+            assert not app.screen.query_one("#code-row").display
 
     try:
         asyncio.run(go())

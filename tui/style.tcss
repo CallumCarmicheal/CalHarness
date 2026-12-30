@@ -89,7 +89,7 @@ Menu { align: left top; background: transparent; }
 .user .line, .user .foot { padding: 0 2; }
 .message.chosen { background: $hover; }
 .message.chosen .foot { color: $ink; }
-.step { color: $muted; text-wrap: nowrap; text-overflow: ellipsis; }
+.step { padding: 0 0 0 2; color: $muted; text-wrap: nowrap; text-overflow: ellipsis; }
 .step:hover { background: $raised; }
 .step.open { background: $raised; text-wrap: wrap; }
 Prose { padding: 0; margin: 0; background: transparent; }
@@ -209,6 +209,24 @@ ModalScreen { align: center middle; background: $bg 60%; }
 .window.tall OptionList { height: 1fr; }
 .window OptionList > .option-list--option-highlighted { background: $hover; color: $ink; text-style: none; }
 
+/* The first start */
+#first { height: 90%; }
+.-narrow #first { height: 100%; }
+#first-steps { height: 1; margin: 0 0 1 0; }
+.first { height: 1fr; scrollbar-size-vertical: 1; }
+.first-row { height: 1; margin: 0 0 1 0; }
+.first-row Label { width: 16; color: $muted; }
+.window .first-row Input { width: 1fr; margin: 0; }
+.first-note { width: 100%; height: auto; color: $muted; }
+#server { margin: 0 0 1 0; }
+#first-found, #first-tips { height: auto; }
+#first-modes { height: 1; margin: 0 0 1 0; }
+.window #first-modes Button { background: transparent; color: $muted; }
+.window #first-modes Button.on { background: $hover; color: $accent; text-style: bold; }
+.window #first-modes Button:focus { background: $accent; color: $bg; }
+#first-themes { margin: 0 0 1 0; }
+.-low .first-note { display: none; }
+
 /* Small terminals: nothing is lost, only room */
 .-narrow #log { padding: 0 1; }
 .-narrow #title, .-narrow #status { padding: 0 1; }
@@ -223,6 +241,7 @@ ModalScreen { align: center middle; background: $bg 60%; }
 UndoFiles.-low .hint { display: none; }
 UndoFiles.-low Button { margin: 0 1 0 0; min-width: 4; }
 .-narrow .window .buttons { overflow: auto hidden; scrollbar-size-horizontal: 0; }
+.-low #first-steps, .-low .first-row, .-low #first-modes, .-low #first-themes, .-low #server { margin: 0; }
 .-low #undo-files { max-height: 2; }
 .-low .window-title { text-wrap: nowrap; text-overflow: ellipsis; }
 

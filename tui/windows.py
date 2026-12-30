@@ -381,17 +381,15 @@ class Choose(Window):
 
 
 class SignIn(Window):
-    """The same sign-in as on the page, or the first account of a new CalHarness. The password is sent and then forgotten."""
+    """The same sign-in as on the page. The password is sent and then forgotten. The first account is made in welcome.py."""
 
-    def __init__(self, client: Client, new: bool, name: str = "CalHarness", code: str = ""):
+    def __init__(self, client: Client, name: str = "CalHarness"):
         super().__init__()
-        self.client, self.new, self.called, self.code = client, new, name, code
+        self.client, self.called = client, name
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="window"):
-            yield Label(
-                Content("Your first account" if self.new else f"Sign in to {self.called}"), classes="window-title"
-            )
+            yield Label(Content(f"Sign in to {self.called}"), classes="window-title")
             yield Label(
                 Content.assemble((self.client.address, "$muted"), "   ", ("Change", "$accent underline")), id="server"
             )
@@ -399,12 +397,7 @@ class SignIn(Window):
                 yield Label(
                     "This address has no HTTPS: others in the network could read the password.", classes="problem"
                 )
-            if self.new:
-                code = Input(self.code, placeholder="Code, which “calharness start” shows", id="code")
-                code.display = not self.code  # Known already when the server is one of this computer.
-                yield code
-                yield Input(placeholder="Your name", id="name")
-            yield Input(placeholder="Email" if self.new else "Email or name", id="login")
+            yield Input(placeholder="Email or name", id="login")
             yield Input(placeholder="Password", password=True, id="password")
             yield Label("", classes="problem", id="problem")
             yield Label("Enter to go on, F2 another server, Esc to leave", classes="hint")
@@ -433,27 +426,12 @@ class SignIn(Window):
 
     async def _go(self, given: dict[Any, str]) -> None:
         try:
-            if self.new:
-                await self.client.call(
-                    "POST",
-                    "/setup",
-                    {
-                        "code": given["code"],
-                        "name": given["name"],
-                        "email": given["login"],
-                        "password": given["password"],
-                    },
-                )
-            else:
-                await self.client.sign_in(given["login"], given["password"])
+            await self.client.sign_in(given["login"], given["password"])
         except Failed as error:
             label = self.query_one("#problem", Label)
             label.update(Content(clean(error)))
             label.display = True
-            # An old code from before a restart. The rest can stay as it was typed.
-            wrong_code = self.new and error.code == 403
-            box = self.query_one("#code" if wrong_code else "#password", Input)
-            box.display = True
+            box = self.query_one("#password", Input)
             box.value = ""
             box.focus()
             return

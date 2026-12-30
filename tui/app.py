@@ -41,6 +41,7 @@ from .places import place_name
 from .settings import WEB, WEB_SEARCH, web_of
 from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
+from .welcome import Welcome
 from .windows import Choose, Line, Look, Palette, SignIn, Write
 
 PHASES = {
@@ -264,7 +265,9 @@ class Terminal(Siding):
                         # It runs already, without a window that shows the code. This only asks it.
                         self.setup_code = server.code_in((await asyncio.to_thread(server.begin))[1])
                     what = await self.push_screen_wait(
-                        SignIn(self.client, bool(me["setup"]), self.called, self.setup_code if self.client.own else "")
+                        Welcome(self.client, self.setup_code if self.client.own else "", short=not me.get("new", True))
+                        if me["setup"]
+                        else SignIn(self.client, self.called)
                     )
                     if what == "server":
                         await self.other_server()
