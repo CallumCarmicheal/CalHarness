@@ -313,6 +313,7 @@ def test_what_is_open_without_signing_in(door):
             "GET",
             "/calharness.crt",
         ),  # The certificate a device has to trust, without its key. Everyone who connects is shown it.
+        ("GET", "/app.webmanifest"),  # The name on the sign-in page and the icons, to install the page as an app.
         ("GET", "/s/{token}"),
         ("GET", "/api/s/{token}"),
         ("POST", "/api/s/{token}"),
