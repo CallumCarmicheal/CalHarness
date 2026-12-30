@@ -18,7 +18,7 @@ You need [Python 3.11](https://www.python.org/downloads/) or newer and a running
 2. Double-click `start-web.bat` for the browser or `start-terminal.bat` for the terminal. On Linux and macOS, run `sh start-web.sh` or `sh start-terminal.sh`.
 3. Open <http://127.0.0.1:8765> if it does not open by itself. It asks for a name, a password and the address of the model server.
 
-The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder. To update, stop CalHarness and unpack a newer release over the old one.
+The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder. To update, stop CalHarness with `stop.bat` or `sh stop.sh` and unpack a newer release over the old one.
 
 <details>
 <summary>Running from source</summary>
@@ -69,6 +69,8 @@ One prompt can also have several versions. Each only says what is different, and
 
 <img src="docs/media/forge-sets.png" alt="One prompt of a lake with four versions: clear sunset, thunderstorm, winter and starry night, with the four pictures beside each other.">
 
+Forge gets one picture at a time, and the rest wait in CalHarness. You can change their order, pause them, and see roughly when each will be done.
+
 ### Terminal
 
 `start-terminal` opens the same chats in a terminal. Terminals that support Sixel or the kitty protocol show pictures too. Everything can be reached by keyboard or mouse.
@@ -99,12 +101,18 @@ The terminal is newer than the page. The monitor and the admin center are only i
 
 The monitor shows how fast the model reads and writes, what the graphics card is doing, how full the context is and what a reply cost in electricity. The numbers in this picture are sample data, not a benchmark. Graphics card readings need an NVIDIA card.
 
+### Memories
+
+The model can remember things for one chat or for a whole workspace, and also for a folder if you turn that on. You can read, change and delete everything it saved, tell it something to remember yourself, and see exactly which memories it gets.
+
 ### And the rest
 
 - Edit any message, including the model's. Retry a reply and keep both versions, or fork the chat.
 - See the exact text the model was sent, and what takes up the context.
 - Give several people their own login and chats, and share a chat with them or by link.
 - Let a model hand work to sub-agents, or work towards a goal over several turns.
+- Start a temporary chat, which is kept only in memory and is gone when CalHarness closes.
+- Lock the page when you walk away. Replies and pictures carry on, and your password opens it again.
 
 ## Model servers
 
