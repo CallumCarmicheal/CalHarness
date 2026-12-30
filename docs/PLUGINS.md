@@ -71,6 +71,7 @@ A setting of the type `list` holds entries the user makes, each with a name and 
   `"chat": true` offers a setting only in the settings of a single chat, never for all. It works for every type but `list`.
 - An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
 - `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. On the first of a group of ordinary settings it does the same, and the group is open where a single chat gets its own values. A bar needs `default` to show where it stands.
+- `"key": "give_up"` with the type `number` says after how many minutes the app stops waiting for a job of the plugin. 0 waits for as long as it takes. Without it that is one hour.
 - `"key": "library_folder"` with the type `text` says where the pictures of the plugin go in the Library, such as `Forge/{chat}-{slug}`. The app fills in `{chat}`, `{slug}`, `{mount}` and `{folder}`. Without it they go in a folder with the id of the plugin.
 - `"limit": 256` is the most letters of a `text` or `long`, counted below the box, and `"rows": 12` makes the box of a `long` taller. Both work in lists.
 - `colours` of the list gives groups a dot in a colour: `"colours": {"Model": "#a855f7"}`.

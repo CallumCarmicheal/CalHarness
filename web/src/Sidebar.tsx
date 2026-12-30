@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { nested, type ChatRow } from "./ChatLinks";
 import { MenuContext, type MenuItem } from "./ContextMenu";
@@ -9,6 +9,8 @@ import type { Where } from "./Workspaces";
 import { byUse } from "./WorkspaceHome";
 import { ChatCard, PlaceCard, useChatCard } from "./ChatCard";
 import { Icon } from "./icons";
+import { WidthHandle } from "./WidthHandle";
+import { wayTo } from "./within";
 import { IconButton } from "./ui";
 import { atLeast, Padlock, Avatar, useMe, UserButton } from "./Users";
 
@@ -70,6 +72,8 @@ export function chatAge(at: number): string {
               : `${Math.floor(minutes / 525_600)}y`;
 }
 
+const WIDEST = 900;
+
 export function Sidebar({
     chats,
     current,
@@ -96,8 +100,16 @@ export function Sidebar({
     models,
     workspaces,
     workspace,
-    places
+    places,
+    inside,
+    onInto,
+    least
 }: {
+    /** The folder or mount that is shown as the top level, or nothing. */
+    inside: string;
+    onInto: (id: string) => void;
+    /** The width in the settings. It can only be pulled wider. */
+    least: number;
     /** All sub-agents of a chat. */
     onAgents: (chat: Chat) => void;
     onError: (e: unknown) => void;
@@ -230,6 +242,22 @@ export function Sidebar({
     }, []);
 
     const picker = useRef<HTMLInputElement>(null);
+    const [pulled, setPulled] = useState(() => Number(localStorage.getItem("sidebar-width")) || 0);
+    const list = useRef<HTMLElement>(null);
+
+    useLayoutEffect(() => {
+        const app = list.current!.parentElement!;
+
+        app.style.setProperty("--wide", `${pulled}px`);
+        return () => void app.style.removeProperty("--wide");
+    }, [pulled]);
+
+    const pull = (width: number) => {
+        const next = Math.round(Math.min(WIDEST, innerWidth * 0.6, width));
+
+        setPulled(next > least ? next : 0);
+        localStorage.setItem("sidebar-width", String(next > least ? next : 0));
+    };
 
     const [closed, setClosed] = useState<string[]>(() => {
         try {
@@ -641,6 +669,7 @@ export function Sidebar({
         const count = countIn(f.id);
 
         const menu: MenuItem[] = [
+            { label: "Go into", icon: "forward" as const, onSelect: () => onInto(f.id) },
             ...(may ? [...adds(where), "line" as const] : []),
             ...(may
                 ? [
@@ -763,6 +792,7 @@ export function Sidebar({
     };
 
     const mountMenu = (m: Mount): MenuItem[] => [
+        { label: "Go into", icon: "forward", onSelect: () => onInto(m.id) },
         ...(whole ? [...adds({ mount_id: m.id }), "line" as const] : []),
         ...(me.computer
             ? [{ label: "Open in file explorer", icon: "popOut" as const, onSelect: () => places.explore(m) }]
@@ -828,15 +858,46 @@ export function Sidebar({
 
     const outside = sorted ? {} : undefined;
 
+    const way = wayTo(workspace, inside);
+    const mountAt = workspace?.mounts.find((m) => m.id === (way[0]?.mount_id ?? inside));
+
+    const there: Where = inside ? { mount_id: mountAt?.id ?? null, folder_id: way.at(-1)?.id ?? null } : {};
+
+    /** From the workspace to where one is. Each part leads there, and takes what is dropped on it. */
+    const steps: { id: string; name: string; where: Where }[] = [
+        { id: "", name: workspace?.name ?? "", where: {} },
+        ...(mountAt ? [{ id: mountAt.id, name: mountAt.name, where: { mount_id: mountAt.id } }] : []),
+        ...way.map((f) => ({ id: f.id, name: f.name, where: { mount_id: f.mount_id, folder_id: f.id } }))
+    ];
+
+    /** What is in the folder or mount that one went into. */
+    const within = () => {
+        const drop = target(`in:${inside}`, there);
+
+        const items = [
+            ...folders(there.mount_id ?? null, there.folder_id ?? null, 0),
+            ...(at.get(inside) ?? []).flatMap((r) => row(r, 0, drop))
+        ];
+
+        return items.length ? (
+            items
+        ) : (
+            <li className="nothing" {...drop}>
+                {held ? "Drop it here" : "Nothing here yet"}
+            </li>
+        );
+    };
+
     return (
         <nav
+            ref={list}
             className="sidebar"
             aria-label="Chats"
             onContextMenu={(e) =>
                 openMenu(e, [
                     { label: "New chat", icon: "compose", onSelect: onNew },
                     ...(whole
-                        ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder({}) }]
+                        ? [{ label: "New folder", icon: "folder" as const, onSelect: () => places.addFolder(there) }]
                         : []),
                     ...(own && me.computer
                         ? [{ label: "Add a mount", icon: "disk" as const, onSelect: places.mount }]
@@ -923,6 +984,37 @@ export function Sidebar({
                     ))}
                 </div>
             )}
+            {!query.trim() && view === "places" && inside && (
+                <div className="inside">
+                    <div className="crumbs" role="group" aria-label="Where you are">
+                        {steps.map((s, n) =>
+                            n === steps.length - 1 ? (
+                                <b key={s.id}>{s.name}</b>
+                            ) : (
+                                <Fragment key={s.id}>
+                                    <button
+                                        type="button"
+                                        className={`link ${over === `to:${s.id}` ? "over" : ""}`}
+                                        title={n ? `Back to ${s.name}` : "Show the whole workspace"}
+                                        onClick={() => onInto(s.id)}
+                                        {...target(`to:${s.id}`, s.where)}
+                                    >
+                                        {s.name}
+                                    </button>
+                                    <Icon name="right" size={10} />
+                                </Fragment>
+                            )
+                        )}
+                    </div>
+                    {mayPut(there) && plus(`Add to ${steps.at(-1)!.name}`, adds(there))}
+                    <IconButton
+                        icon="up"
+                        size={14}
+                        label={`Up to ${steps.at(-2)!.name}`}
+                        onClick={() => onInto(steps.at(-2)!.id)}
+                    />
+                </div>
+            )}
             {query.trim() ? (
                 <SearchResults query={query.trim()} workspace={workspace?.id ?? ""} onOpen={onOpen} />
             ) : view === "recent" ? (
@@ -936,6 +1028,10 @@ export function Sidebar({
                         )
                     )}
                     {!recent.length && <li className="group-name">No chats yet</li>}
+                </ul>
+            ) : inside ? (
+                <ul key={inside} aria-label={steps.at(-1)!.name}>
+                    {within()}
                 </ul>
             ) : (
                 <ul key="places">
@@ -1042,6 +1138,17 @@ export function Sidebar({
 
                     e.target.value = "";
                 }}
+            />
+            <WidthHandle
+                left
+                label="Width of the chat list"
+                value={Math.max(least, pulled)}
+                min={least}
+                max={WIDEST}
+                step={20}
+                widthAt={(x, panel) => x - panel.getBoundingClientRect().left}
+                onResize={pull}
+                onReset={() => pull(0)}
             />
         </nav>
     );

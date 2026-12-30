@@ -353,11 +353,8 @@ The repository will be https://github.com/CallumCarmicheal/CalHarness.git. The v
 - [ ] Tests use a stand-in for GitHub, never the real one.
 - [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
 
-### The list of chats: wider, and "Go into" (asked for on 30 Dec 2026)
-For places several folders deep, where the names have no room left.
-- [ ] Drag the right edge of the left panel to make it wider. **Its least width is that of today.** The width is remembered in the browser, a double click gives today's back, and it works with the keyboard. On a phone it stays as it is.
-- [ ] **"Go into"** in the menu of a folder and a mount: the list shows it as the top level, with what is in it from the left edge on. A line at the top says where one is and leads back, one level up or all the way. A new chat and a new folder made there go into it. A chat opened from elsewhere, such as from the search, leads out of it.
-- [ ] The same "Go into" in the terminal, by key and by mouse.
+### "Go into" in the terminal (the page has it since 30 Dec 2026)
+- [ ] "Go into" a folder or a mount in the list of chats of the terminal, by key and by mouse.
 
 ### "Lock": what is left of it (built on 30 Dec 2026)
 - [ ] "Lock" in the terminal, which is a session of its own.

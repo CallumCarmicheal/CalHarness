@@ -325,3 +325,5 @@
   which are under Settings › Files and can be turned off. In “Generated” the buttons at the top stay while it scrolls.
 - [x] "Lock" (30 Dec 2026, migration 059): in the menu of the user, by Alt+L and as a command. All tabs of the browser close until the password is given in one of them, also after a restart of CalHarness, and the
   server refuses everything meanwhile. Replies and pictures go on. Not in the terminal yet.
+- [x] The list of chats can be pulled wider, and "Go into" shows a folder or a mount as its top level, with the way back above it (30 Dec 2026). New chats go there. Not in the terminal yet.
+- [x] Pictures of Forge are waited for as long as they take (30 Dec 2026): it was one hour with the queue. "Give up on a picture after" in the settings of Forge sets a limit. Only tried with the stand-in for Forge.

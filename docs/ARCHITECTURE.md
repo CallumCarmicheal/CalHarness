@@ -577,6 +577,9 @@ among the messages that are sent. So a memory shows up there by itself once its 
 `LiveBlock` offers both. The panel is that of the OpenUI blocks (`SidePanel.tsx`). The tab is `/view/<chat>/<message>/<block>` (`LivePage.tsx`): the same sandboxed frame over
 the whole window, below a bar with the chat's name, a way back and a button that hides the bar. What the view sends goes to the chat, and waits there if a reply is being written.
 
+**The list of chats** (`web/src/Sidebar.tsx`): its width is that of the appearance or, if it was pulled wider, `sidebar-width` in the browser (`--wide` on `.app`). "Go into" keeps the id of the folder or mount in the browser (`inside`), and
+`App.tsx` gives new chats that place. A chat that lies elsewhere leads out of it when it is opened.
+
 ## Users
 
 `server/users.py`, migrations 020, 025, 028, 029 and 059, `web/src/Users.tsx`, `web/src/AdminPage.tsx`, `web/src/Setup.tsx`.

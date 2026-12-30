@@ -130,6 +130,7 @@ import { chatBefore, forget, forgetChatBefore, onLockedElsewhere, startAnew, tel
 import { Unfinished } from "./Unfinished";
 import { Welcome } from "./Welcome";
 import { WorkspaceHome, workspaceUsed } from "./WorkspaceHome";
+import { isUnder } from "./within";
 import { FIRST, MoveDialog, NameDialog, placeName, WorkspaceDialog, type Moved, type Where } from "./Workspaces";
 
 /** The pages that cover the chat. */
@@ -1224,10 +1225,62 @@ export function App() {
         }
     }, [chatId, attempt]);
 
+    /** The folder or mount that the list of chats shows as its top level, if this workspace has it. */
+    const [insideId, setInsideId] = useState(() => localStorage.getItem("inside") ?? "");
+
+    const goInto = useCallback((id: string) => {
+        setInsideId(id);
+        localStorage.setItem("inside", id);
+    }, []);
+
+    const rootPlace = useMemo<Where | null>(() => {
+        const folder = workspace?.folders.find((f) => f.id === insideId);
+
+        return folder
+            ? { mount_id: folder.mount_id, folder_id: folder.id }
+            : workspace?.mounts.some((m) => m.id === insideId)
+              ? { mount_id: insideId, folder_id: null }
+              : null;
+    }, [workspace, insideId]);
+
+    const insideNow = rootPlace ? insideId : "";
+
+    // The page of a new chat that is open already goes there too.
+    useEffect(() => {
+        if (!chatId) {
+            setNewPlace(rootPlace);
+        }
+    }, [insideNow]);
+
+    /** A chat that lies elsewhere leads out of it, once when it is opened. */
+    const cameTo = useRef<string | null>(null);
+
+    useEffect(() => {
+        let chat = chats.find((c) => c.id === chatId);
+
+        if (!chatId || !chat || !workspace || cameTo.current === chatId) {
+            cameTo.current = chatId && cameTo.current;
+            return;
+        }
+
+        cameTo.current = chatId;
+
+        while (chat?.parent_id) {
+            const mother: string = chat.parent_id;
+
+            chat = chats.find((c) => c.id === mother);
+        }
+
+        if (insideNow && chat?.workspace_id === workspace.id && !isUnder(workspace, chat, insideNow)) {
+            goInto("");
+        }
+    }, [chatId, chats, workspace, insideNow, goInto]);
+
     const newChat = useCallback(() => {
         open(null);
+        setNewPlace(rootPlace);
         requestAnimationFrame(() => document.getElementById("composer")?.focus());
-    }, [open]);
+    }, [open, rootPlace]);
 
     /** Own words for what plugins and servers tell the model: the page for them, and those whose original has changed. */
     const [newTexts, setNewTexts] = useState<ChangedTexts[]>([]);
@@ -3233,6 +3286,9 @@ export function App() {
                                 workspaces={workspaces}
                                 workspace={workspace}
                                 places={places}
+                                inside={insideNow}
+                                onInto={goInto}
+                                least={look.sidebar}
                                 models={models}
                                 chats={chats}
                                 current={cover ? null : chatId}

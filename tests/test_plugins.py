@@ -242,6 +242,25 @@ def test_closing_the_app_ends_a_job(forged, start_app):
     assert extra["status"] == "error" and "closed" in extra["note"]
 
 
+def test_how_long_a_picture_is_waited_for(forged):
+    given = json.loads((Path(__file__).parents[1] / "plugins" / "forge" / "plugin.json").read_text("utf-8"))["settings"]
+    assert next(s for s in given if s["key"] == "give_up")["default"] == 0  # As long as it takes.
+    chat, message = reply_with(forged, "Here")
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"give_up": 0.01}})
+    begun = start(forged, message, "slow tower")
+    deadline = time.time() + 8
+    while (extra := forged.message(chat, message)["extras"][0])["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.03)
+    assert extra["id"] == begun["extra"] and "more than 0.01 minutes" in extra["note"]
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"give_up": 0}})
+    start(forged, message, "slow tower")
+    while (extra := forged.message(chat, message)["extras"][-1])["status"] == "running":
+        assert time.time() < deadline
+        time.sleep(0.03)
+    assert extra["status"] == "done"
+
+
 def test_own_plugins(client, tmp_path):
     def write(name, manifest, code="async def run(job): pass"):
         folder = tmp_path / "plugins" / name

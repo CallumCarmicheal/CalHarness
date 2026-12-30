@@ -163,6 +163,84 @@ def test_a_folder_to_work_in(page, client, tmp_path):
     assert list(client.call("GET", "/api/chats")[0]["access"].values()) == ["rw"]
 
 
+def test_a_wider_list_and_going_into_a_folder(page, client, tmp_path):
+    page.set_viewport_size({"width": 1500, "height": 950})
+    client.call("PATCH", "/api/settings", {"default_model": "fake-good"})
+    (tmp_path / "code").mkdir()
+    home = every(client)["Home"]["id"]
+    client.call("POST", f"/api/workspaces/{home}/mounts", {"path": str(tmp_path / "code"), "name": "devel-mnt"})
+    mount = every(client)["Home"]["mounts"][0]["id"]
+    above = None
+    for name in ("Primary Code", "Terminal App"):
+        client.call("POST", f"/api/workspaces/{home}/folders", {"name": name, "mount_id": mount, "parent_id": above})
+        above = next(f["id"] for f in every(client)["Home"]["folders"] if f["name"] == name)
+    client.new_chat(title="Colours of the prompt", folder_id=above)
+    client.new_chat(title="Somewhere else")
+    page.goto(client.base)
+    side = page.get_by_role("navigation", name="Chats")
+
+    # It gets wider, never narrower than the setting, and stays so.
+    wide = lambda: round(side.bounding_box()["width"])  # noqa: E731
+    before, edge = wide(), side.get_by_role("separator", name="Width of the chat list")
+    box = edge.bounding_box()
+    page.mouse.move(box["x"] + 3, 500)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 203, 500, steps=4)
+    page.mouse.up()
+    assert abs(wide() - before - 200) <= 5
+    page.reload()
+    expect(side.get_by_role("button", name="Somewhere else", exact=True)).to_be_visible()
+    assert abs(wide() - before - 200) <= 5
+    edge.press("ArrowLeft")
+    assert abs(wide() - before - 180) <= 5
+    page.screenshot(path=SHOTS / "sidebar-wide.png")
+    edge.dblclick()
+    assert wide() == before
+    edge.press("ArrowLeft")
+    assert wide() == before
+
+    def into(name):
+        side.get_by_role("button", name=name, exact=True).click(button="right")
+        page.get_by_role("menuitem", name="Go into").click()
+
+    into("Terminal App")
+    where = side.get_by_role("group", name="Where you are")
+    expect(where).to_have_text("Homedevel-mntPrimary CodeTerminal App")
+    chat = side.get_by_role("button", name="Colours of the prompt", exact=True)
+    expect(chat).to_be_visible()
+    expect(side.get_by_role("button", name="Somewhere else", exact=True)).to_have_count(0)
+    page.screenshot(path=SHOTS / "sidebar-into.png")
+    # A new chat goes there, also after the page was loaded anew.
+    page.reload()
+    expect(chat).to_be_visible()
+    say(page, "made in here")
+    finished(page, "made in here")
+    page.keyboard.press("Alt+n")
+    say(page, "and one more")
+    finished(page, "and one more")
+    assert [c["folder_id"] for c in client.call("GET", "/api/chats")].count(above) == 3
+    expect(where).to_be_visible()
+    # One level up, and a chat from elsewhere leads out.
+    side.get_by_role("button", name="Up to Primary Code").click()
+    expect(where).to_have_text("Homedevel-mntPrimary Code")
+    expect(side.get_by_role("button", name="Terminal App", exact=True)).to_be_visible()
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size({"width": 390, "height": 844})
+    if not where.is_visible():
+        page.get_by_role("button", name="Show chats").first.click()
+    expect(where).to_be_visible()
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / "sidebar-into-phone.png")
+    page.set_viewport_size({"width": 1500, "height": 950})
+    side.get_by_role("radio", name="Recent").click()
+    side.get_by_role("button", name="Somewhere else", exact=True).click()
+    side.get_by_role("radio", name="Folders").click()
+    expect(where).to_have_count(0)
+    into("devel-mnt")
+    where.get_by_role("button", name="Home").click()
+    expect(side.get_by_role("button", name="Somewhere else", exact=True)).to_be_visible()
+
+
 def test_tools_of_one_chat(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
     client.call("PATCH", "/api/settings", {"default_model": "fake-good"})

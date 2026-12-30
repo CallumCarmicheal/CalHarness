@@ -45,7 +45,7 @@ TYPES = {
 }
 TOOLS = "plugin-"  # Before the id of a plugin that has tools for the model.
 LIST_LIMIT = 200  # Entries of a list, and names in one.
-JOB_LIMIT = 60 * 60  # Seconds. A queue can be long.
+JOB_LIMIT = 60  # Minutes, for a plugin without a setting "give_up".
 PICTURE_LIMIT = 8  # That one job works with.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)
 
@@ -1257,12 +1257,14 @@ class Plugins:
         self, plugin: Plugin, job: Job, message: dict[str, Any], extra: dict[str, Any], action: dict[str, Any]
     ) -> None:
         closing = False
+        minutes = job.settings.get("give_up", JOB_LIMIT)  # 0 waits for as long as it takes.
+        limit = None
         started = time.monotonic()
         told: dict[str, Any] = {}
         self.running[extra["id"]] = (message["id"], told)
         job.tell = lambda **news: told.update({k: v for k, v in news.items() if v is not None})
         try:
-            async with asyncio.timeout(JOB_LIMIT):
+            async with asyncio.timeout(minutes * 60 or None) as limit:
                 if not callable(getattr(plugin.module, "run", None)):
                     raise PluginError("This plugin has no run function.")
                 result = await plugin.module.run(job)
@@ -1309,7 +1311,9 @@ class Plugins:
                 **extra,
                 "status": "error",
                 "title": plugin.name,
-                "note": "This took more than an hour, so CalHarness stopped waiting.",
+                "note": f"This took more than {minutes:g} minutes, so CalHarness stopped waiting. The settings of the plugin say how long it waits."
+                if limit and limit.expired() and "give_up" in job.settings
+                else "This took too long, so CalHarness stopped waiting.",
                 **await self._last(told),
             }
         except PluginError as error:
