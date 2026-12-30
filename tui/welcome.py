@@ -15,6 +15,7 @@ from textual.widgets.option_list import Option
 from .acting import counted
 from .chat import clean, one_line
 from .client import Client, Failed
+from .fields import Field
 from .options import CHOICES
 from .themes import THEMES, colours, from_account
 from .windows import Window
@@ -89,11 +90,11 @@ class Welcome(Window):
         with Horizontal(classes="first-row", id="code-row") as row:
             row.display = not self.code  # Known already when the server is one of this computer.
             yield Label("Code")
-            yield Input(self.code, placeholder="“calharness start” shows it", id="code")
+            yield Field(self.code, placeholder="“calharness start” shows it", id="code")
         for id, name in FIELDS:
             with Horizontal(classes="first-row"):
                 yield Label(name)
-                yield Input(password=id in ("password", "again"), id=id)
+                yield Field(password=id in ("password", "again"), id=id)
         yield Label(
             "This stays on this computer, and nothing is sent to your email. The password cannot be read back, so choose one you will remember.",
             classes="first-note",
@@ -106,7 +107,7 @@ class Welcome(Window):
         )
         with Horizontal(classes="first-row"):
             yield Label("Its address")
-            yield Input(id="address")
+            yield Field(id="address")
         yield Static("", id="first-found")
 
     def _look(self) -> ComposeResult:

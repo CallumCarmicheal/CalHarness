@@ -15,6 +15,7 @@ from textual.widgets import Checkbox, Input, Label, OptionList, RadioButton, Rad
 from textual.widgets.option_list import Option
 
 from .chat import clean, input_of
+from .fields import Field
 from .parts import about_auto, arguments, diff_of
 
 ADVICE = ("recommend", "Get a recommendation from the model")
@@ -107,7 +108,7 @@ class AskCard(Vertical):
             ),
             id="ask-choices",
         )
-        yield Input(
+        yield Field(
             placeholder="Tell the model why, or what to do instead. Enter sends it", id="ask-reason", max_length=2000
         )
 
@@ -145,7 +146,7 @@ class AskCard(Vertical):
                 *((say(o), o["value"], o["value"] == c.get("default")) for o in c["options"]), id=f"c{i}"
             )
         if c["kind"] == "text" or c.get("other"):
-            yield Input(placeholder="Your answer" if c["kind"] == "text" else "Something else", id=f"o{i}")
+            yield Field(placeholder="Your answer" if c["kind"] == "text" else "Something else", id=f"o{i}")
 
     def on_mount(self) -> None:
         self.share_room()

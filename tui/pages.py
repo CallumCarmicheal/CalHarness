@@ -25,6 +25,7 @@ from .box import Box
 from .chat import clean, one_line, tokens
 from .client import Failed
 from .commands import Command
+from .fields import Field
 from .parts import Prose
 from .pictures import Gallery, Picture, Shown, of_extra
 from .windows import Choices, Choose, Line, Menu, Write
@@ -829,7 +830,7 @@ class Folder(Shelf):
         self.wide = 0
 
     def compose(self) -> ComposeResult:
-        search = Input(placeholder="Search names, tags and contents", compact=True, classes="page-search")
+        search = Field(placeholder="Search names, tags and contents", compact=True, classes="page-search")
         note = Static(classes="page-line", id="shelf-note")
         # Not there from the start, or the list would jump up under the mouse once it is filled.
         search.display = note.display = False

@@ -233,6 +233,52 @@ class Finder:
         return [path for *_, path in sorted(rated)[:most]]
 
 
+def clipboard_text() -> str | None:
+    """Blocking. None when this computer does not tell."""
+    if sys.platform == "win32":
+        return _windows_clipboard()
+    command = (
+        ["pbpaste"]
+        if sys.platform == "darwin"
+        else ["wl-paste", "--no-newline"]
+        if os.environ.get("WAYLAND_DISPLAY")
+        else ["xclip", "-selection", "clipboard", "-o"]
+        if os.environ.get("DISPLAY")
+        else []
+    )
+    if not command or not shutil.which(command[0]):
+        return None
+    try:
+        done = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return None if done.returncode else done.stdout.decode("utf-8", "replace")
+
+
+def _windows_clipboard() -> str | None:
+    """Asked directly: a PowerShell takes half a second to start."""
+    import ctypes
+
+    text_kind = 13  # CF_UNICODETEXT
+    user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    user.OpenClipboard.argtypes = [ctypes.c_void_p]
+    user.GetClipboardData.restype = kernel.GlobalLock.restype = ctypes.c_void_p
+    kernel.GlobalLock.argtypes = kernel.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    if not user.OpenClipboard(None):
+        return None
+    try:
+        held = user.GetClipboardData(text_kind)
+        at = kernel.GlobalLock(held) if held else None
+        if not at:
+            return None
+        try:
+            return ctypes.wstring_at(at)
+        finally:
+            kernel.GlobalUnlock(held)
+    finally:
+        user.CloseClipboard()
+
+
 def from_clipboard() -> tuple[list[Path], Path | None]:
     """Blocking. Files that were copied, or a picture, which is written into a file that the caller takes away again."""
     handle, name = tempfile.mkstemp(".png", "calharness-")

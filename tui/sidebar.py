@@ -28,6 +28,7 @@ from .box import Box
 from .chat import one_line
 from .client import Failed
 from .commands import Command
+from .fields import Field
 from .options import folder
 from .places import at_least, tree
 from .themes import from_account
@@ -292,7 +293,7 @@ class Side(Vertical):
     def compose(self) -> ComposeResult:
         yield Buttons("side-top")
         yield Buttons("side-place")
-        yield Input(placeholder="Search", id="side-find", select_on_focus=False)
+        yield Field(placeholder="Search", id="side-find", select_on_focus=False)
         yield Buttons("side-view")
         yield Rows(id="list")
         yield Static(id="side-hint")

@@ -19,6 +19,7 @@ from textual.widgets.option_list import Option
 from .chat import clean, one_line
 from .client import Client, Failed
 from .commands import MODES, Command, find, in_mode
+from .fields import Area, Field
 from .options import CHOICES, Options
 from .parts import Prose
 from .themes import THEMES
@@ -69,7 +70,7 @@ class Palette(Window):
                 yield Label(Content(self.note), classes="window-text")
             if self.above:
                 yield self.above
-            yield Input(
+            yield Field(
                 self.start,
                 placeholder="Find" if self.heading else "Find a chat or command",
                 select_on_focus=False,
@@ -342,7 +343,7 @@ class Line(Window):
             yield Label(Content(self.heading), classes="window-title")
             if self.note:
                 yield Label(Content(clean(self.note)), classes="problem")
-            yield Input(self.text, placeholder=self.placeholder, password=self.secret)
+            yield Field(self.text, placeholder=self.placeholder, password=self.secret)
             yield Label("", classes="problem", id="line-problem")
             yield Label("Enter to go on, Esc to leave", classes="hint")
 
@@ -397,8 +398,8 @@ class SignIn(Window):
                 yield Label(
                     "This address has no HTTPS: others in the network could read the password.", classes="problem"
                 )
-            yield Input(placeholder="Email or name", id="login")
-            yield Input(placeholder="Password", password=True, id="password")
+            yield Field(placeholder="Email or name", id="login")
+            yield Field(placeholder="Password", password=True, id="password")
             yield Label("", classes="problem", id="problem")
             yield Label("Enter to go on, F2 another server, Esc to leave", classes="hint")
 
@@ -633,7 +634,7 @@ class Write(Window):
             yield Label(Content(self.heading), classes="window-title")
             if self.more:
                 yield Label(Content(self.more), classes="window-text")
-            yield TextArea(
+            yield Area(
                 self.text,
                 soft_wrap=True,
                 show_line_numbers=False,

@@ -21,8 +21,10 @@ from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
+from textual.geometry import Offset
 from textual.style import Style
 from textual.widgets import Markdown, Static
+from textual.widgets.text_area import Selection
 
 from . import server
 from .acting import AGAIN, Suggest, counted
@@ -32,6 +34,7 @@ from .chat import Chat, clean, duration, one_line, plan_of, text_of, tokens, ver
 from .chords import Chords, as_shown, as_written
 from .client import Client, Failed, remember_address, tidy_address
 from .commands import Command
+from .fields import Area, Field
 from .live import Lives
 from .named import hide
 from .options import KEYS, Options
@@ -42,7 +45,7 @@ from .settings import WEB, WEB_SEARCH, web_of
 from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
 from .welcome import Welcome
-from .windows import Choose, Line, Look, Palette, SignIn, Write
+from .windows import Choose, Line, Look, Menu, Palette, SignIn, Write
 
 PHASES = {
     "waiting": "Waiting for the model",
@@ -966,13 +969,19 @@ class Terminal(Siding):
         ):
             return True
         box = self.main.query_one(Box)
-        if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and box.has_focus and box.selected_text):
+        at = self.main.focused if isinstance(self.main.focused, (Area, Field)) else box
+        if any(k.startswith(f"{key} ") for k in keys) and not (key == "ctrl+x" and at.has_focus and at.selected_text):
             self.begin_pairs(key)
             return True
         if key not in keys:
             return False
         if key == "escape" and self._escape():
             return True
+        # First within what is written, and from its end through the chat.
+        if key in ("ctrl+home", "ctrl+end") and isinstance(at, Area) and at.has_focus and at.text:
+            there = at.document.end if key == "ctrl+end" else (0, 0)
+            if at.selection != Selection.cursor(there):
+                return False
         return self.press(keys[key])
 
     chord_key = typed = ""
@@ -1026,8 +1035,11 @@ class Terminal(Siding):
         return False
 
     def _ctrl_c(self) -> None:
-        box = self.main.query_one(Box)
-        if text := self.screen.get_selected_text() or box.selected_text:
+        box, at = self.main.query_one(Box), self.main.focused
+        if isinstance(at, Field) and at.secret:
+            at = box
+        chosen = at.selected_text if isinstance(at, (Area, Field)) else box.selected_text
+        if text := self.screen.get_selected_text() or chosen:
             self.copy(text)
             self.screen.clear_selection()
         elif box.text.strip():
@@ -1064,6 +1076,28 @@ class Terminal(Siding):
                     check=False,
                 )
         self.tell(said)
+
+    def text_menu(self, box: Area | Field, at: Offset) -> None:
+        """The right button in a text box. The rows have the letters of the keys that do the same."""
+
+        def do(what: str) -> Callable[[], Any]:
+            return lambda: self.run_worker(box.run_action(what))
+
+        nothing = "A password is not copied." if box.secret else "" if box.selected_text else "Nothing is selected."
+        self.push_screen(
+            Menu(
+                [
+                    Command("cut", "", "Cut", do("cut"), keys="X", off=nothing),
+                    Command("copy", "", "Copy", do("copy"), keys="C", off=nothing),
+                    Command("paste", "", "Paste", do("paste"), keys="V"),
+                    Command("all", "", "Select all", do("select_all"), keys="A"),
+                    Command("undo", "a", "Undo", do("undo"), keys="Z"),
+                    Command("redo", "a", "Redo", do("redo"), keys="Y"),
+                ],
+                at,
+            ),
+            lambda c: self.start(c) if c else None,
+        )
 
     def press(self, name: str) -> bool:
         log = self.main.query_one(Log)
@@ -2165,7 +2199,13 @@ class Terminal(Siding):
                     ("Send", "Ctrl+Enter" if self.send_key == "ctrl" else "Enter"),
                     ("New line", "Enter" if self.send_key == "ctrl" else "Shift+Enter, Ctrl+J"),
                     ("What you wrote before", "Up, in an empty box"),
-                    ("Copy what is selected", "Ctrl+C"),
+                    ("Select everything in a text box", "Ctrl+A"),
+                    ("Copy, cut and paste", "Ctrl+C, Ctrl+X, Ctrl+V"),
+                    ("Undo and redo in a text box", "Ctrl+Z, Ctrl+Y"),
+                    ("Go by word, with Shift to select", "Ctrl+Left, Ctrl+Right"),
+                    ("Delete a word", "Ctrl+Backspace, Ctrl+Delete"),
+                    ("Delete up to the start or the end of the line", "Ctrl+U, Ctrl+K"),
+                    ("Start and end of the line, then of the text", "Home, End, Ctrl+Home, Ctrl+End"),
                 )
             )
         ]

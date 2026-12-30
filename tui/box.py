@@ -5,13 +5,14 @@ from __future__ import annotations
 from textual import events
 from textual.content import Content
 from textual.message import Message as Event
-from textual.widgets import Static, TextArea
+from textual.widgets import Static
 
 from .chat import one_line
 from .commands import Command, matching, plain, read_slash
+from .fields import Area
 
 
-class Box(TextArea):
+class Box(Area):
     class Sent(Event):
         def __init__(self, text: str):
             super().__init__()

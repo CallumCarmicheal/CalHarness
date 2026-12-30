@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import time
+from types import SimpleNamespace
 
 WAIT = 0.7  # Seconds. Every terminal answers the last question, most within a few milliseconds.
 _CELL, _SELF = re.compile(r"\x1b\[6;(\d+);(\d+)t"), re.compile(r"\x1b\[\?([\d;]*)c")
@@ -84,3 +85,18 @@ def ask() -> tuple[str, tuple[int, int]]:
     except Exception:  # noqa: BLE001 - Whatever goes wrong here, the app works without it.
         said = ""
     return read(said, dict(os.environ))
+
+
+def tell_backspaces_apart() -> None:
+    """Many terminals give Ctrl+Backspace as Ctrl+H, which Textual takes for Backspace. It is only that where Backspace itself is another one."""
+    from textual._ansi_sequences import ANSI_SEQUENCES_KEYS
+
+    if sys.platform != "win32":
+        import termios
+
+        try:
+            if termios.tcgetattr(sys.stdin)[6][termios.VERASE] != b"\x7f":
+                return
+        except (OSError, termios.error, ValueError):
+            return
+    ANSI_SEQUENCES_KEYS["\x08"] = (SimpleNamespace(value="ctrl+backspace"),)  # type: ignore[assignment]
