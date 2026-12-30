@@ -299,6 +299,11 @@ def test_what_is_open_without_signing_in(door):
         ("GET", "/api/me"),
         ("POST", "/api/setup"),
         ("POST", "/api/session"),
+        (
+            "DELETE",
+            "/api/session",
+        ),  # Ends only the session of the cookie, also while it is locked. Without one it is refused.
+        ("POST", "/api/session/unlock"),  # Only a locked session, by its cookie and the password.
         ("POST", "/api/session/ticket"),
         ("POST", "/api/session/resume"),
         ("POST", "/api/invite"),
