@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from .test_asking import call
@@ -240,3 +242,23 @@ def test_the_mark_of_agents_is_as_far_in_as_the_titles(chats, client, tmp_path):
     left = "all => all.map(e => Math.round(e.getBoundingClientRect().left)).sort()"
     titles = side.locator(".chat-link > span").filter(has_text="Plain")
     assert pills.evaluate_all(left) == titles.evaluate_all(left)
+
+
+def test_what_an_agent_asked_stands_below_it(chats, client):
+    page, old = chats, client.new_chat(title="Boats")
+    client.send(old, "the submarine is yellow")
+    say(page, call("chats__run_agent", task=call("chats__ask", chat=old, question="what colour?")))
+    expect(last(page)).to_have_attribute("aria-busy", "false", timeout=30_000)
+    side = page.get_by_role("navigation", name="Chats").locator("li.agent")
+    expect(side).to_have_count(2)
+    expect(side.nth(1)).to_have_class(re.compile("below"))
+    expect(side.nth(1)).to_contain_text("Boats: what colour?")
+    page.locator(".agents-button").click()
+    rows = page.locator(".agents li")
+    expect(rows).to_have_count(2)
+    left = [rows.nth(n).bounding_box()["x"] for n in range(2)]
+    assert 8 <= left[1] - left[0] <= 24
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        page.wait_for_timeout(250)
+        page.screenshot(path=SHOTS / f"agents-below-{scheme}.png")

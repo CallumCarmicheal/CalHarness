@@ -599,6 +599,7 @@ def test_sub_agents(client):
     client.send(a, 'call chats__run_agent {"task": "Look it up"}')
 
     async def story(s: Screen):
+        await s.until(lambda: s.app.chat.info.get("id") == a, "the chat")
         await s.press("ctrl+x", "h")
         await s.shows("Look it up")
         await s.shows("Done")

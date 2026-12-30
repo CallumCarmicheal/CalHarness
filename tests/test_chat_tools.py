@@ -9,6 +9,7 @@ import pytest
 
 from .conftest import path_of, text_of
 from .test_asking import answer, asked, call, end, waiting
+from .test_tools import add, config
 
 
 @pytest.fixture
@@ -87,6 +88,14 @@ def test_an_agent_and_a_chat_that_is_not_saved_can_ask(chats):
     chats.send(old, "the submarine is yellow")
     part = tool_of(chats, chat, "run_agent", task=call("chats__ask", chat=old, question="what colour?"))
     assert "You said: what colour?" in part["result"] and len(agents(chats, chat)) == 2
+    # Both are of the chat, and the question says which agent asked it.
+    asked = next(a for a in agents(chats, chat) if a.get("under"))
+    agent = part["data"]["chat"]["id"]
+    assert asked["under"] == agent != asked["id"]
+    assert {a["id"]: a["under"] for a in chats.call("GET", f"/api/chats/{chat}/agents")} == {
+        agent: None,
+        asked["id"]: agent,
+    }
     away = chats.call("POST", "/api/chats", {"temporary": True})["id"]
     part = tool_of(chats, away, "ask", chat=old, question="what colour?")
     assert (
@@ -272,3 +281,24 @@ def test_in_a_chat_that_is_not_saved(chats):
     assert mine["temporary"] == "chat"
     chats.call("POST", f"/api/chats/{chat}/keep")
     assert agents(chats, chat)[0]["temporary"] == "" and len(chats.state(mine["id"])["messages"]) == 2
+
+
+def test_an_agent_has_the_tools_that_were_turned_on_in_its_chat(chats, requests):
+    """Also those of an MCP server that is off by default, and what is allowed or forbidden only in this chat."""
+    add(chats, fake=config())
+    chats.wait_server("fake")
+    chats.call("PATCH", "/api/servers/fake", {"by_default": False})
+    chat = chats.new_chat()
+    task = call("fake__echo", text="from the game")
+    chats.send(chat, "hello")
+    assert "fake__echo" not in json.dumps(requests[-1].get("tools", []))
+    chats.call(
+        "PATCH",
+        f"/api/chats/{chat}",
+        {"servers": ["chats", "fake"], "overrides": {"tool_policy": {"fake": {"echo": "allow", "big": "deny"}}}},
+    )
+    part = tool_of(chats, chat, "run_agent", task=task)
+    assert "from the game" in part["result"] and part["status"] == "done"
+    asked = next(r for r in reversed(requests) if "You are an agent that works for that chat" in said(r))
+    offered = json.dumps(asked["tools"])
+    assert "fake__echo" in offered and "fake__big" not in offered

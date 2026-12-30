@@ -102,12 +102,25 @@ export interface ChatRow {
         open: boolean;
         busy: boolean;
     };
+    /** An agent above it in the list asked this. */
+    below?: boolean;
     /** Below the last agent shown: how many there are in all. */
     all?: number;
 }
 
 /** Agents shown below their chat. The others are one press away. */
 export const AGENTS = 3;
+
+/** What an agent asked stands right after that agent, whichever of them comes first. */
+export function owned<T extends { id: string; under?: string | null }>(list: T[]): { item: T; below: boolean }[] {
+    const ids = new Set(list.map((a) => a.id));
+    const top = (a: T) => (a.under && ids.has(a.under) ? a.under : a.id);
+
+    return [...new Set(list.map(top))].flatMap((id) => [
+        { item: list.find((a) => a.id === id)!, below: false },
+        ...list.filter((a) => a.id !== id && top(a) === id).map((item) => ({ item, below: true }))
+    ]);
+}
 
 /** Chats in the order of the list, with agents below the chat they work for. Those of other chats only show while they work, unless the user chose otherwise in `folds`. */
 export function nested(chats: Chat[], current: string | null, folds: Record<string, boolean> = {}): ChatRow[] {
@@ -146,9 +159,10 @@ export function nested(chats: Chat[], current: string | null, folds: Record<stri
 
             return [
                 { chat, inner: false, agents: { count: all.length, open, busy: all.some((c) => c.running) } },
-                ...shown.map((c, i) => ({
-                    chat: c,
+                ...owned(shown).map(({ item, below }, i) => ({
+                    chat: item,
                     inner: true,
+                    below,
                     ...(i === shown.length - 1 && some.length > shown.length ? { all: all.length } : {})
                 }))
             ];

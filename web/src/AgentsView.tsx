@@ -2,6 +2,7 @@ import { useClosing } from "./hooks";
 import { useNames } from "./modelNames";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { owned } from "./ChatLinks";
 import { Icon } from "./icons";
 import type { Chat } from "./types";
 import { Confirm, IconButton, type ConfirmRequest } from "./ui";
@@ -11,6 +12,8 @@ import { ago } from "./unread";
 
 interface Agent {
     id: string;
+    /** The agent that asked this, when it was not the chat itself. */
+    under: string | null;
     title: string;
     created_at: number;
     updated_at: number;
@@ -151,7 +154,7 @@ export function AgentsView({
                 />
             )}
             <ul aria-label="Sub-agents">
-                {shown.map((a) => {
+                {owned(shown).map(({ item: a, below }) => {
                     const started = onStarted(a.id);
 
                     const state = a.needs_answer
@@ -163,7 +166,7 @@ export function AgentsView({
                     return (
                         <li
                             key={a.id}
-                            className={`${a.id === current ? "current" : ""} ${a.status === "error" && !a.running ? "failed" : ""}`}
+                            className={`${a.id === current ? "current" : ""} ${below ? "below" : ""} ${a.status === "error" && !a.running ? "failed" : ""}`}
                         >
                             <button
                                 type="button"

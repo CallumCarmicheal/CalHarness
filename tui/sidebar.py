@@ -30,7 +30,7 @@ from .client import Failed
 from .commands import Command
 from .fields import Field
 from .options import folder
-from .places import at_least, tree
+from .places import at_least, owned, tree
 from .themes import from_account
 from .windows import Choices, Choose, Menu
 
@@ -146,7 +146,8 @@ def listed(
         some = mine if opened else [] if chosen is False else [a for a in mine if a.get("running")]
         first = sorted(some, key=lambda a: (-(a["id"] == current), -bool(a.get("running")), -a["created_at"]))[:AGENTS]
         out.extend(
-            Row("agent", a["id"], a["title"], deep, what=a) for a in sorted(first, key=lambda a: a["created_at"])
+            Row("agent", a["id"], a["title"], deep + below, what=a)
+            for a, below in owned(sorted(first, key=lambda a: a["created_at"]))
         )
         if len(some) > len(first):
             out.append(Row("more", f"more:{c['id']}", f"See all {len(mine)}", deep))
@@ -759,7 +760,7 @@ class Siding(Around):
                 mother = next((c for c in self.chats if c["id"] == family), None)
                 if mother and family != self.chat_id:
                     out.append(Row("go", family, mother["title"], what=(signs["left"], "$muted", "")))
-                out += [Row("side", c["id"], c["title"], what=c) for c in agents[:8]]
+                out += [Row("side", c["id"], c["title"], int(below), what=c) for c, below in owned(agents[:8])]
                 out.append(go("agents", f"See all {len(agents)}" if len(agents) > 8 else "What each did"))
         items = self.tasks.get("items") or []
         running, failed = [t for t in items if t["state"] == "running"], sum(t["state"] == "failed" for t in items)

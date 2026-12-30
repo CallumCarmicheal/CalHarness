@@ -477,7 +477,7 @@ class Tasks:
 
 def agents(c, chat_id: str) -> list[dict[str, Any]]:
     """The agents of a chat from first to last: what each was given to do, how it went, and what it came to."""
-    out = []
+    out, under = [], store.owners(c)
     for row in c.execute("SELECT * FROM chats WHERE parent_id = ? ORDER BY created_at, rowid", (chat_id,)).fetchall():
         chat = store.get_chat(c, row["id"])
         path = store.path_to(c, chat["active_leaf_id"]) if chat["active_leaf_id"] else []
@@ -486,6 +486,7 @@ def agents(c, chat_id: str) -> list[dict[str, Any]]:
         out.append(
             {
                 "id": chat["id"],
+                "under": under.get(chat["id"]),  # The agent that asked, when it was not the chat itself.
                 "title": chat["title"],
                 "created_at": chat["created_at"],
                 "updated_at": chat["updated_at"],

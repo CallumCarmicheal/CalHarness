@@ -561,7 +561,7 @@ among the messages that are sent. So a memory shows up there by itself once its 
   shows where it came from. `from.hops` counts turns that chats started in each other. After three, only the user can go on.
 - **An agent** is a chat with `parent_id`, with the settings and tools of its chat, and its task pinned. It is started as any reply, and the call waits for it
   (`patient`: no limit for tools there). Stopping the caller stops it. What it asks the user is asked in its own chat. It starts no agents itself, gets no
-  title, recap or suggestions, and is deleted with its chat.
+  title, recap or suggestions, and is deleted with its chat. It can `ask`, and that question has the same `parent_id`. Which agent asked is read from the question (`store.owners`), only for the lists.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 
 ## Workspaces

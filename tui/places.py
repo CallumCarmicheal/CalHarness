@@ -1168,3 +1168,14 @@ class Placing(Stepping):
             "save": save,
             **more,
         }
+
+
+def owned(agents: list[dict[str, Any]]) -> list[tuple[dict[str, Any], bool]]:
+    """What an agent asked stands right after that agent, and whether each is such a question. As in ChatLinks.tsx."""
+    known = {a["id"]: a for a in agents}
+    top = lambda a: a["under"] if a.get("under") in known else a["id"]  # noqa: E731
+    return [
+        one
+        for id in dict.fromkeys(map(top, agents))
+        for one in [(known[id], False), *((a, True) for a in agents if a["id"] != id and top(a) == id)]
+    ]

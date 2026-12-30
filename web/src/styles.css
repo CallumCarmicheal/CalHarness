@@ -133,6 +133,7 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bo
 .sidebar li:not(.group-name, .hit, .nothing):is(:hover, :focus-within, .current) { background: var(--hover); }
 .sidebar li.agent { margin-left: 19px; color: var(--muted); }
 .sidebar li.agent svg { flex: none; }
+.sidebar li.agent.below > .chat-link:first-child { padding-left: 22px; }
 /* Agents hang on a line below their chat, and are counted on a tag with a robot. A folder has an arrow and no line. */
 .sidebar li:is(.agent, .all-agents)::before { content: ""; position: absolute; left: -7px; top: -1px; bottom: -1px; border-left: 2px dotted color-mix(in oklab, var(--accent) 55%, transparent); }
 .agents-pill { flex: none; display: flex; align-items: center; gap: 3px; margin-left: 9px; padding: 1px 7px 1px 5px; border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--line)); border-radius: 99px; background: color-mix(in oklab, var(--accent) 10%, transparent); color: var(--muted); font-size: 0.78rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
@@ -1565,6 +1566,7 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .agent-mother { display: flex; align-items: center; gap: 8px; min-width: 0; text-align: left; }
 .agent-mother span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agents li { padding: 0 6px 0 0; }
+.agents li.below { margin-left: 14px; }
 .agents li .task-tools { padding-top: 7px; }
 .agents :is(li.current, .agent-mother.current) { border-color: var(--accent); }
 .agents li.failed .agent-open > svg { color: var(--danger); }

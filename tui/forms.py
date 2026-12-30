@@ -403,7 +403,7 @@ class Form(Page):
             out = name.truncate(width, ellipsis=True)
         for line in r.get("under") or []:
             out += Content("\n") + Content.styled(
-                f"  {one_line(line, 400)}", "$danger" if r.get("tone") == "bad" else "$muted"
+                f"  {' ' * r.get('deep', 0)}{one_line(line, 400)}", "$danger" if r.get("tone") == "bad" else "$muted"
             ).truncate(width, ellipsis=True)
         return out
 

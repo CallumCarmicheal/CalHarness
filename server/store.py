@@ -281,7 +281,25 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def list_chats(c: Conn) -> list[dict[str, Any]]:
-    return [_chat(r) for r in c.execute("SELECT * FROM chats ORDER BY pinned DESC, updated_at DESC, rowid DESC")]
+    under = owners(c)
+    rows = c.execute("SELECT * FROM chats ORDER BY pinned DESC, updated_at DESC, rowid DESC")
+    return [{**_chat(r), **({"under": under[r["id"]]} if r["id"] in under else {})} for r in rows]
+
+
+def owners(c: Conn) -> dict[str, str]:
+    """The agent that asked, for each question of an agent to another chat. All agents of a chat have that chat as `parent_id`, also these,
+    so that moving, sharing and deleting only have one level. Who asked stands in the question."""
+    return {
+        r["id"]: r["owner"]
+        for r in c.execute(
+            """SELECT a.id, a.parent_id, json_extract(p.value, '$.from.chat') AS owner
+               FROM chats a
+               JOIN messages m ON m.id = (SELECT id FROM messages WHERE chat_id = a.id ORDER BY seq LIMIT 1)
+               JOIN json_each(m.parts) p
+               WHERE a.asks IS NOT NULL AND a.parent_id IS NOT NULL AND json_extract(p.value, '$.from.kind') = 'agent'"""
+        )
+        if r["owner"] and r["owner"] != r["parent_id"]
+    }
 
 
 def chat_card(c: Conn, chat_id: str) -> dict[str, Any]:

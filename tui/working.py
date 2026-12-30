@@ -11,7 +11,7 @@ from .client import Failed
 from .commands import Command
 from .forms import Form
 from .pages import ago
-from .places import at_least
+from .places import at_least, owned
 
 STATE = {"done": "Done", "stopped": "Stopped", "interrupted": "Cut off", "error": "Failed"}
 GROUPS = (
@@ -58,7 +58,7 @@ class Agents(Form):
             }
         ]
         may = at_least((mother or {}).get("level") or "own", "full")
-        for a in self.list:
+        for a, below in owned(self.list):
             bad = a["status"] == "error" and not a["running"]
             state = (
                 "Needs your answer"
@@ -128,9 +128,10 @@ class Agents(Form):
                     "kind": "link",
                     "name": a["id"],
                     "label": a["title"],
-                    "sign": sign,
+                    "sign": (f"  {sign[0]}", sign[1]) if below else sign,
                     "tone": "bad" if bad else "",
                     "under": [facts, *([a["result"]] if a["result"] and not a["running"] else [])],
+                    "deep": 2 * below,
                     "run": lambda a=a: app.go_to_chat(a["id"]),
                     "menu": menu,
                 }

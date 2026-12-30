@@ -167,6 +167,8 @@ def test_the_rows_of_the_list():
     assert (
         names(current="day", agents_open={"day": False}) == [] and names(agents_open={"day": True})[-1] == "See all 5"
     )
+    many[0]["under"] = "x2"  # One that x2 asked stands below it, a little to the right.
+    assert [(r[1], r[2]) for r in short(current="day") if r[0] == "agent"] == [("x2", 0), ("x0", 1), ("x1", 0)]
     many[3]["running"] = True
     assert names() == ["x3"] and names(agents_open={"day": False}) == []
     assert [r[1] for r in short(recent=True) if r[0] == "head"] == ["Today", "This week"]

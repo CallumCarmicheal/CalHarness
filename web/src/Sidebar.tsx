@@ -374,10 +374,10 @@ export function Sidebar({
         }
     });
 
-    const row = ({ chat, inner, agents, all }: ChatRow, deep = 0, drop: object = {}) => [
+    const row = ({ chat, inner, below, agents, all }: ChatRow, deep = 0, drop: object = {}) => [
         <li
             key={chat.id}
-            className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""} ${deep ? "in-place" : ""}`}
+            className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""} ${below ? "below" : ""} ${deep ? "in-place" : ""}`}
             style={deep ? { marginLeft: deep * 14 + (inner ? BELOW_CHAT : 0) } : undefined}
             {...cardOf(chat)}
             {...drop}

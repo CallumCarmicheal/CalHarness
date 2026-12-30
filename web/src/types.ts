@@ -638,6 +638,8 @@ export interface Chat {
     level?: Level;
     /** Of an agent: the chat it works for. */
     parent_id: string | null;
+    /** Only in the list, of a question that an agent asked: that agent. */
+    under?: string;
     workspace_id: string;
     mount_id: string | null;
     folder_id: string | null;
