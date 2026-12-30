@@ -464,10 +464,11 @@ def test_a_long_queue_leaves_room_for_the_pictures(client):
         await s.press("ctrl+x", "v")
         await s.until(lambda: isinstance(s.app.page, Made) and s.app.page.known, "the page")
         page = s.app.page
-        # Newest first, as the server gives them.
+        came = [{"id": "c", "turn": 1}, {"id": "b", "turn": 2}, {"id": "a", "turn": 0}]
+        assert [e["id"] for e in Made.in_turn(came)] == ["a", "c", "b"]  # As the user put them.
+        assert [e["id"] for e in Made.in_turn([{"id": "b"}, {"id": "a"}])] == ["a", "b"]  # Oldest first.
         page.busy = [
-            ({"id": f"e{n}", "message": "m", "title": f"Car {n}"}, {"share": 0.4} if n == 0 else {})
-            for n in reversed(range(9))
+            ({"id": f"e{n}", "message": "m", "title": f"Car {n}"}, {"share": 0.4} if n == 0 else {}) for n in range(9)
         ]
         page.say()
         said = str(page.query_one("#made-now").render()).split("\n")

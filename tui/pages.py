@@ -216,10 +216,12 @@ class Made(Page):
         try:
             got = await app.client.call("GET", f"{of}?limit={self.limit}")
             running = [e for e in got["items"] if e["status"] == "running"]
-            busy = []
+            running = self.in_turn(running)
+            now: dict[str, Any] = {}
             for id in dict.fromkeys(e["message"] for e in running):
                 how = await app.client.call("GET", f"/messages/{id}/progress")
-                busy += [(e, how.get(e["id"]) or {}) for e in running if e["message"] == id]
+                now[id] = how
+            busy = [(e, now[e["message"]].get(e["id"]) or {}) for e in running]
         except Failed as error:
             return None if quiet else app.tell(error, bad=True)
         self.items, self.more, self.busy, self.known = got["items"], got["more"], busy, True
@@ -235,6 +237,12 @@ class Made(Page):
             await gallery.show(self.all)
         self.say()
         return None
+
+    @staticmethod
+    def in_turn(running: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """They come newest first. The user can change the order of what waits, and then `turn` counts."""
+        oldest_first = running[::-1]
+        return sorted(oldest_first, key=lambda e: e.get("turn") or 0)
 
     @property
     def chosen(self) -> Shown | None:
@@ -273,7 +281,7 @@ class Made(Page):
             )
         )
         lines = []
-        for e, how in list(reversed(self.busy))[: self.QUEUE]:  # The one that is being made is the oldest.
+        for e, how in self.busy[: self.QUEUE]:
             share = how.get("share")
             lines.append(
                 Content.assemble(
