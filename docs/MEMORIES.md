@@ -17,7 +17,7 @@ What they share: short separate facts, two levels in most, pausing keeps what is
 - Levels: workspace, mount, folder, chat. **On at first: workspace and chat.** Each workspace has a main switch and one for each level. Off hides and deletes nothing. With all of them off, the model has no memory tools.
 - A chat gets its own memories and those of every level above it that is on. The nearer one counts when two disagree.
 - The chat is for small notes that have to survive compaction. The workspace is for what stays true: the user, their preferences, decisions.
-- Budget: 5,000 tokens, a setting, and never more than 15 % of the context.
+- Budget: 1,000 tokens, a setting (the user's choice), and never more than 15 % of the context.
 
 ## Headlines in place of written summaries
 Each memory has its text and a **headline** of at most 100 characters. Whoever saves it writes both. A short memory is its own headline, and one without gets its first sentence.
@@ -26,7 +26,7 @@ Each memory has its text and a **headline** of at most 100 characters. Whoever s
 3. At the end: "These are headlines. Read the whole text with `read_memories` before you rely on a detail."
 4. When not even the headlines fit, it says how many are missing and that `read_memories` can search them.
 
-So the summary of a chat has all levels above it, without any work for the model, is never out of date, and **cannot lose a memory without saying so**. 5,000 tokens are about 200 headlines.
+So the summary of a chat has all levels above it, without any work for the model, is never out of date, and **cannot lose a memory without saying so**. 1,000 tokens are about 40 headlines, or some more short memories.
 
 ## What the model can do
 - `save_memory(text, headline, level)`, `change_memory(name, …)`, `forget_memory(name)`, `read_memories(names, search)`. Names are `W3`, `M7`, `F9`, `C4`. Only levels that are on are offered.

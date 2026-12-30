@@ -46,6 +46,8 @@ Kept for later by the user: a small `#` on everything attached, with `#attachmen
 - [ ] **After a crash** the pictures of a temporary chat can stay in `data/media` without a chat. Check that the next start or the clean-up takes them, and add a test with a picture that a plugin made. Deleting one was looked up on 29 Dec 2026 and works: the chat is only in memory, and its attachments and pictures go from the disk too, unless another chat uses them (`test_a_temporary_chat_leaves_nothing`).
 - [ ] **Forge does not keep the pictures of a temporary chat**: a checkbox "Temporary" on the card of a prompt, shown in temporary chats and off at first. With it, Forge is not asked to save them (today `save_images` is always on). A switch in the settings of Forge makes it ticked from the start. What is ticked is kept with the card (`useSaved`), like the size and the preset.
       A card nobody touched follows the setting, also when that changes later. Ticking or unticking decides for that card, and so does pressing Generate: an old card must not begin to save in Forge unseen.
+      When the card differs from the setting, it says so in a small quiet line beside the box, such as "Differs from your setting (off)", with "Use the setting" to go back to it. Nothing is there while they are the same. The box looks like the others of the app (`Switch` and the checkboxes in DESIGN.md), wide and on a phone, light and dark, and works in the terminal too.
+      A card nobody touched follows the setting, also when that changes later. Ticking or unticking decides for that card, and so does pressing Generate: an old card must not begin to save in Forge unseen.
       When the card differs from the setting, it says so in a small quiet line beside the box, such as "Differs from your setting (off)", with "Use the setting" to go back to it. Nothing is there while they are the same. The box looks like the others of the app (`Switch` and the checkboxes in DESIGN.md), wide and on a phone, light and dark, and works in the terminal too. Check that the picture still arrives, for hires and edits too. What Forge has in its output folder is otherwise its own business: CalHarness does not look or delete there.
 
 ### The Library over the whole page, like a file explorer (asked for on 29 Dec 2026)
@@ -108,6 +110,19 @@ A mix of how ChatGPT and Claude remember. ChatGPT shows only a summary and hides
 - [ ] Mind the prompt cache: a changed summary at the top of the prompt makes the model read the whole chat again, so it should reach a chat that is going on only at a good moment
       (a new chat, after compaction) or at its end.
 - [ ] With users: whose memories a shared chat, folder or workspace gives, and who may see them. Temporary chats read none and write none, unless the user says so.
+
+### 8c2. Preferred language (asked for on 30 Dec 2026)
+Style and prompt guides that are mostly English, with some Japanese, Korean and Chinese in them, got a Japanese summary from the model, and one a Korean one. A book of Chinese proverbs
+should be summed up in the user's language, and must not pull a chat into Chinese when it is dragged in.
+- [ ] An optional setting "Preferred language" of each user. Empty at first: everything stays as it is today.
+- [ ] Up to **two languages, in order**, such as Welsh and then English. The model answers in the first one, or in the second when it is more confident in that. Never in the language of a file
+      because of the file. A model can misjudge how good its Welsh is, so also a way to say for one model that it always takes the second.
+- [ ] Given **everywhere**: chats, titles, suggestions, recaps, summaries of thoughts, compaction, the descriptions of the Library and of Knowledge Bases, memories, the editors, goals and the reasons of the judge.
+- [ ] Several prompts name a language today ("in the language of the file" in `describing.py`, of the request in `summaries.py`, of the goal in `goals.py`, of the user in `judge.py`). The setting has to
+      **replace** those words. A second, different sentence in the system prompt would not be enough. One function that gives the words, used by all of them.
+- [ ] What the user asks for counts more: "translate this to Japanese", or a question that is itself in another language. Quotes, names and code stay as they are.
+- [ ] Descriptions that are there already stay until "Redescribe". The Library is shared by the server's worker, so it takes the language of whom the Library belongs to.
+- [ ] Try it with the real model and made-up files: English with a few Japanese and Korean lines, and a text only in Chinese, each summed up and dragged into a chat.
 
 ### 8d. A model for each system (asked for on 26 Dec 2026)
 - [ ] **A better judge for auto-approve** (asked for on 28 Dec 2026, after `[Destructive or Unwanted Actions]` of Claude Code stopped a dangerous test). First read online how other harnesses do it now: their categories, prompts and what they look at, on top of the comparison in AUTO-APPROVE.md. Then:
