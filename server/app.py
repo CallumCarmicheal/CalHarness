@@ -1634,9 +1634,10 @@ class Api:
             number = int(number) if number.isdecimal() and len(number) < 9 else 0
 
         def work(c):
-            if "chat" not in memories.levels(c, store.get_chat(c, chat_id)["workspace_id"]):
+            chat = store.get_chat(c, chat_id)
+            place = memories.place("chat", chat)
+            if not memories.used(c, chat["workspace_id"], [place]):
                 raise store.Invalid("Memories of chats are switched off in this workspace")
-            place = memories.Place("chat", chat_id, "")
             if number is None:
                 memories.add(c, place, text)
             elif request.method == "DELETE":

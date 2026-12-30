@@ -54,7 +54,7 @@ import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
 import { AccessButton, ApprovalButton } from "./Access";
 import { MemoriesPage, type MemoryPlace } from "./MemoriesPage";
-import { PropertiesDialog } from "./Properties";
+import { ChatProperties, PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
 import { usePresence } from "./presence";
@@ -178,7 +178,12 @@ function savedView(): View | null {
 }
 
 const NO_MODELS: Status["models"] = [];
+
 /** Here the chat list lies over the chat, so it closes once a chat is chosen. */
+/** Such a mount, folder or chat does not share its memories with what is above it. */
+const keepsApart = (it: { memory_inherit: boolean; memory_contribute: boolean }) =>
+    !it.memory_inherit || !it.memory_contribute;
+
 const narrow = () => innerWidth <= 720;
 
 /** Goes through the box's own input event, so its state and saved draft follow. */
@@ -1832,6 +1837,13 @@ export function App() {
     const mayWrite = atLeast(levelHere, chatId ? "interact" : "full");
     const mayChange = atLeast(levelHere, "full");
 
+    const propertiesOf =
+        placing && typeof placing === "object" && "properties" in placing
+            ? chats.find((c) => c.id === placing.properties)
+            : undefined;
+
+    const homeOf = workspaces.find((w) => w.id === propertiesOf?.workspace_id);
+
     const attachLimit = state?.chat.overrides.attach_limit ?? settings?.attach_limit ?? 60_000;
     const contextLength = size?.context_length ?? activeModel?.context_length;
 
@@ -2014,7 +2026,7 @@ export function App() {
             setConfirm({
                 title: `Take ${m.name} out?`,
                 action: "Take out",
-                text: "The chats sorted under it move to the other chats, and what is remembered for it to the workspace. Nothing in the folder itself changes.",
+                text: `The chats sorted under it move to the other chats, and what is remembered for it to the workspace${keepsApart(m) ? ", where all chats get it" : ""}. Nothing in the folder itself changes.`,
                 run: () => void attempt(placed("DELETE", `/mounts/${m.id}`).then(loadChats))
             }),
         make: () =>
@@ -2073,7 +2085,7 @@ export function App() {
             setConfirm({
                 title: `Remove ${f.name}?`,
                 action: "Remove",
-                text: `What is in it moves one level up${count ? ", unless you delete it too" : ""}.`,
+                text: `What is in it moves one level up${count ? ", unless you delete it too" : ""}.${keepsApart(f) ? " So does what is remembered for it, and all chats there get it." : ""}`,
                 check: count
                     ? {
                           label: count === 1 ? "Also delete the chat in it" : `Also delete the ${count} chats in it`,
@@ -3341,6 +3353,7 @@ export function App() {
                                 workspace={workspace}
                                 chat={state?.chat.workspace_id === workspace.id ? state.chat.id : null}
                                 start={memoriesAt}
+                                inherits={state ? `${state.chat.memory_inherit} ${state.chat.memory_contribute}` : ""}
                                 onSwitched={setWorkspaces}
                                 onChats={sidebarOpen ? undefined : () => setSidebarOpen(true)}
                                 onClose={() => open(chatId)}
@@ -3480,6 +3493,15 @@ export function App() {
                                                     disabled: !!mother || !mayChange,
                                                     onSelect: () => places.moveTo(state.chat)
                                                 },
+                                                ...(mayChange && !state.chat.temporary
+                                                    ? [
+                                                          {
+                                                              label: "Properties",
+                                                              icon: "gear" as const,
+                                                              onSelect: () => places.properties(state.chat.id)
+                                                          }
+                                                      ]
+                                                    : []),
                                                 "line",
                                                 ...(levelHere !== "own" || state.chat.temporary
                                                     ? []
@@ -4232,7 +4254,10 @@ export function App() {
                                                             : null
                                                     }
                                                     memories={state?.memories ?? []}
-                                                    remembers={!!workspace?.memory_levels.includes("chat")}
+                                                    remembers={
+                                                        !!workspace?.memory_levels.includes("chat") ||
+                                                        (!!workspace?.memory_on && !!state && keepsApart(state.chat))
+                                                    }
                                                     onMemories={() =>
                                                         showMemories(
                                                             state ? { kind: "chat", id: state.chat.id } : undefined
@@ -4726,28 +4751,55 @@ export function App() {
                                 />
                             )
                         ) : placing && "properties" in placing ? (
-                            workspace && (
-                                <PropertiesDialog
-                                    key={placing.properties}
-                                    workspace={workspace}
-                                    id={placing.properties}
-                                    chats={chats}
-                                    general={settings?.system_prompt ?? ""}
-                                    onWorkspaces={setWorkspaces}
-                                    onExplore={(id) => places.explore(workspace.mounts.find((m) => m.id === id)!)}
+                            propertiesOf && homeOf ? (
+                                <ChatProperties
+                                    chat={propertiesOf}
+                                    workspace={homeOf}
+                                    onChanged={loadChats}
+                                    onMemories={
+                                        propertiesOf.id === chatId
+                                            ? () => {
+                                                  setPlacing(null);
+                                                  showMemories({ kind: "chat", id: propertiesOf.id });
+                                              }
+                                            : undefined
+                                    }
                                     onClose={() => setPlacing(null)}
-                                    onRemove={() => {
-                                        const m = workspace.mounts.find((x) => x.id === placing.properties);
-
-                                        setPlacing(null);
-
-                                        if (m) {
-                                            places.unmount(m);
-                                        } else {
-                                            places.remove(workspace.folders.find((f) => f.id === placing.properties)!);
-                                        }
-                                    }}
                                 />
+                            ) : (
+                                workspace && (
+                                    <PropertiesDialog
+                                        key={placing.properties}
+                                        workspace={workspace}
+                                        id={placing.properties}
+                                        chats={chats}
+                                        general={settings?.system_prompt ?? ""}
+                                        onWorkspaces={setWorkspaces}
+                                        onExplore={(id) => places.explore(workspace.mounts.find((m) => m.id === id)!)}
+                                        onMemories={() => {
+                                            const kind = workspace.mounts.some((m) => m.id === placing.properties)
+                                                ? "mount"
+                                                : "folder";
+
+                                            setPlacing(null);
+                                            showMemories({ kind, id: placing.properties });
+                                        }}
+                                        onClose={() => setPlacing(null)}
+                                        onRemove={() => {
+                                            const m = workspace.mounts.find((x) => x.id === placing.properties);
+
+                                            setPlacing(null);
+
+                                            if (m) {
+                                                places.unmount(m);
+                                            } else {
+                                                places.remove(
+                                                    workspace.folders.find((f) => f.id === placing.properties)!
+                                                );
+                                            }
+                                        }}
+                                    />
+                                )
                             )
                         ) : placing && "share" in placing ? (
                             <ShareDialog

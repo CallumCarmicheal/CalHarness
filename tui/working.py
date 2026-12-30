@@ -11,7 +11,7 @@ from .client import Failed
 from .commands import Command
 from .forms import Form
 from .pages import ago
-from .places import at_least
+from .places import at_least, memory_switches
 from .windows import Write
 
 STATE = {"done": "Done", "stopped": "Stopped", "interrupted": "Cut off", "error": "Failed"}
@@ -177,9 +177,14 @@ class Memories(Form):
         super().__init__("Memories", place)
         self.chat = chat
         self.list: list[dict[str, Any]] | None = None
+        self.of: dict[str, Any] = {}
 
     async def fetch(self) -> None:
-        self.list = (await self.get(f"/chats/{self.chat}")).get("memories") or []
+        state = await self.get(f"/chats/{self.chat}")
+        self.list, self.of = state.get("memories") or [], state["chat"]
+
+    def keep(self, key: str) -> Any:
+        return lambda v: self.app.ask("PATCH", f"/chats/{self.chat}", {key: v})  # type: ignore[attr-defined]
 
     def write(self, m: dict[str, Any] | None) -> None:
         path = f"/chats/{self.chat}/memories"
@@ -232,6 +237,7 @@ class Memories(Form):
         return [
             *out,
             {"kind": "button", "id": "add", "label": "Add a memory…", "key": "a", "run": lambda: self.write(None)},
+            *([] if self.of.get("temporary") else memory_switches(self.of, "chat", "", self.keep)),
         ]
 
 

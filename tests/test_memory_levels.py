@@ -250,3 +250,82 @@ def test_the_box_only_knows_the_levels_that_are_on(client, home, requests):
     assert got["done"][0]["kind"] == "chat" and "Workspace" not in requests[-1]["messages"][-1]["content"]
     client.call("PATCH", f"/api/workspaces/{home['ws']}", {"memory_on": False})
     tell(client, home, {"do": []}, expect=400)
+
+
+def levels_offered(requests):
+    save = next(t for t in requests[-1]["tools"] if t["function"]["name"] == "memory__save_memory")
+    return save["function"]["parameters"]["properties"]["level"]["enum"]
+
+
+@pytest.mark.parametrize("kind", ["mount", "folder", "chat"])
+def test_a_place_that_inherits_nothing(client, home, requests, kind):
+    """It and all in it know nothing of what is above, and what is beside it knows nothing of it."""
+    names = {k: put(client, home, k, f"On the {k}.") for k in ALL}
+    client.send(home["chat"], "hello")
+    assert "On the workspace." in sent(requests)
+    client.call("PATCH", f"/api/{kind}s/{home[kind]}", {"memory_inherit": False})
+    client.send(home["chat"], "again")
+    text, at = sent(requests), ALL.index(kind)
+    assert all((f"On the {k}." in text) == (i >= at) for i, k in enumerate(ALL))
+    assert levels_offered(requests) == ALL[at:]
+    # Neither the tools nor what the editor shows of it get around that.
+    assert "On the workspace" not in call(client, home["chat"], "memory__read_memories", search="on the")["result"]
+    part = call(client, home["chat"], "memory__change_memory", name=names["workspace"], text="x")
+    assert part["status"] == "error" and "no memory" in part["result"]
+    call(client, home["chat"], "memory__save_memory", text="x", level="workspace")
+    assert seen(client, home)["workspace"] == [names["workspace"]]
+    given = f"/api/workspaces/{home['ws']}/memories/given?kind=chat&place={home['chat']}"
+    assert "On the workspace." not in client.call("GET", given)["text"]
+    beside = client.call("POST", "/api/chats", {"workspace_id": home["ws"]})["id"]
+    client.send(beside, "hello")
+    assert "On the workspace." in sent(requests) and f"On the {kind}." not in sent(requests)
+
+
+def test_a_place_that_only_reads_what_is_above(client, home, requests):
+    names = {k: put(client, home, k, f"On the {k}.") for k in ALL}
+    client.call("PATCH", f"/api/mounts/{home['mount']}", {"memory_contribute": False})
+    client.send(home["chat"], "hello")
+    assert all(f"On the {k}." in sent(requests) for k in ALL)
+    assert levels_offered(requests) == ["mount", "folder", "chat"]
+    for tool in ("memory__change_memory", "memory__forget_memory"):
+        assert "not changed" in call(client, home["chat"], tool, name=names["workspace"], text="x")["result"]
+    assert call(client, home["chat"], "memory__change_memory", name=names["mount"], text="New.")["status"] == "done"
+    # The user still can, in the editor.
+    client.call("PATCH", f"/api/workspaces/{home['ws']}/memories/{names['workspace']}", {"text": "By the user."})
+
+
+def test_a_place_apart_remembers_although_its_level_is_off(client, home, requests):
+    at = f"/api/workspaces/{home['ws']}"
+    client.call("PATCH", at, {"memory_levels": ["workspace"]})
+    assert client.call("POST", f"/api/chats/{home['chat']}/memories", {"text": "x"}, expect=400)
+    client.call("PATCH", f"/api/mounts/{home['mount']}", {"memory_inherit": False})
+    name = put(client, home, "mount", "Of the project.")
+    client.send(home["chat"], "hello")
+    assert "Of the project." in sent(requests) and levels_offered(requests) == ["mount"]
+    assert seen(client, home)["mount"] == [name]
+    client.call("PATCH", f"/api/chats/{home['chat']}", {"memory_inherit": False})
+    client.call("POST", f"/api/chats/{home['chat']}/memories", {"text": "Of the chat."})
+    assert len(client.state(home["chat"])["memories"]) == 1
+    client.call("PATCH", at, {"memory_on": False})
+    client.send(home["chat"], "again")
+    assert "Of the" not in sent(requests)
+
+
+def test_the_switches_go_with_a_copy_and_count_for_visitors(client, home, requests):
+    put(client, home, "mount", "On the mount.")
+    put(client, home, "workspace", "On the workspace.")
+    for kind in ("mount", "folder", "chat"):
+        client.call("PATCH", f"/api/{kind}s/{home[kind]}", {"memory_inherit": "no"}, expect=400)
+    client.call("PATCH", f"/api/chats/{home['chat']}", {"memory_inherit": False})
+    client.send(home["chat"], "hello")
+    state = client.state(home["chat"])
+    copy = client.call("POST", f"/api/messages/{state['chat']['active_leaf_id']}/branch")["id"]
+    assert client.state(copy)["chat"]["memory_inherit"] is False
+    client.call("PATCH", f"/api/chats/{home['chat']}", {"memory_inherit": True})
+    client.call("PATCH", f"/api/folders/{home['folder']}", {"memory_inherit": False})
+    bob = visitor(client, "Bob")
+    share(client, "workspace", home["ws"], bob, "read")
+    share(client, "chat", home["chat"], bob, "interact")
+    bob.send(home["chat"], "What do you know?")
+    assert "On the mount." not in sent(requests) and "On the workspace." not in sent(requests)
+    bob.call("PATCH", f"/api/folders/{home['folder']}", {"memory_inherit": True}, expect=403)

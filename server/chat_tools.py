@@ -246,7 +246,7 @@ class ChatTools:
         def begin(c):
             """Only the question and the answer are in the new chat. Whoever may see this chat, or a link to it, need not be allowed to read the other one."""
             fields = {
-                **{k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")},
+                **{k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides", *store.MEMORY_SWITCHES)},
                 "ui_mode": "off",
                 "title": store.short_title(f"{other['title']}: {question}"),
             }
@@ -319,7 +319,9 @@ class ChatTools:
                     c, chat, [*path[:-1], {**path[-1], "parts": above, "status": "done", "usage": None}], title
                 )
             else:
-                fields = {k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides")}
+                fields = {
+                    k: chat[k] for k in ("system_prompt", "sampling", "servers", "overrides", *store.MEMORY_SWITCHES)
+                }
                 fields = {
                     **fields,
                     "overrides": {**fields["overrides"], "live_html": False},

@@ -52,14 +52,14 @@ def everywhere(c: Conn, access: users.Access, workspace: str, chat: dict[str, An
 
     if whole and own:
         add(Place("workspace", workspace, own["name"], whole >= users.FULL), None)
-        for r in c.execute("SELECT id, name FROM mounts WHERE workspace_id = ? ORDER BY position", (workspace,)):
-            add(Place("mount", r["id"], r["name"], whole >= users.FULL), workspace)
+        for r in c.execute("SELECT * FROM mounts WHERE workspace_id = ? ORDER BY position", (workspace,)):
+            add(memories.place("mount", r, whole >= users.FULL), workspace)
     for f in sorted(access.folders.values(), key=lambda f: f["position"]):
         if f["workspace_id"] == workspace and (may := access.folder(f["id"])):
-            add(Place("folder", f["id"], f["name"], may >= users.FULL), f["parent_id"] or f["mount_id"] or workspace)
+            add(memories.place("folder", f, may >= users.FULL), f["parent_id"] or f["mount_id"] or workspace)
     if chat:
         parent = chat["folder_id"] or chat["mount_id"] or workspace
-        add(Place("chat", chat["id"], chat["title"], access.chat(chat) >= users.INTERACT), parent)
+        add(memories.place("chat", chat, access.chat(chat) >= users.INTERACT), parent)
     return out
 
 
@@ -105,8 +105,7 @@ class MemoriesApi:
 
     @staticmethod
     def _on(c: Conn, workspace: str, there: list[dict[str, Any]], change: bool = False) -> list[Place]:
-        on = memories.levels(c, workspace)
-        return [t["place"] for t in there if t["place"].kind in on and (t["place"].change or not change)]
+        return [p for p in memories.used(c, workspace, [t["place"] for t in there]) if p.change or not change]
 
     def _place(self, c: Conn, workspace: str, there: list[dict[str, Any]], given: Any) -> Place:
         given = given if isinstance(given, dict) else {}
@@ -121,7 +120,7 @@ class MemoriesApi:
         workspace, who = request.path_params["id"], users.current()
 
         def work(c, access, there):
-            on, rows = memories.levels(c, workspace), []
+            on, rows = self._on(c, workspace, there), []
             for t in there:
                 place, found = t["place"], memories.shown(c, t["place"])
                 rows.append(
@@ -130,11 +129,13 @@ class MemoriesApi:
                         "id": place.id,
                         "name": place.name,
                         "parent": t["parent"],
-                        "on": place.kind in on,
+                        "on": place in on,
                         "change": place.change,
+                        "inherit": place.inherit,
+                        "contribute": place.contribute,
                         "count": len(found),
                         "tokens": sum(estimate_tokens(f"{m['name']}. {m['text']}\n") for m in found),
-                        "memories": found if place.kind in on else [],  # Off hides them, here as well.
+                        "memories": found if place in on else [],  # Off hides them, here as well.
                     }
                 )
             row = access.workspaces[workspace]
@@ -207,8 +208,7 @@ class MemoriesApi:
                 at = by_id.get(at["parent"])
             if chain[-1].kind == "chat" and store.get_chat(c, id).get("temporary") == "chat":
                 chain = chain[-1:]
-            on = memories.levels(c, workspace)
-            chain = [p for p in chain if p.kind in on]
+            chain = memories.used(c, workspace, memories.reach(chain))
             found = [m for p in chain for m in memories.of_place(c, p)]
             told = Known(chain, found).limit(store.get_settings(c, who.id)["memory_budget"], None).told([])
             text = told[0]["text"] if told else ""

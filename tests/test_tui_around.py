@@ -616,6 +616,12 @@ def test_memories(client):
         await on(s, "Likes coffee")
         await s.press("x")
         await s.until(lambda: now() == ["Lives by the sea"], "that it is forgotten")
+        chat = lambda: client.call("GET", f"/api/chats/{a}")["chat"]  # noqa: E731
+        await free(s)
+        await on(s, "Inherit memories")
+        await s.press("space")
+        await s.until(lambda: chat()["memory_inherit"] is False, "that it keeps to itself")
+        await s.shows("knows nothing of what is remembered above it")
 
     play(client, story, chat=a)
 

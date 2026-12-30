@@ -87,3 +87,45 @@ def test_the_editor(page, client, home):
     page.emulate_media(color_scheme="light")
     page.locator(".memories-body").evaluate("e => e.scrollTo(0, 400)")
     page.screenshot(path=SHOTS / "memories-390.png")
+
+
+def test_a_project_that_keeps_to_itself(page, client, home):
+    """Right click, Properties, and the page of memories says it as well."""
+    put(client, home, "workspace", "The user likes tea.")
+    put(client, home, "mount", "The weather station sends every 15 minutes.")
+    client.call("PATCH", f"/api/chats/{home['chat']}", {"title": "About the lamps"})
+    page.goto(f"{client.base}/#/chat/{home['chat']}")
+    page.reload()  # The mount is newer than the page.
+    side = page.get_by_role("navigation", name="Chats")
+    expect(side).to_contain_text("About the lamps")
+    side.get_by_role("button", name="project", exact=True).click(button="right")
+    page.get_by_role("menuitem", name="Properties").click()
+    box = page.get_by_role("dialog", name="Properties of the mount")
+    inherit, contribute = (box.get_by_role("switch", name=n, exact=True) for n in ("Inherit", "Contribute"))
+    contribute.click()
+    expect(box.get_by_text("saves only here")).to_be_visible()
+    contribute.click()
+    inherit.click()
+    expect(box.get_by_text("keeps to itself")).to_be_visible()
+    expect(contribute).to_be_disabled()
+    inherit.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "properties-memories.png")
+    page.emulate_media(color_scheme="dark")
+    page.screenshot(path=SHOTS / "properties-memories-dark.png")
+    page.emulate_media(color_scheme="light")
+    box.get_by_role("button", name="Show the memories").click()
+    expect(page.get_by_text("inherits nothing, so what is remembered above it")).to_be_visible()
+    expect(page.get_by_text("From above")).to_have_count(0)
+    page.screenshot(path=SHOTS / "memories-apart.png")
+
+    # The same for one chat, from its menu.
+    page.goto(f"{client.base}/#/chat/{home['chat']}")
+    page.get_by_role("button", name="Chat menu").click()
+    page.get_by_role("menuitem", name="Properties").click()
+    box = page.get_by_role("dialog", name="Properties of the chat")
+    box.get_by_role("switch", name="Inherit", exact=True).click()
+    expect(box.get_by_text("This chat keeps to itself")).to_be_visible()
+    assert client.state(home["chat"])["chat"]["memory_inherit"] is False
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.screenshot(path=SHOTS / "properties-chat-390.png")

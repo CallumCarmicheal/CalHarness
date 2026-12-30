@@ -516,6 +516,9 @@ export interface Mount {
     access: string;
     /** Null: that of the workspace. */
     system_prompt: string | null;
+    /** Whether it uses the memories above it, and whether the model may write to them. */
+    memory_inherit: boolean;
+    memory_contribute: boolean;
 }
 
 /** What a user may do with something. */
@@ -542,6 +545,9 @@ export interface ChatFolder {
     name: string;
     access: string | null;
     system_prompt: string | null;
+    /** Whether it uses the memories above it, and whether the model may write to them. */
+    memory_inherit: boolean;
+    memory_contribute: boolean;
 }
 
 export type MemoryLevel = "workspace" | "mount" | "folder" | "chat";
@@ -572,6 +578,7 @@ export interface Workspace {
     shared_library?: number;
     /** On which levels something is remembered. */
     memory_levels: MemoryLevel[];
+    memory_on: boolean;
     /** Knowledge Bases of "All workspaces" that its chats do not use. Only for its owner. */
     knowledge_off?: string[];
     id: string;
@@ -647,6 +654,9 @@ export interface Chat {
     ui_mode: string | null;
     sampling: Sampling;
     pinned: boolean;
+    /** Whether it uses the memories above it, and whether the model may write to them. */
+    memory_inherit: boolean;
+    memory_contribute: boolean;
     active_leaf_id: string | null;
     updated_at: number;
     servers: string[] | null;

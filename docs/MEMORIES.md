@@ -16,6 +16,12 @@ What they share: short separate facts, two levels in most, pausing keeps what is
 ## Decided
 - Levels: workspace, mount, folder, chat. **On at first: workspace and chat.** Each workspace has a main switch and one for each level. Off hides and deletes nothing. With all of them off, the model has no memory tools.
 - A chat gets its own memories and those of every level above it that is on. The nearer one counts when two disagree.
+- **Projects** (asked for on 30 Dec 2026): a mount, a folder and a chat have two switches in their Properties, both on at first.
+  - **Inherit** off: it and everything in it neither get nor change what is remembered above it. The nearest such place on the way up counts.
+  - **Contribute** off: the model reads what is above, and saves, changes and forgets only there and below. The user can still change it in the editor.
+  - Such a place remembers for itself although its level is off in the workspace, or there would be nowhere to save. The main switch still turns everything off.
+  - Only memories. The system prompt has its own switch in the same window, and files and tools are not touched.
+  - The box "Tell me something to remember" belongs to the user and knows the whole workspace, so it can also save in a project from outside.
 - The chat is for small notes that have to survive compaction. The workspace is for what stays true: the user, their preferences, decisions.
 - Budget: 1,000 tokens, a setting (the user's choice), and never more than 15 % of the context.
 
