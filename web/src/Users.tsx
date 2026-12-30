@@ -1,12 +1,13 @@
 import { MenuContext, type MenuItem } from "./ContextMenu";
 import { InvitePage, Register } from "./Invites";
 import { Setup } from "./Setup";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Looks } from "./AdminPage";
 import { api } from "./api";
 import { fromAddress } from "./entry";
 import { Input } from "./fields";
 import { Icon } from "./icons";
+import { onSession, tellSession } from "./locking";
 import type { Level, Person, Workspace } from "./types";
 import { Dialog, Field, Group, IconButton, Switch } from "./ui";
 import { serverName, setServerName } from "./serverName";
@@ -65,6 +66,8 @@ interface Answer {
     title: string;
     waiting: Waiting[];
     looking: Me["looking"];
+    /** Whoever is signed in here has locked CalHarness. */
+    locked: { name: string } | null;
     /** Nobody has an account yet. */
     setup: boolean;
     /** People can make their own account. */
@@ -88,7 +91,7 @@ export function Gate({ children }: { children: ReactNode }) {
     const look = useCallback(() => {
         api<Answer>("GET", "/me").then(
             async (a) => {
-                if (ticket && !a.user && !a.setup) {
+                if (ticket && !a.user && !a.setup && !a.locked) {
                     const mine = ticket;
 
                     ticket = "";
@@ -121,6 +124,17 @@ export function Gate({ children }: { children: ReactNode }) {
         );
     }, []);
 
+    /** The page is taken away, and comes back on the same chat, as that is in the address. */
+    const shut = useCallback(() => {
+        setAnswer((a) => (a?.user ? { ...a, user: null, waiting: [], locked: { name: a.user.name } } : a));
+    }, []);
+
+    useEffect(() => {
+        if (answer?.locked) {
+            document.title = answer.title;
+        }
+    }, [answer]);
+
     useEffect(() => {
         look();
 
@@ -136,13 +150,25 @@ export function Gate({ children }: { children: ReactNode }) {
         window.addEventListener("hashchange", moved);
         window.addEventListener("signed-out", look);
         window.addEventListener("users-changed", look);
+        window.addEventListener("session-locked", shut);
+
+        // A tab that is told of it closes at once, also when the server does not answer.
+        const stop = onSession((locked) => {
+            if (locked) {
+                shut();
+            } else {
+                look();
+            }
+        });
 
         return () => {
+            stop();
+            window.removeEventListener("session-locked", shut);
             window.removeEventListener("hashchange", moved);
             window.removeEventListener("signed-out", look);
             window.removeEventListener("users-changed", look);
         };
-    }, [look]);
+    }, [look, shut]);
 
     if (!answer) {
         return problem ? (
@@ -153,6 +179,10 @@ export function Gate({ children }: { children: ReactNode }) {
                 </button>
             </div>
         ) : null;
+    }
+
+    if (answer.locked) {
+        return <LockedPage name={answer.locked.name} onOpen={look} />;
     }
 
     if (secret && !answer.setup) {
@@ -608,6 +638,86 @@ export const signOut = () =>
         location.reload();
     });
 
+/** Closes CalHarness in all tabs of this browser until the password is given. What runs goes on. */
+export const lockAll = () =>
+    api("POST", "/session/lock").then(() => {
+        tellSession(true);
+        window.dispatchEvent(new Event("session-locked"));
+    });
+
+/** In place of everything while it is locked. */
+function LockedPage({ name, onOpen }: { name: string; onOpen: () => void }) {
+    const [password, setPassword] = useState("");
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+    const box = useRef<HTMLInputElement>(null);
+
+    const open = () => {
+        setBusy(true);
+
+        api("POST", "/session/unlock", { password }).then(
+            () => {
+                tellSession(false);
+                onOpen();
+            },
+            (e: Error) => {
+                setError(e.message);
+                setPassword("");
+                setBusy(false);
+                box.current?.focus();
+            }
+        );
+    };
+
+    return (
+        <main className="gate">
+            <h1>{serverName()}</h1>
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    open();
+                }}
+            >
+                <div className="chosen">
+                    <Avatar name={name} size={54} />
+                    <b>{name}</b>
+                    <small>
+                        <Icon name="lock" size={13} /> Locked
+                    </small>
+                </div>
+                <Field label="Password">
+                    <input
+                        ref={box}
+                        type="password"
+                        autoComplete="current-password"
+                        autoFocus
+                        value={password}
+                        onChange={(e) => {
+                            setPassword(e.target.value);
+                            setError("");
+                        }}
+                    />
+                </Field>
+                {error && (
+                    <p className="outcome error" role="alert">
+                        {error}
+                    </p>
+                )}
+                <button type="submit" className="primary" disabled={busy || !password}>
+                    Unlock
+                </button>
+            </form>
+            <button
+                type="button"
+                className="link"
+                onClick={() => void signOut().catch((e: Error) => setError(e.message))}
+            >
+                Sign out
+            </button>
+        </main>
+    );
+}
+
 /** Hands the browser to someone else, or to the page that asks who is there. */
 export async function switchUser(me: Me, to?: { login: string }) {
     const there = me.waiting.find((w) => to && same(w.login, to.login));
@@ -708,7 +818,13 @@ export function UserButton({
                             }
                         ]
                       : []),
-                  { label: "Sign out", icon: "lock" as const, onSelect: () => void signOut().catch(onError) }
+                  {
+                      label: "Lock",
+                      icon: "lock" as const,
+                      detail: "All tabs, by Alt+L",
+                      onSelect: () => void lockAll().catch(onError)
+                  },
+                  { label: "Sign out", icon: "leave" as const, onSelect: () => void signOut().catch(onError) }
               ])
     ];
 

@@ -579,7 +579,7 @@ the whole window, below a bar with the chat's name, a way back and a button that
 
 ## Users
 
-`server/users.py`, migrations 020, 025, 028 and 029, `web/src/Users.tsx`, `web/src/AdminPage.tsx`, `web/src/Setup.tsx`.
+`server/users.py`, migrations 020, 025, 028, 029 and 059, `web/src/Users.tsx`, `web/src/AdminPage.tsx`, `web/src/Setup.tsx`.
 
 - **What it is for:** keeping the chats of several people at one computer apart. It does not protect against someone who can open the files of this Windows
   account, and nothing is encrypted, also not in a workspace with a password.
@@ -600,6 +600,9 @@ the whole window, below a bar with the chat's name, a way back and a button that
   not a GET, `Access` says "read" for everything, workspaces with a password stay closed and temporary chats are left out. It ends after `LOOK_LIMIT`, with "Stop", or with a restart. The table `looks` (migration 029) keeps when. Administrators always see it, the user only with the setting `show_looks` (off, in the admin center). **A GET must never change anything**, or it could be done this way.
 - **Staying signed in**: `POST /api/session/park` moves the cookie of a user to one of its own (`calharness_<port>_<user>`), and `/resume` moves it back, only for whoever has that cookie. `/api/me` names those who wait in this browser and
   nobody else. Whether someone parks or signs out is their own choice, kept in the browser (`stay`). `GET /api/sessions` lists where one is signed in. A session is named by the start of its hash, which opens nothing (migration 028).
+- **Lock**: `POST /api/session/lock` and `/unlock` (migration 059, `sessions.locked_at`). `Users.of_request` answers "nobody" for a locked session, so every route refuses it, and `Users.still` ends its live updates. `/api/me` names who
+  locked it. Only unlocking and signing out are left, not resuming someone who waits nor the ticket. The page (`Gate`) takes the app away rather than covering it, and tells the other tabs (`locking.ts`). The text in the message box stays
+  in the `sessionStorage` of its tab. Workspaces with a password keep their own rules.
 - **Switching**: the server tells nobody who its users are, not even whether a name exists (`POST /api/session` answers the same, and takes as long). The page
   remembers who signed in with this browser (`accounts` in localStorage: name and email, no password) and offers them. Each user has a workspace that was open last.
 - `WhoIsThere` puts the user of a request into a context variable (`users.current()`), which the tasks of a reply inherit. `RULES` names **every** route and what it

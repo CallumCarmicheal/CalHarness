@@ -323,3 +323,5 @@
 - [x] Pictures of Forge go in a folder of their chat in the Library (30 Dec 2026, migration 058): the setting "Library folder", at first `Forge/{chat}-{slug}`, also with `{mount}` and `{folder}`. Earlier pictures stay where they are. Only tried with the stand-in for Forge.
 - [x] The Library says what folders and files take on the drive (30 Dec 2026), beside the tokens, also in the terminal. Both are grey until the limits of the user, 5 and 10 GB and 2 and 10 million tokens at first,
   which are under Settings › Files and can be turned off. In “Generated” the buttons at the top stay while it scrolls.
+- [x] "Lock" (30 Dec 2026, migration 059): in the menu of the user, by Alt+L and as a command. All tabs of the browser close until the password is given in one of them, also after a restart of CalHarness, and the
+  server refuses everything meanwhile. Replies and pictures go on. Not in the terminal yet.

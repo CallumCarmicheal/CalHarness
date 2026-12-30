@@ -324,6 +324,47 @@ def test_two_users_at_once(page, browser, client):
     page.problems[:] = [p for p in page.problems if "403" not in p and "401" not in p]
 
 
+def test_locking_all_tabs(page, client):
+    page.set_viewport_size({"width": 1500, "height": 950})
+    page.goto(client.base)
+    say(page, "a secret plan")
+    finished(page, "You said: a secret plan")
+    chat = page.url
+    page.locator("#composer").fill("half a sentence")
+    two = page.context.new_page()
+    two.goto(client.base)
+    expect(two.locator("#composer")).to_be_visible()
+    page.get_by_role("button", name="Signed in as Me").click()
+    page.screenshot(path=SHOTS / "lock-menu.png")
+    page.get_by_role("menuitem", name="Lock All tabs").click()
+    for p in (page, two):
+        expect(p.get_by_role("button", name="Unlock")).to_be_visible()
+        expect(p.locator("#composer")).to_have_count(0)
+        assert "secret" not in p.content() and "secret" not in p.title()
+    page.screenshot(path=SHOTS / "lock-wide.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(color_scheme="dark")
+    page.screenshot(path=SHOTS / "lock-phone.png")
+    page.set_viewport_size({"width": 1500, "height": 950})
+    page.reload()
+    page.get_by_label("Password").fill("wrong")
+    page.get_by_role("button", name="Unlock").click()
+    expect(page.get_by_role("alert")).to_contain_text("not the password")
+    two.get_by_label("Password").fill(PASSWORD)
+    two.keyboard.press("Enter")
+    for p in (two, page):
+        expect(p.locator("#composer")).to_be_visible()
+    assert page.url == chat
+    expect(page.locator("#composer")).to_have_value("half a sentence")
+    expect(page.get_by_text("You said: a secret plan")).to_be_visible()
+    two.keyboard.press("Alt+l")
+    expect(page.get_by_role("button", name="Unlock")).to_be_visible()
+    page.get_by_role("button", name="Sign out").click()
+    expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+    two.close()
+    page.problems[:] = [p for p in page.problems if "403" not in p and "401" not in p]
+
+
 def test_switching_without_a_password(page, client):
     page.set_viewport_size({"width": 1500, "height": 950})
     bob = visitor(client, "Bob")
