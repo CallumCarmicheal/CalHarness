@@ -423,11 +423,9 @@ The view, its list, start now, stop for now and leave out are there, see "Tasks"
 
 ### 8p0. Presets of Forge that are off in a chat (asked for on 30 Dec 2026)
 Many presets, and none says which is for Anima and which for SDXL, or which is for anime and which for realistic pictures. Rather than telling the model each time, the user turns off those they do not want in this chat.
-- [ ] In the settings of a chat a list of all presets, each with a switch, and "All" and "None". What is off is **not suggested to the model**: not in what it is told, not in the tools.
-- [ ] The user can still pick each of them by hand on the card.
-- [ ] When the model names one that is off anyway, because it saw it earlier in the chat: decide. Most likely the card keeps the usual preset and says so, rather than using it unseen.
-- [ ] New presets are on. The same choice for a workspace may come later, as with the other defaults.
-- [ ] It changes the start of the prompt, so say that the model reads the chat again. In the terminal too.
+**Built on 30 Dec 2026**, on the page and in the terminal. When the model names one that is off, its tool says so, and a card takes the usual one and says so. What is left:
+- [ ] The same choice for a workspace, as with the other defaults.
+- [ ] Settings of a plugin in one chat can only be changed by the person who runs CalHarness. For this one the owner of the chat would be enough.
 
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:

@@ -11,7 +11,7 @@ from textual.widgets import Input, OptionList, TextArea
 from tui.client import Failed
 from tui.places import tree
 from tui.sharing import random_password, read_chat, when
-from tui.tools import server_from
+from tui.tools import PluginPage, server_from
 from tui.windows import Choices, Menu, Palette
 
 from .test_tui import Screen, home, play
@@ -351,6 +351,31 @@ def test_every_part_of_the_settings_opens(client):
                 assert not s.app.page.trouble, s.app.page.trouble
                 await s.press("escape")
                 await s.until(lambda: len(s.app.pages) == 1, "the settings")
+
+    play(client, story, chat=a)
+
+
+def test_presets_are_turned_off_in_a_chat(client):
+    presets = [{"id": "d", "name": "Day"}, {"id": "n", "name": "Night"}]
+    client.call("PATCH", "/api/plugins/forge", {"enabled": True, "settings": {"presets": presets}})
+    a = client.new_chat(title="One")
+    own = lambda: client.call("GET", f"/api/chats/{a}")["chat"]["overrides"].get("plugins", {})  # noqa: E731
+
+    async def story(s: Screen):
+        plugin = next(p for p in s.app.plugins if p["id"] == "forge")
+        for chat in (None, a):
+            s.app.back_to(0)
+            s.app.go(PluginPage(s.app.workspace_id, plugin, chat))
+            await s.until(lambda: s.app.page and s.app.page.rows(), "the plugin")
+            assert any(f.get("name") == "presets_off" for f in s.app.page.parts()) == bool(chat)
+        await on(s, "Presets the model may suggest")
+        await s.press("enter")
+        await pick(s, "Night")
+        await s.until(lambda: own() == {"forge": {"settings": {"presets_off": ["n"]}}}, "Night is off")
+        await pick(s, "All")
+        await s.until(lambda: own() == {}, "all are on")
+        await pick(s, "None")
+        await s.until(lambda: own() == {"forge": {"settings": {"presets_off": ["d", "n"]}}}, "none is on")
 
     play(client, story, chat=a)
 

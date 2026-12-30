@@ -490,6 +490,8 @@ def begin(client, message, action="generate", text="slow", **more):
 
 def test_stopping_hits_only_ones_own_picture(forged, forge):
     state = forge.app.state
+    while state.now:  # A picture of the test before this one, whose app was closed.
+        time.sleep(0.02)
     state.interrupts.clear()
     chat, message = reply_with(forged, "```forgeui\nslow\n```")
 
@@ -1872,6 +1874,53 @@ def test_a_workspace_picks_a_preset_and_no_address(forged, forge):
     forged.call("PATCH", f"/api/plugins/forge?chat={chat}", {"settings": {"default_preset": None}})
     forged.call("PATCH", f"/api/workspaces/{art}", {"defaults": None})
     assert steps() == 11
+
+
+def test_presets_that_are_off_in_a_chat(forged, forge, requests, monkeypatch):
+    from . import fake_lmstudio
+
+    for name in fake_lmstudio.LOADED:
+        monkeypatch.setitem(fake_lmstudio.LOADED, name, {"context_length": 131072})
+    forged.call(
+        "PATCH",
+        "/api/plugins/forge",
+        {"settings": {"presets": [PLAIN, ANIMA, KLEIN], "default_preset": "a", "direct": "Show the prompt"}},
+    )
+    chat, other = forged.new_chat(), forged.new_chat()
+    here = f"/api/plugins/forge?chat={chat}"
+
+    def told(where):
+        forged.send(where, "hello")
+        tools = {t["function"]["name"].split("__")[-1]: t["function"] for t in requests[-1]["tools"]}
+        return requests[-1]["messages"][0]["content"], tools
+
+    names = lambda tools, name: tools[name]["parameters"]["properties"]["preset"]["enum"]  # noqa: E731
+    everything = told(other)
+    assert names(everything[1], "generate_image") == ["Old", "Drawn", "Photo"]
+
+    forged.call("PATCH", here, {"settings": {"presets_off": ["a"]}})
+    prompt, tools = told(chat)
+    assert names(tools, "generate_image") == ["Old", "Photo"] and "Drawn" not in prompt and "Drawn" not in str(tools)
+    assert told(other)[0] == everything[0]  # Only in this chat.
+
+    call = lambda tool, **args: tool_parts(  # noqa: E731
+        forged.message(chat, forged.send(chat, f"call plugin_forge__{tool} " + json.dumps(args)))
+    )[0]
+    picture = {"title": "Cat", "positive": "a cat"}
+    assert "turned off the preset “Drawn”" in call("generate_image", **picture, preset="Drawn")["result"]
+    # The default is off, so it is the first of those that are left.
+    assert "<preset>p</preset>" in call("generate_image", **picture)["data"]["show"]["text"]
+    assert "Drawn" not in call("list_presets")["result"]
+
+    forged.call("PATCH", here, {"settings": {"presets_off": [p["id"] for p in (PLAIN, ANIMA, KLEIN)]}})
+    prompt, tools = told(chat)
+    assert not any(f"“{n}”" in prompt for n in ("Old", "Drawn", "Photo")) and "edit_image" not in tools
+
+    forged.call("PATCH", here, {"settings": {"presets_off": None}})
+    assert told(chat)[0] == everything[0]
+    forged.call("PATCH", here, {"settings": {"presets_off": [5]}}, expect=400)
+    forged.call("PATCH", "/api/plugins/forge", {"settings": {"presets_off": ["a"]}})  # Not for all chats.
+    assert told(other)[0] == everything[0]
 
 
 def test_the_model_of_a_workspace(client, requests):

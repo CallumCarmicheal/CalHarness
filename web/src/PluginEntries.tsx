@@ -151,7 +151,7 @@ const instead = (f: PluginSetting, entry: Entry, usual: PluginSetting["usual"], 
     f.default;
 
 /** One line about an entry that is closed. */
-function summary(s: PluginSetting, entry: Entry, general: Record<string, unknown>): string {
+export function summary(s: PluginSetting, entry: Entry, general: Record<string, unknown>): string {
     const said = (key: string) => {
         const f = s.fields?.find((x) => x.key === key);
         const value = f && (entry[key] ?? instead(f, entry, s.usual, general));

@@ -29,6 +29,7 @@ import {
     weigh,
     without,
     presetNamed,
+    usualOf,
     qualityAsked,
     changed,
     runsOf,
@@ -417,6 +418,23 @@ test("a preset by its name", () => {
 
     expect(presetNamed(presets, "Photo")).toBe("b2");
     expect(presetNamed([...presets, { id: "c3", name: "Photo soft" }], "Photo")).toBeNull();
+    // Turned off in the chat: the model cannot name it, but the user picked it when it comes by its id.
+    const more = [...presets, { id: "c3", name: "Oil soft" }];
+    const oil = { id: "d4", name: "Oil" };
+
+    expect([presetNamed([...more, oil], "Oil", ["d4"]), presetNamed([...more, oil], "d4", ["d4"])]).toEqual([
+        null,
+        "d4"
+    ]);
+
+    expect(usualOf(more, ["a1"]).map((p: { id: string }) => p.id)).not.toContain("a1");
+
+    expect(
+        usualOf(
+            more,
+            more.map((p) => p.id)
+        )
+    ).toEqual(more); // All are off.
 
     // At the end of the block, and with a closing tag nobody asked for.
     const block = parse(

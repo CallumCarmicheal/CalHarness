@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { Address, Area, Dial, Input, NumberBox, within } from "./fields";
 import { NamePicker, NamesContext } from "./NamePicker";
-import { EntryList, rangeOf, type Choices } from "./PluginEntries";
+import { EntryList, rangeOf, summary, type Choices } from "./PluginEntries";
 import { sizeFields } from "./sizes";
 import type { Plugin, PluginList, PluginSetting, Usual } from "./types";
 import { Field, Group, Part, Switch } from "./ui";
@@ -20,10 +20,13 @@ interface Props {
 
 export const pluginSection = (p: Plugin) => `plugin:${p.id}`;
 
+/** Lists are the same in every chat, and a few settings are only there for one. */
+const isFor = (s: PluginSetting, chat: boolean) => (chat ? s.type !== "list" : !s.chat);
+
 /** The headings inside a plugin's section, in the order they first appear. */
 export const pluginParts = (p: Plugin, chat = false) => [
-    ...new Set(p.settings.filter((s) => !chat || s.type !== "list").map((s) => s.group ?? ""))
-]; // Lists are the same in every chat.
+    ...new Set(p.settings.filter((s) => isFor(s, chat)).map((s) => s.group ?? ""))
+];
 
 /** An entry of a list of the plugin. */
 function Picked({
@@ -50,6 +53,62 @@ function Picked({
                 </option>
             ))}
         </select>
+    );
+}
+
+/** A switch for each entry of a list of the plugin. The value has the ids of those that are off, so a new one is on. */
+function Offered({
+    setting: s,
+    value,
+    plugin,
+    onSave
+}: {
+    setting: PluginSetting;
+    value: string[];
+    plugin: Plugin;
+    onSave: (off: string[] | null) => void;
+}) {
+    const list = plugin.settings.find((o) => o.key === s.of)!;
+    const all = (plugin.values[s.of!] ?? []) as { id: string; name?: string; about?: string }[];
+    const [off, setOff] = useState(value); // Shown at once, so that the next click does not undo this one.
+
+    useEffect(() => setOff(value), [value.join()]);
+
+    const save = (ids: string[]) => {
+        setOff(ids);
+        onSave(ids.length ? ids : null);
+    };
+
+    const left = all.filter((e) => !off.includes(e.id)).length;
+
+    return (
+        <fieldset className="offered">
+            <legend>{s.label}</legend>
+            {s.hint && <p className="hint">{s.hint}</p>}
+            {all.length > 0 && (
+                <div className="offered-all">
+                    <span role="status">
+                        {left} of {all.length} on
+                    </span>
+                    <button type="button" className="link" disabled={left === all.length} onClick={() => save([])}>
+                        All
+                    </button>
+                    <button type="button" className="link" disabled={!left} onClick={() => save(all.map((e) => e.id))}>
+                        None
+                    </button>
+                </div>
+            )}
+            {all.map((e) => (
+                <Switch
+                    key={e.id}
+                    label={e.name || "Without a name"}
+                    hint={[summary(list, e, plugin.values), e.about?.trim()].filter(Boolean).join(". ")}
+                    checked={!off.includes(e.id)}
+                    onChange={(on) => save(on ? off.filter((id) => id !== e.id) : [...off, e.id])}
+                />
+            ))}
+            {!all.length && <p className="hint">There are none yet. They are made in the general settings.</p>}
+        </fieldset>
     );
 }
 
@@ -94,6 +153,10 @@ function Control({
                 onSave={onSave}
             />
         );
+    }
+
+    if (s.type === "names" && s.of) {
+        return <Offered setting={s} value={(value ?? []) as string[]} plugin={plugin} onSave={onSave} />;
     }
 
     const range = rangeOf(s);
@@ -245,7 +308,7 @@ function PluginSettings({
         <NamesContext value={names}>
             <Group id={pluginSection(p)} title={p.name} about={p.description} icon="plugin">
                 {pluginParts(p, !!chat).map((part) => {
-                    const inside = p.settings.filter((s) => (s.group ?? "") === part && !(chat && s.type === "list"));
+                    const inside = p.settings.filter((s) => (s.group ?? "") === part && isFor(s, !!chat));
                     const folds = !!part && !!inside[0]?.fold;
 
                     const at = `${chat ? "chat" : "general"}/${part}`;
@@ -290,7 +353,12 @@ function PluginSettings({
                                         />
                                         {changed && (
                                             <p className="level">
-                                                Only in this chat. In general: <b>{said(general?.values[s.key])}</b>
+                                                Only in this chat.{" "}
+                                                {!s.chat && (
+                                                    <>
+                                                        In general: <b>{said(general?.values[s.key])}</b>
+                                                    </>
+                                                )}
                                                 <button
                                                     type="button"
                                                     className="link"
@@ -298,7 +366,7 @@ function PluginSettings({
                                                         run("PATCH", `/${p.id}`, { settings: { [s.key]: null } })
                                                     }
                                                 >
-                                                    Use general
+                                                    {s.chat ? "Turn all on" : "Use general"}
                                                 </button>
                                             </p>
                                         )}

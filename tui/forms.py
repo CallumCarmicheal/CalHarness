@@ -874,6 +874,9 @@ class Form(Page):
 
             self.put(f, change, then=lambda: self.several(f, label) if most != 1 else None)
 
+        def every(on: bool) -> None:
+            self.put(f, lambda _: [o["value"] for o in options] if on else [], then=lambda: self.several(f, label))
+
         if f["kind"] == "picture":  # In their order, those that are in it first.
             options = sorted(options, key=lambda o: have.index(o["value"]) if o["value"] in have else len(have))
         rows = [
@@ -889,6 +892,12 @@ class Form(Page):
             )
             for o in options
         ]
+        if f.get("all"):
+            rows = [
+                Command("all", "", "All", lambda: every(True)),
+                Command("none", "", "None", lambda: every(False)),
+                *rows,
+            ]
         app.push_screen(
             Palette(rows, title=label, note=f"At most {most}" if most > 1 else ""),
             lambda c: app.start(c) if c else None,

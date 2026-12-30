@@ -67,6 +67,8 @@ A setting of the type `list` holds entries the user makes, each with a name and 
   field a row of its own. A switch with the same label as its group, first in it, becomes the heading of the group.
 - `read` adds a button to choose a file. `def read(data: bytes) -> dict` in plugin.py gives back the fields of a new entry. What it puts under `offers`, such as `{"offers": {"positive": "…"}}`, is not filled in: a button below that field does it, and says what its `load` says.
 - An ordinary setting can pick an entry of a list: `{"key": "usual", "type": "text", "of": "presets", "with": "edit", "mark": "For edits"}`. It holds the entry's id. `with` offers only entries where that switch is on, and `mark` stands beside the picked one.
+- `{"key": "presets_off", "type": "names", "of": "presets", "chat": true, "default": []}` gives each entry a switch. The value has the ids of those that are **off**, so a new entry is on. What that means is up to the plugin.
+  `"chat": true` offers a setting only in the settings of a single chat, never for all. It works for every type but `list`.
 - An entry can hold a list itself, one level deep, like the detectors of a preset. `by` names the field that stands for the name there.
 - `"pick": true` with `from` only lets the user choose from the offered names. `"fold": true` closes a group at first and says how many of its fields are set. On the first of a group of ordinary settings it does the same, and the group is open where a single chat gets its own values. A bar needs `default` to show where it stands.
 - `"limit": 256` is the most letters of a `text` or `long`, counted below the box, and `"rows": 12` makes the box of a `long` taller. Both work in lists.

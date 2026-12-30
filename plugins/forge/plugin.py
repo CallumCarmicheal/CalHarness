@@ -250,10 +250,32 @@ def chosen(presets: list[dict], *ids: Any) -> dict | None:
     return next((p for id in ids if id for p in presets if p["id"] == id), presets[0] if presets else None)
 
 
+def offered(settings: dict) -> dict:
+    """The settings without the presets that are turned off in this chat: what the model is told about."""
+    off = settings.get("presets_off") or []
+    return {**settings, "presets": [p for p in settings.get("presets") or [] if p["id"] not in off]}
+
+
+def usual_of(settings: dict, presets: list[dict]) -> list[dict]:
+    """Of these, those to take one from when nobody named one. All of them when each is turned off. ui.js does the same."""
+    off = settings.get("presets_off") or []
+    return [p for p in presets if p["id"] not in off] or presets
+
+
 def preset_of(job: Job) -> dict:
     """The one picked at the block, or else the first. An empty text means none. The size and the hires fix picked at the block go over it."""
     presets, asked = job.settings.get("presets") or [], job.data.get("preset")
-    preset = {} if asked == "" else settled(chosen(presets, asked, job.settings.get("default_preset")) or {})
+    preset = (
+        {}
+        if asked == ""
+        else settled(
+            chosen(
+                [p for p in presets if p["id"] == asked] or usual_of(job.settings, presets),
+                job.settings.get("default_preset"),
+            )
+            or {}
+        )
+    )
     size = picked_size(job) or shape_of(job, preset)
     return {**preset, **size, **(by_scale(preset, size) if size else {}), **picked_hires(job)}
 
@@ -601,7 +623,10 @@ def _sample(body: dict, preset: dict, get: Callable[[str], Any]) -> None:
 
 def edit_body(job: Job) -> tuple[dict, dict]:
     """(request, preset). The pictures are put in when it is sent, so that they are not kept twice. Quality words, hires fix and ADetailer of the preset stay out: they would change what should stay."""
-    preset = chosen(edit_presets(job.settings), job.data.get("preset"), job.settings.get("default_edit"))
+    able, asked = edit_presets(job.settings), job.data.get("preset")
+    preset = chosen(
+        [p for p in able if p["id"] == asked] or usual_of(job.settings, able), job.settings.get("default_edit")
+    )
     if not preset:
         raise PluginError(NO_PRESET)
     if not job.pictures:
@@ -1260,7 +1285,7 @@ def _last_preset(wish: Wish) -> str:
     used = last["data"].get("Preset") if last else None
     return (
         chosen(
-            presets,
+            usual_of(wish.settings, presets),
             wish.settings.get("default_preset"),
             next((p["id"] for p in presets if p.get("name") == used), None),
         )
@@ -1430,6 +1455,7 @@ CHAPTERS = _chapters()
 
 def _useful(settings: dict) -> dict[str, tuple[str, str]]:
     """The chapters for the user's own models. All models count when the type of one is not known."""
+    settings = offered(settings)
     presets, able = list(map(settled, settings.get("presets") or [])), {p["kind"] for p in edit_presets(settings)}
     kinds = {p.get("kind") for p in presets}
     if not presets or not all(kinds):
@@ -1490,7 +1516,7 @@ def _found(text: str, words: list[str]) -> str:
 
 
 def _guide(wish: Wish) -> Reply:
-    having = [p for p in wish.settings["presets"] if _text_of(p, "manual")]
+    having = [p for p in offered(wish.settings)["presets"] if _text_of(p, "manual")]
     if not having:
         raise PluginError("No preset has a full guide.")
     id = _named_preset(wish, having)
@@ -1568,6 +1594,7 @@ def _usual_quality(presets: list[dict], settings: dict) -> str:
 
 def told(prompt: str, settings: dict) -> str:
     """The guide for editing once a preset can, and how to write for each model once one wants it in another way."""
+    settings = offered(settings)
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
     full, chapters = settings.get("details") == "Full", _useful(settings)
     named = [p for p in presets if str(p.get("name") or "").strip()]
@@ -1620,6 +1647,7 @@ def told(prompt: str, settings: dict) -> str:
 
 
 def tools(given: list[dict], settings: dict) -> list[dict]:
+    settings = offered(settings)
     presets, able = list(map(settled, settings.get("presets") or [])), edit_presets(settings)
     out = []
     for t in given:
@@ -1719,18 +1747,24 @@ def _named_preset(wish: Wish, presets: list[dict], name: str | None = None) -> s
     """The one the model asked for by its name."""
     if not (name := _said(wish, "preset") if name is None else name):
         return ""
-    if found := next(
-        (p["id"] for p in presets if name.lower() in (str(p.get("name", "")).lower(), p["id"].lower())), ""
-    ):
+    found = next((p["id"] for p in presets if name.lower() in (str(p.get("name", "")).lower(), p["id"].lower())), "")
+    off = wish.settings.get("presets_off") or []
+    if found and found not in off:
         return found
+    names = ", ".join(p.get("name", "") for p in presets if p["id"] not in off)
+    if found:
+        raise PluginError(
+            f"The user turned off the preset “{name[:80]}” in this chat. "
+            + (f"There are: {names}." if names else "Leave preset out.")
+        )
     raise PluginError(
-        f"There is no preset “{name[:80]}”{' that can edit' if wish.tool == 'edit_image' else ''}. There are: {', '.join(p.get('name', '') for p in presets)}."
+        f"There is no preset “{name[:80]}”{' that can edit' if wish.tool == 'edit_image' else ''}. There are: {names}."
     )
 
 
 def _presets(wish: Wish) -> Reply:
     """What there is to choose from, in the user's own words."""
-    out, all_ = [], list(map(settled, wish.settings["presets"]))
+    out, all_ = [], list(map(settled, offered(wish.settings)["presets"]))
     for p in all_:
         notes = [
             *(["can edit pictures"] if can_edit(p) else []),
@@ -2073,7 +2107,9 @@ def _edit_preset(wish: Wish, pictures: list[dict]) -> tuple[str, list[dict]]:
         if e.get("data")
     ]
     return _named_preset(wish, able) or chosen(
-        able, wish.settings.get("default_edit"), *(p["id"] for name in used for p in able if p.get("name") == name)
+        usual_of(wish.settings, able),
+        wish.settings.get("default_edit"),
+        *(p["id"] for name in used for p in able if p.get("name") == name),
     )["id"], able
 
 
@@ -2960,6 +2996,7 @@ def _smart_sets(answer: str, editing: bool, presets: list[dict], tags: set[str])
 
 async def think(data: dict, settings: dict, ask: Any) -> dict:
     """ "Smart" in a card with sets: new sets from what the user wants different in the selected one. ui.js adds them."""
+    settings = offered(settings)
     editing, wish = data.get("edit") is True, str(data.get("wish") or "").strip()[:4000]
     given = [s for s in data.get("sets") or [] if isinstance(s, dict)][:60]
     at = next((n for n, s in enumerate(given) if s.get("title") == data.get("open")), None)

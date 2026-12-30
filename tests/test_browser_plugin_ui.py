@@ -11,7 +11,7 @@ import pytest
 from .conftest import path_of
 from .fake_mcp import png
 from .test_browser import SHOTS, browser, choose_model, expect, finished, last, page, say
-from .test_browser_look import settings
+from .test_browser_look import settings, view
 from .test_plugins import chance, forge, start, until
 from .tool_helpers import fake_server
 
@@ -2149,3 +2149,56 @@ def test_an_old_page_says_that_it_is_old(page, client, forge_on):
     expect(notice.last).to_contain_text("was updated while this page was open")
     expect(notice.last.get_by_role("button", name="Refresh the page")).to_be_visible()
     page.screenshot(path=SHOTS / "block-old-page.png")
+
+
+def test_presets_are_turned_off_in_a_chat(page, client, forge_on):
+    presets = [
+        {"id": "a", "name": "Drawn", "kind": "Anima", "width": 1024, "height": 1024, "about": "Anime and drawings."},
+        {"id": "s", "name": "Real", "kind": "SDXL", "width": 832, "height": 1216, "about": "Photos of people."},
+        {"id": "k", "name": "Klein", "kind": "Flux.2 Klein", "width": 1024, "height": 1024},
+    ]
+    client.call("PATCH", "/api/plugins/forge", {"settings": {"presets": presets, "default_preset": "a"}})
+    fresh(page)
+    visual(page, client, 'root = Card([p])\np = ImagePrompt("Fox", "a red fox", "", [], "", "", "Drawn")')
+    pick = page.get_by_role("combobox", name="Preset for Fox")
+    expect(pick).to_have_value("a")
+
+    page.get_by_role("button", name="Chat settings").click()
+    offered = page.get_by_role("group", name="Presets the model may suggest")
+    offered.scroll_into_view_if_needed()
+    expect(offered).to_contain_text("3 of 3 on")
+    drawn = offered.get_by_role("switch", name="Drawn")
+    drawn.click()
+    offered.get_by_role("switch", name="Klein").click()
+    expect(offered).to_contain_text("1 of 3 on")
+    expect(pick).to_have_value("s")  # The first of those that are left.
+    expect(page.get_by_text("“Drawn”, which is turned off in this chat")).to_be_visible()
+    expect(page.get_by_text("There is no preset")).to_have_count(0)
+    for name, width, height, scheme in (
+        ("wide", 1500, 950, "light"),
+        ("wide-dark", 1500, 950, "dark"),
+        ("phone", 390, 844, "light"),
+        ("phone-dark", 390, 844, "dark"),
+    ):
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(color_scheme=scheme)
+        page.wait_for_timeout(300)
+        if not offered.is_visible():
+            view(page, "Chat settings")
+        offered.scroll_into_view_if_needed()
+        page.wait_for_timeout(200)
+        page.screenshot(path=SHOTS / f"presets-off-{name}.png")
+    page.set_viewport_size({"width": 1500, "height": 950})
+    pick.select_option("a")  # By hand each of them can still be picked.
+    expect(pick).to_have_value("a")
+    expect(page.get_by_text("which is turned off in this chat")).to_have_count(0)
+
+    chat = page.url.rsplit("/", 1)[1]
+    off = lambda: client.state(chat)["chat"]["overrides"].get("plugins", {}).get("forge", {})  # noqa: E731
+    assert off() == {"settings": {"presets_off": ["a", "k"]}}
+    offered.get_by_role("button", name="None").click()
+    expect(offered).to_contain_text("0 of 3 on")
+    offered.get_by_role("button", name="All").click()
+    expect(offered).to_contain_text("3 of 3 on")
+    expect(page.locator(".own.changed .offered")).to_have_count(0)
+    assert off() == {}

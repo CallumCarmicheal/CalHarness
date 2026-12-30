@@ -287,7 +287,7 @@ export function WorkspaceDialog({
                     .filter((p) => p.enabled)
                     .flatMap((p) =>
                         p.settings
-                            .filter((s) => s.of)
+                            .filter((s) => s.of && s.type === "text")
                             .map((s) => {
                                 const mine = workspace.defaults.plugins?.[p.id] ?? {};
 

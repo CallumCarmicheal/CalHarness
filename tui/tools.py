@@ -1117,6 +1117,16 @@ class PluginPage(Form):
                 out["save"] = lambda v: self.change({key: s.get("default") if v is None else v})
             else:
                 out["save"] = lambda v: self.put_in_entry(key, v)
+        elif kind == "names" and s.get("of"):  # The value has those that are off, so a new one is on.
+            all = self.p["values"].get(s["of"]) or []
+            out |= {
+                "kind": "choices",
+                "value": [e["id"] for e in all if e["id"] not in (value or [])],
+                "none": "None",
+                "all": True,
+                "options": [{"value": e["id"], "label": e.get("name") or "Without a name"} for e in all],
+                "save": lambda on: save([e["id"] for e in all if e["id"] not in on] or None),
+            }
         elif kind == "names" and not s.get("from"):
             out |= {
                 "kind": "text",
@@ -1173,7 +1183,9 @@ class PluginPage(Form):
         if self.chat and key in own:
             out |= {
                 "changed": True,
-                "note": f"Only in this chat. In general: {shown_value(self.usual.get(key))}",
+                "note": "Only in this chat."
+                if s.get("chat")
+                else f"Only in this chat. In general: {shown_value(self.usual.get(key))}",
                 "reset": lambda: self.change({key: None}),
             }
         return out
@@ -1349,7 +1361,11 @@ class PluginPage(Form):
                 and all(str(entry.get(by) or "") in of for by, of in (f.get("only") or {}).items())
             ]
         else:
-            s, entry, seen = {}, None, [x for x in p["settings"] if not (self.chat and x["type"] == "list")]
+            s, entry, seen = (
+                {},
+                None,
+                [x for x in p["settings"] if (x["type"] != "list" if self.chat else not x.get("chat"))],
+            )
             if p["error"]:
                 out.append({"kind": "text", "text": p["error"], "tone": "bad"})
         if self.note:

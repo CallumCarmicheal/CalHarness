@@ -401,6 +401,8 @@ class Plugin:
                 raise PluginError(f"the pattern of {s['key']} is no regular expression") from None
             if s.get("of") and s["of"] not in {o.get("key") for o in settings if o.get("type") == "list"}:
                 raise PluginError(f"of {s['key']} must name a list among the settings")
+            if not isinstance(s.get("chat", False), bool):
+                raise PluginError(f"chat of {s['key']} must be true or false")
             if s["type"] == "choice" and not isinstance(s.get("options"), list):
                 raise PluginError(f"{s['key']} needs options")
             if inner and "default" not in s:
@@ -776,7 +778,7 @@ class Plugins:
 
     def values(self, plugin: Plugin, chat: dict[str, Any] | None = None) -> dict[str, Any]:
         # Of its workspace only which one of a list is used, such as a preset. Never an address, whoever wrote it there.
-        listed = {s["key"] for s in plugin.manifest.get("settings", []) if s.get("of")}
+        listed = {s["key"] for s in plugin.manifest.get("settings", []) if s.get("of") and s["type"] == "text"}
         usual = {
             k: v for k, v in (chat or {}).get("usual", {}).get("plugins", {}).get(plugin.id, {}).items() if k in listed
         }
@@ -877,7 +879,7 @@ class Plugins:
             asked = {
                 k: v
                 for k, v in body["settings"].items()
-                if k in {s["key"] for s in plugin.manifest.get("settings", [])}
+                if k in {s["key"] for s in plugin.manifest.get("settings", []) if not s.get("chat")}
             }
             if (
                 body.get("fit") is True

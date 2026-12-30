@@ -308,6 +308,8 @@ export interface PluginSetting {
     usual?: Record<string, Record<string, Record<string, unknown>>>;
     /** Shown only for these options of a choice. "" is none. */
     only?: Record<string, string[]>;
+    /** Only for a single chat, not in general. */
+    chat?: boolean;
     /** A heading above it. */
     group?: string;
     label: string;

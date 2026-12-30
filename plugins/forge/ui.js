@@ -621,8 +621,15 @@ export function editSize(w, h, megapixels) {
     return [w, h].map((side) => Math.min(4096, Math.max(64, Math.floor((side * by) / 16 + 0.5) * 16)));
 }
 
-/** The id of the preset a block names. The model writes its name, the tools of the plugin its id. */
-export const presetNamed = (presets, said) => {
+/** Those to take one from when nobody named one: without what is turned off in this chat, or all when each is. plugin.py does the same. */
+export const usualOf = (presets, off = []) => {
+    const left = presets.filter((p) => !off.includes(p.id));
+
+    return left.length ? left : presets;
+};
+
+/** The id of the preset a block names. The model writes its name, the tools of the plugin its id. One that is turned off in this chat only counts by its id: the user picked it when they were asked. */
+export const presetNamed = (presets, said, off = []) => {
     const plain = (text) =>
         String(text ?? "")
             .trim()
@@ -637,9 +644,14 @@ export const presetNamed = (presets, said) => {
 
     const exact = presets.find((p) => p.id === String(said).trim()) ?? presets.find((p) => plain(p.name) === wanted);
 
+    if (exact && exact.id !== String(said).trim() && off.includes(exact.id)) {
+        return null;
+    }
+
     // “Klein 4B” is enough for “Flux: Klein 4B”, as long as no other one fits too.
     const near = presets.filter(
-        (p) => plain(p.name) && (plain(p.name).includes(wanted) || wanted.includes(plain(p.name)))
+        (p) =>
+            !off.includes(p.id) && plain(p.name) && (plain(p.name).includes(wanted) || wanted.includes(plain(p.name)))
     );
 
     return exact?.id ?? (near.length === 1 ? near[0].id : null);
@@ -1546,19 +1558,22 @@ export default function components({
         const spec = block.fields.find((f) => f.key === "presets");
         const all = (block.settings.presets ?? []).map((p) => settled(p, spec));
         const able = all.filter(canEdit);
+        const hidden = block.settings.presets_off ?? [];
+        const usual = usualOf(able, hidden);
 
         const results = block.results(title);
         const used = results.at(-1)?.data?.Preset;
         const by = (name) => able.find((p) => p.name === name)?.id;
 
         const last = recall(LAST_EDIT);
-        const wanted = presetNamed(able, props.preset);
+        const wanted = presetNamed(able, props.preset, hidden);
 
         const pick =
-            [saved, wanted, by(used), block.settings.default_edit, by(found[0]?.data?.Preset), last].find(
-                (id) => id && able.some((p) => p.id === id)
+            [saved, wanted, by(used)].find((id) => id && able.some((p) => p.id === id)) ??
+            [block.settings.default_edit, by(found[0]?.data?.Preset), last].find(
+                (id) => id && usual.some((p) => p.id === id)
             ) ??
-            able[0]?.id ??
+            usual[0]?.id ??
             "";
 
         const preset = able.find((p) => p.id === pick);
@@ -1929,7 +1944,9 @@ export default function components({
                         h(
                             "p",
                             { className: "hint", role: "status" },
-                            `There is no preset “${String(props.preset).slice(0, 80)}” that can edit, so this takes “${preset?.name}”.`
+                            presetNamed(able, props.preset)
+                                ? turnedOff(props.preset, preset)
+                                : `There is no preset “${String(props.preset).slice(0, 80)}” that can edit, so this takes “${preset?.name}”.`
                         ),
                     able.length === 0
                         ? h(
@@ -2077,20 +2094,24 @@ export default function components({
         );
     }
 
+    const turnedOff = (said, preset) =>
+        `The model asked for the preset “${String(said).slice(0, 80)}”, which is turned off in this chat, so this takes ${preset?.name ? `“${preset.name}”` : "none"}.`;
+
     /** The id of the preset that a card uses. */
     const pickFor = (block, title, saved, wanted) => {
         const presets = block.settings.presets ?? [];
-        const known = (id) => id === "" || presets.some((p) => p.id === id);
+        const off = block.settings.presets_off ?? [];
+        const usual = usualOf(presets, off);
+        const among = (list) => (id) => id !== null && (id === "" || list.some((p) => p.id === id));
 
         // A card shows what it was made with, whatever is picked further down later.
         const used = block.results(title).at(-1)?.data?.Preset;
         const own = presets.find((p) => p.name === used)?.id ?? null;
 
         return (
-            [saved, presetNamed(presets, wanted), own, block.settings.default_preset || null, recall(LAST)].find(
-                (id) => id !== null && known(id)
-            ) ??
-            presets[0]?.id ??
+            [saved, presetNamed(presets, wanted, off), own].find(among(presets)) ??
+            [block.settings.default_preset || null, recall(LAST)].find(among(usual)) ??
+            usual[0]?.id ??
             ""
         );
     };
@@ -2132,7 +2153,7 @@ export default function components({
         };
 
         const [saved, setSaved] = useOwn("preset", null);
-        const named = presetNamed(presets, wanted);
+        const named = presetNamed(presets, wanted, block.settings.presets_off);
         const pick = pickFor(block, title, saved, wanted);
 
         const preset = settled(
@@ -2616,11 +2637,14 @@ export default function components({
                 ),
             wanted &&
                 !named &&
+                !(saved !== null && presetNamed(presets, wanted)) && // Picked by hand since.
                 !block.live &&
                 h(
                     "p",
                     { className: "hint", role: "status" },
-                    `There is no preset “${String(wanted).slice(0, 80)}”, so this takes ${preset ? `“${preset.name}”` : "none"}.`
+                    presetNamed(presets, wanted)
+                        ? turnedOff(wanted, preset)
+                        : `There is no preset “${String(wanted).slice(0, 80)}”, so this takes ${preset ? `“${preset.name}”` : "none"}.`
                 ),
             (!among || opened || differs) &&
                 h(

@@ -184,13 +184,22 @@ def _preset(about: About, title: str, wanted: str) -> tuple[str | None, str]:
     pick = about.kept(title, "preset")
     known = {"", *(p["id"] for p in presets)}
 
+    off = about.values.get("presets_off") or []  # Turned off in this chat: only by hand, or by its id.
     if pick not in known:
-        pick = next(
-            (p["id"] for said in (wanted, used) if said for p in presets if called(p.get("name")) == called(said)), None
+        pick = next((p["id"] for p in presets if p["id"] == wanted.strip()), None) or next(
+            (
+                p["id"]
+                for said in (wanted, used)
+                if said
+                for p in presets
+                if called(p.get("name")) == called(said) and (said is used or p["id"] not in off)
+            ),
+            None,
         )
 
     usual = about.values.get("default_preset")
-    shown = pick if pick is not None else usual if usual in known else presets[0]["id"] if presets else ""
+    left = [p["id"] for p in presets if p["id"] not in off] or [p["id"] for p in presets]
+    shown = pick if pick is not None else usual if usual in left else next(iter(left), "")
     return pick, shown
 
 
@@ -308,6 +317,12 @@ def prompt_of(node: Node, about: About) -> dict[str, Any]:
         notes.append(
             f"The model asked for {one_line(wanted, 80)}. Here it gets the size of the preset, in the page that."
         )
+
+    if about.kept(title, "preset") is None and any(
+        p.get("name", "").lower() == preset.strip().lower() and p.get("id") in (about.values.get("presets_off") or [])
+        for p in about.values.get("presets") or []
+    ):
+        notes.append(f"The model asked for the preset “{one_line(preset, 80)}”, which is turned off in this chat.")
 
     if len(strings(node.get("sets"))) > 1:
         notes.append("It has several sets, which are in the page. This makes the prompt as it stands here.")

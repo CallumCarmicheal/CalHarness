@@ -152,6 +152,7 @@
     {"key": "colours", "group": "Prompts in a chat", "label": "Colours in a prompt", "type": "choice", "default": "Word by word", "options": ["Word by word", "Whole phrases", "Green", "None"], "hint": "Words and phrases get a colour by what they are about: who, looks, place, light, camera or style. Green gives every tag the same one, and blue to those in brackets. New words are underlined with each of them."},
     {"key": "default_preset", "group": "Presets", "label": "Preset for new images", "type": "text", "of": "presets", "mark": "Default", "default": "", "empty": "The one used last, or else the first", "hint": "Picked already at each image prompt, and used when the model names no other."},
     {"key": "default_edit", "group": "Presets", "label": "Preset for edits", "type": "text", "of": "presets", "with": "edit", "mark": "For edits", "default": "", "empty": "The one the picture was made with, or else the first that can", "hint": "Picked already at each edit. Presets are listed here once “Supports edit” is on in them."},
+    {"key": "presets_off", "group": "Presets", "label": "Presets the model may suggest", "type": "names", "of": "presets", "chat": true, "default": [], "hint": "The model is not told about those that are off. You can still pick each of them yourself at an image prompt. After a change the model reads the chat again."},
     {
       "key": "presets",
       "group": "Presets",
