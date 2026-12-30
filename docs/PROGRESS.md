@@ -345,3 +345,4 @@
 - [x] The page can be installed as an app (30 Dec 2026): it had no manifest and no PNG icons, so Chrome on Android had "Install app" greyed out. Chromium says it can be installed now. Not tried on a real phone.
 - [x] Continue goes on where a reply stopped (30 Dec 2026): it now asks the server to write on inside the last message, and a stopped thought, also one that was edited, is continued and no longer thrown away. Tried on the real Strata. Not tried with LM Studio.
 - [x] What a sub-agent asked another chat stands below that agent, a little to the right, in the sidebar and in the list of sub-agents, on the page and in the terminal (30 Dec 2026).
+- [x] Sub-agents have a step limit of their own (100) and sum up when they reach it, and those started in one step work side by side, two at once. Both are settings under Limits (30 Dec 2026).

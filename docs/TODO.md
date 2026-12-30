@@ -696,7 +696,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | JavaScript in a sandbox | Missing, planned (section 9) |
 | Memory across chats | Built (8c): memories on four levels, the Library and the Knowledge Base |
 | Git: changes of a chat, commit, worktree for each agent | Only through commands |
-| Agents side by side, each with a model of its own | One after another. One graphics card answers one at a time |
+| Agents side by side, each with a model of its own | Side by side when started in one step (`agents_at_once`). All use the model of the chat |
 | Hooks: a program of the user before or after a tool call | Missing. The plugin interface is the place for it |
 | Scheduled tasks | Missing |
 | Limits for a task: steps, time, cost | Partly: steps and time per tool, turns and time per goal. The cost of electricity is only shown |
@@ -704,14 +704,11 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | Trying again and measuring: a set of recorded tasks and tool calls, to compare models, prompts and the judge of auto-approve | Missing. A few hundred judged calls would show how good auto-approve is |
 | A log of what tools did, across chats | Partly: in each chat and the monitor |
 
-### 8zzd. Sub-agents looked at again, and work in the background (asked for on 30 Dec 2026, looked into, not built)
+### 8zzd. Sub-agents looked at again, and work in the background (asked for on 30 Dec 2026, A and B are built)
 Compared with Claude Code, OpenCode, Codex and Gemini CLI. The base is right and simple: an agent is a chat of its own, with the tools and settings of its chat, that the user can watch and go on with.
 What makes it less useful than it could be, in the order to build it:
 
-- [ ] **A. The limit loses the work.** An agent stops at `max_steps` (20) like any reply. That is always right after a tool, so `_answer` finds no text after it and the chat only gets "The agent ended without a result."
-      A limit of its own for agents (100, a setting), and at the limit one last turn without tools: what was found, what is missing. The chat is told that it was cut off. OpenCode does the same with its `steps`.
-- [ ] **B. Several at once.** Calls of one step run one after another (`_run_calls`), so two agents never overlap. Let `run_agent` calls that stand together in one step run together, two at a time (a setting), the rest wait. The others stay in order.
-      The description of the tool says that several can be started in one step. This needs no background and no migration.
+- [x] **A. A limit of their own**, and a last turn that sums up. **B. Several at once.** Both built on 30 Dec 2026, see ARCHITECTURE.
 - [ ] **C. Going on with an agent.** Today every task starts from nothing. `run_agent` gets `agent`, the id of an earlier one of this chat, and the task becomes its next message. The result says its id.
 - [ ] **D. In the background**, below. The largest part, and it uses A to C.
 

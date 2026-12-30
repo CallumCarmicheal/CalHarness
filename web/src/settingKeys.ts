@@ -30,7 +30,7 @@ export const SETTINGS_OF = {
         "library_token_red"
     ],
     Goals: ["goal_check", "goal_model", "goal_turns", "goal_minutes"],
-    Limits: ["max_steps", "tool_timeout", "tool_result_limit"]
+    Limits: ["max_steps", "agent_steps", "agents_at_once", "tool_timeout", "tool_result_limit"]
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 
 export type UserKey = (typeof SETTINGS_OF)[keyof typeof SETTINGS_OF][number];
@@ -103,6 +103,8 @@ export const nameOfSetting: Record<UserKey, string> = {
     goal_turns: "Turns until a goal stops",
     goal_minutes: "Minutes until a goal stops",
     max_steps: "Tool steps per reply",
+    agent_steps: "Tool steps per sub-agent",
+    agents_at_once: "Sub-agents at the same time",
     tool_timeout: "Seconds per tool call",
     tool_result_limit: "Characters per tool result"
 };

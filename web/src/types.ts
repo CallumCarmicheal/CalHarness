@@ -809,6 +809,8 @@ export interface Settings {
     show_looks: boolean;
     appearance: object;
     max_steps: number;
+    agent_steps: number;
+    agents_at_once: number;
     /** After how many turns or minutes a goal stops. 0 is never. */
     goal_turns: number;
     goal_minutes: number;

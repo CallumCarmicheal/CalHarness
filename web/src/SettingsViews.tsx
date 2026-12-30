@@ -704,6 +704,8 @@ export function SettingsGroups({
     const number = (
         key:
             | "max_steps"
+            | "agent_steps"
+            | "agents_at_once"
             | "tool_timeout"
             | "tool_result_limit"
             | "attach_limit"
@@ -1350,6 +1352,20 @@ export function SettingsGroups({
             {chats && has("Limits") && (
                 <Group title="Limits">
                     {number("max_steps", "Tool steps per reply", 1, 200)}
+                    {number(
+                        "agent_steps",
+                        "Tool steps per sub-agent",
+                        1,
+                        1000,
+                        "Then it sums up what it found and what is missing."
+                    )}
+                    {number(
+                        "agents_at_once",
+                        "Sub-agents at the same time",
+                        1,
+                        8,
+                        "Others wait. More only helps if the model server answers several requests at once."
+                    )}
                     {number("tool_timeout", "Seconds per tool call", 1, 3600)}
                     {number(
                         "tool_result_limit",

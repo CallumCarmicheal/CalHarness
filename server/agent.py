@@ -69,6 +69,12 @@ class Busy(Exception):
     pass
 
 
+def works_for_a_chat(path: list[dict[str, Any]]) -> bool:
+    """Whether the last question is a task from another chat, not from the user."""
+    question = next((m for m in reversed(path) if m["role"] == "user"), None)
+    return any((p.get("from") or {}).get("kind") == "agent" for p in (question or {}).get("parts", []))
+
+
 def last_data(parts: list[dict[str, Any]], source: str) -> Any:
     return next(
         (
@@ -102,6 +108,13 @@ def kept_data(path: list[dict[str, Any]]) -> dict[str, Any]:
     if own := plan.standing(path):  # The user can have changed it since.
         kept[plan.ID] = own[1]
     return kept
+
+
+# For an agent at its limit. Nobody is there to press Continue, and its last message is all that its chat gets.
+SUM_UP = (
+    "[This is not from the user. You have reached the limit of tool steps, so you cannot use tools any more. Write your last message now: what you found or did so far, "
+    "and what is still missing or not checked.]"
+)
 
 
 class Run:
@@ -807,12 +820,15 @@ class Agent:
 
     async def _steps(self, run: Run, request: Request, used: int = 0) -> dict[str, Any]:
         """Ask the model, run the tools it calls, and ask again until it answers."""
-        while used < request.settings["max_steps"]:
+        agent = works_for_a_chat(request.path)
+        while used < request.settings["agent_steps" if agent else "max_steps"]:
             calls = await self._turn(run, request)
             if not calls:
                 return {"status": "done", "error": None}
             await self._run_calls(run, request, calls)
             used += 1
+        if agent:
+            await self._turn(run, request, SUM_UP)
         run.usage["finish_reason"] = "max_steps"
         return {"status": "done", "error": None}
 
@@ -823,7 +839,8 @@ class Agent:
             await self._save_now(run)
             await self.publish_state(run.chat_id)
 
-    async def _turn(self, run: Run, request: Request) -> list[dict[str, str]]:
+    async def _turn(self, run: Run, request: Request, last: str = "") -> list[dict[str, str]]:
+        """One answer of the model, and the tools it wants to call. `last`: what it is told when it may not call any more."""
         await self._set_phase(run, "waiting")
         await self._give_pictures(run)
         # Tool results can fill the context in the middle of a reply.
@@ -836,12 +853,17 @@ class Agent:
         messages = request.history + await asyncio.to_thread(
             assistant_messages, run.parts, self.loader(request), request.settings["send_thoughts"] != "none"
         )
+        body = request.body
+        if last:
+            messages.append({"role": "user", "content": last})
+            if "tools" in body:  # They stay in the prompt, so that the server need not read all of it again.
+                body = {**body, "tool_choice": "none"}
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         self._tell_size(run, request, stats, now=True)
         try:
             async for kind, value in self.llm.stream(
-                request.url, {**request.body, "messages": messages}, on_reading=self._reading(run)
+                request.url, {**body, "messages": messages}, on_reading=self._reading(run)
             ):
                 if kind in ("text", "reasoning"):
                     stats.tick(value)
@@ -976,8 +998,18 @@ class Agent:
                 run.advice[part["call_id"]] = asyncio.create_task(self._advise(run, request, part))
 
         run.advise = advise
+        together: list[asyncio.Task[None]] = []
+        places = asyncio.Semaphore(settings["agents_at_once"])
+
+        async def beside(part: dict[str, Any]) -> None:
+            async with places:
+                await self._run_call(run, request, part)
+
         try:
             for part in parts:
+                beside_others = part.get("tool") in getattr(self.sources.get(part.get("server")), "together", ())
+                if together and not beside_others:
+                    await asyncio.gather(*together)  # All others keep their order.
                 if part["status"] == "approval" and not (
                     part.get("checking") and await self._judged(run, request, part)
                 ):
@@ -996,8 +1028,15 @@ class Agent:
                         continue
                 if part["status"] in ("approval", "waiting"):
                     await self._set_phase(run, "tool")
-                    await self._run_call(run, request, part)
+                    if beside_others:
+                        together.append(asyncio.create_task(beside(part)))
+                    else:
+                        await self._run_call(run, request, part)
+            await asyncio.gather(*together)
         except asyncio.CancelledError:
+            for task in together:
+                task.cancel()
+            await asyncio.gather(*together, return_exceptions=True)
             run.parts[:] = store.settle(run.parts)
             raise
         finally:
@@ -1374,7 +1413,9 @@ class Agent:
     async def _continue(self, run: Run, message: dict[str, Any]) -> dict[str, Any]:
         undo = {k: message[k] for k in ("parts", "status", "error", "usage")}
         parts = message["parts"]
-        if not parts or parts[-1]["type"] != "text" or not parts[-1]["text"].strip():
+        # What an agent wrote at its limit only sums up. It gets more steps in its place.
+        limited = (message["usage"] or {}).get("finish_reason") == "max_steps"
+        if limited or not parts or parts[-1]["type"] != "text" or not parts[-1]["text"].strip():
             if outcome := await self._continue_thought(run, message, undo):
                 return outcome
             # There is no text to join, so go on from the last tool result, or from the start.

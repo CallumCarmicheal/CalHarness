@@ -185,7 +185,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `auto_update` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
-| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `reasoning_effort` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
+| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `reasoning_effort` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `agent_steps` `agents_at_once` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `library_size_colours` `library_size_yellow` `library_size_red` `library_token_colours` `library_token_yellow` `library_token_red` `attention_sound` |
 | User, and each workspace | `appearance` |
 
@@ -562,6 +562,8 @@ among the messages that are sent. So a memory shows up there by itself once its 
 - **An agent** is a chat with `parent_id`, with the settings and tools of its chat, and its task pinned. It is started as any reply, and the call waits for it
   (`patient`: no limit for tools there). Stopping the caller stops it. What it asks the user is asked in its own chat. It starts no agents itself, gets no
   title, recap or suggestions, and is deleted with its chat. It can `ask`, and that question has the same `parent_id`. Which agent asked is read from the question (`store.owners`), only for the lists.
+- Agents that are started in one step work side by side, `agents_at_once` of them, and the others wait (`together` of a source, `_run_calls`). All other calls keep their order.
+- An agent has `agent_steps`, not `max_steps`. At the limit it gets one last turn with `tool_choice: none` and `SUM_UP`, and its chat is told that it was cut off. Continue takes that summary away and gives it more steps.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 
 ## Workspaces

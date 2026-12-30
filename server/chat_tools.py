@@ -1,7 +1,7 @@
 """Chats that reach each other: the model looks into other chats, asks them, sends to them, and starts agents.
 
 An agent is a chat of its own below the one it works for, with the same settings and tools. The call that started it waits
-for it and gets its last message. One model answers everything, so nothing here runs at the same time as the caller.
+for it and gets its last message. Agents that are started in one step work side by side, as many as the user allows.
 """
 
 from __future__ import annotations
@@ -88,6 +88,7 @@ def _text(call: Call, key: str) -> str:
 class ChatTools:
     id, title = ID, "Chats and agents"
     patient = True  # These take as long as the model needs for its replies.
+    together = ("run_agent",)  # Calls in one step that need not wait for each other.
 
     def __init__(self, agent: Agent, outbox: Outbox):
         self.agent, self.db, self.outbox = agent, agent.db, outbox
@@ -131,7 +132,7 @@ class ChatTools:
                 ID,
                 "run_agent",
                 (
-                    "Give a task of its own to an agent, and get only its result. It has your tools. Good for work that reads a lot, such as searching many texts, because that does not fill this chat."
+                    "Give a task of its own to an agent, and get only its result. It has your tools. Good for work that reads a lot, such as searching many texts, because that does not fill this chat. Agents that you start in the same step work side by side, so give parts that do not need each other to one agent each."
                 ),
                 {
                     "type": "object",
@@ -335,6 +336,8 @@ class ChatTools:
 
         text, done, shown = await self._finish(call, await self.db.run(begin))
         if done["status"] == "done" and text:
+            if (done["usage"] or {}).get("finish_reason") == "max_steps":
+                text += "\n\n[This is not from the agent. It was cut off at its limit of tool steps, so its work may not be complete.]"
             return ToolResult(text, data=shown)
         why = {
             "stopped": "The user stopped the agent.",

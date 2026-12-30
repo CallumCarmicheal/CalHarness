@@ -148,6 +148,8 @@ WHOLE = {"top_k", "max_tokens", "seed"}
 SAMPLING_TYPES = {"stop": (str, list)}  # The others are numbers.
 RANGES = {
     "max_steps": (1, 200),
+    "agent_steps": (1, 1000),
+    "agents_at_once": (1, 8),
     "goal_turns": (0, 1000),
     "goal_minutes": (0, 10_080),
     "tool_timeout": (1, 3600),

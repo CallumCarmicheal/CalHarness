@@ -302,3 +302,62 @@ def test_an_agent_has_the_tools_that_were_turned_on_in_its_chat(chats, requests)
     asked = next(r for r in reversed(requests) if "You are an agent that works for that chat" in said(r))
     offered = json.dumps(asked["tools"])
     assert "fake__echo" in offered and "fake__big" not in offered
+
+
+def test_an_agent_at_its_limit_sums_up(chats, requests):
+    chats.call("PATCH", "/api/settings", {"agent_steps": 3, "max_steps": 1})
+    chat = chats.new_chat()
+    part = tool_of(chats, chat, "run_agent", task="call loop " + call("chats__find", query="x").removeprefix("call "))
+    # The fake repeats what it was told last.
+    assert part["status"] == "done" and "You have reached the limit" in part["result"]
+    assert "cut off at its limit" in part["result"]
+    last = next(r for r in requests if "You have reached the limit" in text_of_last(r))
+    assert last["tool_choice"] == "none" and last["tools"]  # The prompt stays the same up to here.
+    child = part["data"]["chat"]["id"]
+    reply = path_of(chats.state(child))[-1]
+    assert sum(p["type"] == "tool" for p in reply["parts"]) == 3 and reply["usage"]["finish_reason"] == "max_steps"
+    # Continue gives it more steps in place of a longer summary.
+    chats.call("POST", f"/api/messages/{reply['id']}/continue")
+    reply = path_of(chats.wait(child))[-1]
+    assert sum(p["type"] == "tool" for p in reply["parts"]) == 6
+    # A chat of the user has its own limit, and nothing is written for it.
+    message = chats.message(chat, chats.send(chat, "call loop " + call("chats__find", query="x").removeprefix("call ")))
+    assert [p["type"] for p in message["parts"] if p["type"] != "reasoning"] == ["tool"]
+
+
+def text_of_last(request):
+    return json.dumps(request["messages"][-1], ensure_ascii=False)
+
+
+def start_agents(client, *tasks):
+    chat = client.new_chat()
+    calls = " ;; ".join(call("chats__run_agent", task=t).removeprefix("call ") for t in tasks)
+    return chat, client.send(chat, f"call {calls}", wait=False)
+
+
+def working(client, chat):
+    return [a for a in client.call("GET", f"/api/chats/{chat}/agents") if a["running"]]
+
+
+def test_agents_of_one_step_work_side_by_side(chats):
+    chat, reply = start_agents(chats, "slow one", "slow two", "slow three")
+    most, deadline = 0, time.time() + 60
+    while chats.state(chat)["running"] and time.time() < deadline:
+        most = max(most, len(working(chats, chat)))
+        time.sleep(0.03)
+    assert most == 2  # The third waited.
+    parts = [p for p in chats.message(chat, reply)["parts"] if p["type"] == "tool"]
+    assert [p["status"] for p in parts] == ["done"] * 3
+    titles = {a["id"]: a["title"] for a in agents(chats, chat)}
+    assert [titles[p["data"]["chat"]["id"]] for p in parts] == ["slow one", "slow two", "slow three"]
+
+
+def test_stopping_the_chat_stops_all_its_agents(chats):
+    chat, reply = start_agents(chats, "slow one", "slow two", "slow three")
+    deadline = time.time() + 20
+    while len(working(chats, chat)) < 2 and time.time() < deadline:
+        time.sleep(0.03)
+    chats.call("POST", f"/api/chats/{chat}/stop")
+    message = chats.message(chat, reply)
+    assert message["status"] == "stopped" and not working(chats, chat) and len(agents(chats, chat)) == 2
+    assert {p["status"] for p in message["parts"] if p["type"] == "tool"} == {"cancelled"}

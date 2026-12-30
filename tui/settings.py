@@ -520,6 +520,20 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
         "How far the tools may go in one reply.",
         [
             ("max_steps", "Tool steps per reply", "number", "", {"min": 1, "max": 200}),
+            (
+                "agent_steps",
+                "Tool steps per sub-agent",
+                "number",
+                "Then it sums up what it found and what is missing.",
+                {"min": 1, "max": 1000, "step": 10},
+            ),
+            (
+                "agents_at_once",
+                "Sub-agents at the same time",
+                "number",
+                "Others wait. More only helps if the model server answers several requests at once.",
+                {"min": 1, "max": 8},
+            ),
             ("tool_timeout", "Seconds per tool call", "number", "", {"min": 1, "max": 3600, "step": 10}),
             (
                 "tool_result_limit",

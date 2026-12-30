@@ -366,6 +366,8 @@ DEFAULT_SETTINGS = {
     "summary_min": 240,  # Characters. A shorter thought is its own summary.
     "appearance": {},  # Belongs to the page, which checks it when reading.
     "max_steps": 20,
+    "agent_steps": 100,  # The same for an agent. It sums up at the end, because nobody is there to let it go on.
+    "agents_at_once": 2,
     "goal_turns": 25,  # After as many a goal stops, see goals.py. 0 is never.
     "goal_minutes": 120,
     "goal_check": "checked",  # Who says that it is reached: the "model", the model and then a check ("checked"), or a check after every turn ("always").
@@ -473,6 +475,8 @@ CHAT_LEVEL = {
     "goal_check",
     "goal_model",
     "max_steps",
+    "agent_steps",
+    "agents_at_once",
     "tool_timeout",
     "tool_result_limit",
     "attach_limit",
