@@ -26,6 +26,8 @@ PARTS = [
     "start-terminal.sh",
     "start-server.bat",
     "start-server.sh",
+    "stop.bat",
+    "stop.sh",
     "bin",
     "publish.bat",
     "requirements.txt",

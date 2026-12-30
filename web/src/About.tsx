@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
+import type { Settings } from "./types";
 import { CopyButton, Group } from "./ui";
+import { UpdateSettings } from "./Updates";
 
 interface About {
     version: string;
@@ -198,7 +200,15 @@ export function HttpsGroup() {
     );
 }
 
-export function AboutGroup() {
+export function AboutGroup({
+    admin,
+    settings,
+    onSave
+}: {
+    admin: boolean;
+    settings: Settings;
+    onSave: (changes: Partial<Settings>) => void;
+}) {
     const [about, setAbout] = useState<About | null>(null);
 
     useEffect(() => {
@@ -246,6 +256,7 @@ export function AboutGroup() {
                     }
                 />
             </div>
+            <UpdateSettings admin={admin} settings={settings} onSave={onSave} />
             {about.can_restart && <Restart since={about.started} />}
         </Group>
     );

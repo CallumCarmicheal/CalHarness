@@ -68,6 +68,7 @@ from . import (
     text_desk,
     transfer,
     undo,
+    updates,
     usage,
     users,
     variables,
@@ -257,6 +258,7 @@ class Api:
         self.monitor = self.llm.monitor = Monitor(
             home and home / "server-logs", home and home / "bin" / lms, self._loaded_models
         )
+        self.updates = updates.Updates(config, lambda: self.db.run(store.get_settings))
         self._restarting: asyncio.Task | None = None  # Waits for the last picture.
         self.plugins = Plugins(self.db, config, self.agent.publish_state)
         self.cards = Cards(
@@ -272,6 +274,7 @@ class Api:
         self.compressor = compress.Compressor(
             self.db, config.media_dir, lambda: time.monotonic() - self.describer.last, lambda: bool(self.agent.runs)
         )
+        self.updating: set[asyncio.Task] = set()  # Fetches a new version after the setting for it was turned on.
         self.deleting: set[asyncio.Task] = set()  # What waits for the end of a reply.
         self.tasks = tasks.Tasks(self.db, self.agent, self.describer, self.plugins, body_of)
         self.library = LibraryApi(self.db, config, body_of, self.tidy, self.describer)
@@ -433,13 +436,38 @@ class Api:
             }
         )
 
+    async def updates_shown(self, request: Request) -> Response:
+        return JSONResponse(self.updates.shown())
+
+    async def updates_look(self, request: Request) -> Response:
+        """Everyone may look. Only administrators are told without asking, and only they can do something about it."""
+        await self.updates.look()
+        if users.current().admin:
+            await self.updates.by_itself()
+        return JSONResponse(self.updates.shown())
+
+    async def updates_answer(self, request: Request) -> Response:
+        self.updates.answer((await body_of(request)).get("answer"))
+        return JSONResponse(self.updates.shown())
+
+    async def update(self, request: Request) -> Response:
+        """Fetches the new version, and then restarts as `restart` does. The starter puts it in place."""
+        version = text_of(await body_of(request), "version")
+        await self.updates.fetch(version)
+        return await self._again(request, lambda: self.updates.go(version))
+
     async def restart(self, request: Request) -> Response:
         """Starts the server again with the code as it is now. The starter does it, see starter.py."""
+        return await self._again(request, lambda: None)
+
+    async def _again(self, request: Request, first: Callable[[], None]) -> Response:
+        """`first` is called once it is certain."""
         again = getattr(request.app.state, "restart", None)
         if not callable(again):
             raise store.Invalid("CalHarness was not started in a way that lets it restart itself.")
         body = await request.json()
         if body.get("wait") is True:  # For the pictures only. Those that are begun meanwhile count too.
+            first()
             if not self._restarting:
                 self._restarting = asyncio.create_task(self._restart_later(again))
             return JSONResponse({"waiting": len(self.plugins.jobs)}, status_code=202)
@@ -448,6 +476,7 @@ class Api:
         lost = {"replies": len(self.agent.runs), "jobs": len(self.plugins.jobs), "temporary": temporary_chats}
         if any(lost.values()) and body.get("force") is not True:
             return JSONResponse({"lost": lost}, status_code=200)
+        first()
         # Not before this answer is out.
         return JSONResponse({"restarting": True}, status_code=202, background=BackgroundTask(again))
 
@@ -613,6 +642,10 @@ class Api:
             settings["model_rules"],
             settings,
         )
+        if "auto_update" in values:
+            background = asyncio.create_task(self.updates.by_itself())
+            self.updating.add(background)
+            background.add_done_callback(self.updating.discard)
 
     async def patch_settings(self, request: Request) -> Response:
         """What belongs to each user is changed for whoever asks. None takes it back to what counts for everyone. The rest is for administrators."""
@@ -2811,6 +2844,10 @@ class Api:
                 Route("/api/servers/{name}/restart", self.restart_server, methods=["POST"]),
                 Route("/api/about", self.about),
                 Route("/api/restart", self.restart, methods=["POST"]),
+                Route("/api/updates", self.updates_shown),
+                Route("/api/updates", self.update, methods=["POST"]),
+                Route("/api/updates/look", self.updates_look, methods=["POST"]),
+                Route("/api/updates/answer", self.updates_answer, methods=["POST"]),
                 Route("/api/permissions", self.set_permission, methods=["PUT"]),
                 Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
                 Route("/api/chats/{id}/goal", self.set_goal, methods=["PUT"]),
@@ -2967,6 +3004,9 @@ def create_app(config: Config) -> Starlette:
         try:
             yield
         finally:
+            for fetching in api.updating:
+                fetching.cancel()
+            await api.updates.close()
             await api.public.close()
             await api.proxied.close()
             await api.links.visits.close()
@@ -3131,6 +3171,7 @@ class Server(uvicorn.Server):
     https: uvicorn.Server | None = None
     _https: asyncio.Task | None = None
     life: running.Life | None = None
+    updates: updates.Updates | None = None
     _watch: asyncio.Task | None = None
 
     async def startup(self, sockets=None) -> None:
@@ -3138,6 +3179,7 @@ class Server(uvicorn.Server):
         if self.started and self.https:
             self._https = asyncio.create_task(self.https.serve())
         if self.started:
+            self.updates and self.updates.start()
             self.welcome()
         if self.started and self.life:
             self._watch = asyncio.create_task(self.life.watch(self.end))
@@ -3296,7 +3338,7 @@ def main() -> None:
             server_header=False,
         )
     )
-    server.url, server.users, server.life = url, api.users, app
+    server.url, server.users, server.life, server.updates = url, api.users, app, api.updates
     if config.https:
         used = api.secured = secured(config)
         server.https = Beside(
@@ -3345,6 +3387,7 @@ def main() -> None:
             server.again = server.should_exit = True
 
         inner.state.restart = restart
+        api.updates.can_restart = True
         until_closed(server)
     try:
         server.run()

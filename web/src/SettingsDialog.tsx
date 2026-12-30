@@ -618,7 +618,7 @@ export function SettingsDialog({
                 {(side === "general" || both) && <AccountGroup onAdmin={onAdmin} />}
                 {(side === "general" || both) && <LinksGroup />}
                 {(side === "general" || both) && <HttpsGroup />}
-                {(side === "general" || both) && <AboutGroup />}
+                {(side === "general" || both) && <AboutGroup admin={admin} settings={settings} onSave={level.onSave} />}
                 {found?.size === 0 && (
                     <p className="hint nothing" role="status">
                         No setting matches “{query.trim()}”.

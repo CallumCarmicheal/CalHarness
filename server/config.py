@@ -236,6 +236,12 @@ def switch(key: str, usual: str = "0") -> bool:
     return given in ("1", "true", "yes", "on")
 
 
+def update_locks() -> tuple[bool, bool]:
+    """Whether updating from inside the app is off, and whether doing so by itself is. Both count more than the settings."""
+    updates = switch("CALHARNESS_DISABLE_UPDATES")
+    return updates, switch("CALHARNESS_DISABLE_AUTOUPDATE") or updates
+
+
 @dataclass
 class Config:
     data_dir: Path = field(default_factory=lambda: place(env("CALHARNESS_DATA", "data")))
@@ -269,6 +275,9 @@ class Config:
         default_factory=lambda: switch("CALHARNESS_SHARE_PROXY_HTTPS", env("CALHARNESS_SHARE_USE_HTTPS", "0"))
     )  # From the proxy to this port, for one on another computer.
     share_https: bool = field(default_factory=share_https)  # As the proxy is reached from outside.
+
+    # Whether updating from inside the app is off, and doing it by itself. See updates.py.
+    update_locks: tuple[bool, bool] = field(default_factory=update_locks)
 
     # LM Studio's folder, for its log and its command. None turns both off.
     lm_home: Path | None = field(default_factory=lm_studio_home)
@@ -327,6 +336,7 @@ DEFAULT_SETTINGS = {
     "continue_mode": "auto",
     "load_remote_images": True,
     "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
+    "auto_update": False,  # A newer version is made ready by itself and put in place at the next start, see updates.py.
     "compress_pictures": False,  # Made pictures become JPGs by themselves, see compress.py. One can always be done by hand.
     "compress_after": 24,  # Hours that they stay as they were made.
     "compress_quality": 92,
@@ -401,6 +411,7 @@ SERVER_LEVEL = {
     "model_rules",
     "load_by",
     "setting_access",
+    "auto_update",
     "delete_unused_files",
     "library_summaries",
     "library_idle",

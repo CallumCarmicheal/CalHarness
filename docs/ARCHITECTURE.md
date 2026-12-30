@@ -183,7 +183,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: model server | `lmstudio_url` `lmstudio_token` `load_options` `model_rules` `load_by` |
 | Server: judge of tool calls | `judge_url` `judge_key` `judge_model` `judge_threshold` `judge_llm` `judge_rules` `judge_advice` |
 | Server: what it is called | `title` `public_title` `titles_linked` |
-| Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
+| Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `auto_update` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
 | User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `library_size_colours` `library_size_yellow` `library_size_red` `library_token_colours` `library_token_yellow` `library_token_red` `attention_sound` |
@@ -901,7 +901,15 @@ back. The server only hands out the two files named in plugin.json, and only whi
   they are, and with new requirements installed as `start-web.bat` does it. The browser is not opened again; the page asks `/api/about` until `started` is another time, and then loads itself anew.
 - The starter closes the server's input to end it. So the server also ends when the starter is killed. If it has not ended after 20 seconds, it is killed. Programs the server starts get an empty input.
 - The server ends with exit code 75 when it wants to be started again. If the new code cannot start, the starter says so and waits for another Ctrl+R. A first start that fails ends, as before.
-- The starter imports nothing else of CalHarness, so it is itself only renewed by a new window.
+- The starter imports only `swap.py` of CalHarness, so it is itself only renewed by a new window.
+- **Updating** (`server/updates.py`, `server/swap.py`): the server asks GitHub for the newest release 20 seconds after the start and once a day, and keeps the answer in `data/updates.json`. Only the server that `main` starts does, so no test and no other use of `create_app` reaches the internet.
+  - "Update" (`POST /api/updates`, admins) fetches the zip, compares it with the SHA-256 that GitHub gives, unpacks it into `.update/new` beside the program and writes `.update/go.json`. Then it is a restart as any other, with the same question about what is cut off. `auto_update` (off) does the same without the restart, so the next start of any kind puts it in place.
+  - The starter puts it in place while no server runs: `swap.begin` keeps the old files and a copy of the database, then copies file by file. `trial.json` stands until the new server listens (`swap.settle`), which also deletes the copies. If it ends with an error before that, `swap.back` puts files and database back, and About says so. Each step can be done twice, for a computer that is switched off meanwhile.
+  - What only the old version had is deleted, by the list `files` in its `release.json`. `data`, `.env`, `.venv` and plugins of the user's own are never in a version (`swap.allowed`).
+  - The starter that is running does the next update with its old code, so the files in `.update` must keep their meaning.
+  - `CALHARNESS_DISABLE_UPDATES` leaves only looking by hand, which every user may do. `CALHARNESS_DISABLE_AUTOUPDATE` only locks `auto_update`. The starter reads both again before it puts anything in place.
+  - A copy of the source is only told of it (`hindered` "source"). Two servers of one program folder: the other one needs a restart too.
+  - Versions are compared as numbers, so `version` in `web/package.json` has to go up for each release, and the tag is `v` and that number.
 - A restart cuts off replies and jobs and ends temporary chats, as closing does. The button says what would be lost, Ctrl+R does not ask.
 
 ## Pictures over the whole window

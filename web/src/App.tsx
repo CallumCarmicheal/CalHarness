@@ -58,6 +58,7 @@ import { ChatProperties, PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
 import { AdminPage } from "./AdminPage";
 import { usePresence } from "./presence";
+import { useUpdates, useWantedUpdate } from "./Updates";
 import { atLeast, otherUsers, lockAll, signOut, switchUser, Unlock, useMe, UserButton } from "./Users";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
@@ -438,6 +439,8 @@ export function App() {
         window.addEventListener("restarted", told);
         return () => window.removeEventListener("restarted", told);
     }, []);
+
+    const [updates] = useUpdates(me.admin);
 
     const loadStatus = useCallback(() => {
         api<Status>("GET", "/status").then(
@@ -2253,46 +2256,60 @@ export function App() {
         }))
     ];
 
-    /** Like the button in About. The page loads anew by itself when the server is back, see restarts.ts. */
-    const askRestart = () => {
+    /** Like the button in About. The page loads anew by itself when the server is back, see restarts.ts. With a version, that one is put in place meanwhile. */
+    const askRestart = (version = "") => {
         const restart = async (force: boolean, wait = false) => {
-            const { lost, waiting } = await api<{ lost?: Lost; waiting?: number }>("POST", "/restart", { force, wait });
+            if (version) {
+                setNotice(`Fetching CalHarness ${version}…`);
+            }
+
+            const { lost, waiting } = await api<{ lost?: Lost; waiting?: number }>(
+                "POST",
+                version ? "/updates" : "/restart",
+                { force, wait, ...(version ? { version } : {}) }
+            );
 
             if (waiting) {
-                return setNotice("CalHarness restarts when the last picture is finished");
+                return setNotice(`CalHarness ${version ? "updates" : "restarts"} when the last picture is finished`);
             }
 
             if (lost) {
+                setNotice(null);
+
                 setConfirm({
-                    title: "Restart anyway?",
+                    title: version ? "Update now anyway?" : "Restart anyway?",
                     text: `This cuts off or ends: ${lostWords(lost)}.`,
-                    action: "Restart anyway",
+                    action: version ? "Update anyway" : "Restart anyway",
                     enter: true,
                     ...(lost.jobs
                         ? {
                               check: {
                                   label: "Wait for the pictures first",
                                   hint: "Otherwise you are asked after the restart whether they are to be made again.",
-                                  action: "Restart after that"
+                                  action: version ? "Update after that" : "Restart after that"
                               }
                           }
                         : {}),
                     run: (wait) => void attempt(restart(true, wait))
                 });
             } else {
-                setNotice("CalHarness is restarting. The page comes back by itself.");
+                setNotice(`CalHarness is ${version ? "updating" : "restarting"}. The page comes back by itself.`);
             }
         };
 
         setConfirm({
-            title: "Restart CalHarness?",
-            text: "It starts again with the files as they are now. The page comes back by itself.",
-            action: "Restart",
+            title: version ? `Update to CalHarness ${version}?` : "Restart CalHarness?",
+            text: version
+                ? "It is fetched from GitHub and CalHarness restarts, for everyone who uses it. Chats, settings and your own plugins stay. If the new version does not start, the one you have comes back."
+                : "It starts again with the files as they are now. The page comes back by itself.",
+            action: version ? "Update" : "Restart",
             safe: true,
             enter: true,
             run: () => void attempt(restart(false))
         });
     };
+
+    useWantedUpdate(askRestart);
 
     /** What the command palette offers beside tools, settings and chats. */
     /** `slash` is for what acts on this chat or on what is being written. What belongs to the app (its look, its windows, workspaces, users) is only in the palette. */
@@ -2779,7 +2796,7 @@ export function App() {
                           icon: "retry" as const,
                           words: "reload server reboot update",
                           quiet: true,
-                          run: bare(askRestart)
+                          run: bare(() => askRestart())
                       }
                   ]
                 : []),
@@ -4565,6 +4582,8 @@ export function App() {
                             chats={chats}
                             texts={newTexts}
                             links={linkNews}
+                            updates={updates}
+                            onError={setNotice}
                             onLink={showVisits}
                             onTexts={(source) => showTexts({ source })}
                             onOpen={(id) => {

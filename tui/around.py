@@ -144,6 +144,13 @@ class Account(Form):
             self.load(quiet=True)
 
 
+HINDERED = {
+    "off": "Updating from here is turned off (CALHARNESS_DISABLE_UPDATES in the file .env). Whoever hosts this CalHarness can update it by hand.",
+    "source": "This CalHarness runs from its source code: git pull gets the new version.",
+    "start": "This CalHarness cannot restart itself, so it has to be updated by hand.",
+}
+
+
 class About(Form):
     """Which version runs, and where it can be reached."""
 
@@ -153,9 +160,13 @@ class About(Form):
         super().__init__("About CalHarness", place)
         self.about: dict[str, Any] = {}
         self.https: dict[str, Any] = {}
+        self.updates: dict[str, Any] = {}  # Others than administrators only have it once they looked.
 
     async def fetch(self) -> None:
         self.about, self.https = await self.get("/about"), await self.get("/https")
+        app: Any = self.app
+        if app.me.get("admin"):
+            self.updates = await self.get("/updates")
 
     def parts(self) -> list[dict[str, Any]]:
         app: Any = self.app
@@ -173,6 +184,7 @@ class About(Form):
             "Address": app.client.address,
         }
         out: list[dict[str, Any]] = [{"kind": "text", "text": f"{k}: {v}"} for k, v in lines.items() if v]
+        out += self.about_updates(bool(app.me.get("admin")))
         out.append({"kind": "heading", "text": "HTTPS"})
         if h["on"]:
             out += [{"kind": "text", "text": address} for address in h["addresses"]]
@@ -213,21 +225,92 @@ class About(Form):
             )
         return out
 
-    async def restart(self, force: bool = False) -> None:
+    def about_updates(self, admin: bool) -> list[dict[str, Any]]:
+        app: Any = self.app
+        u = self.updates
+        newer = u.get("newer")
+        said = [u["error"]] if u.get("error") else []
+        if newer:
+            said.append(f"CalHarness {newer['version']} is out. You have {u['version']}. {newer['page']}")
+            if u["ready"] == newer["version"]:
+                said.append("The new version is put in place at the next start.")
+            if not admin:
+                said.append("Whoever runs this CalHarness can update it.")
+            elif u["hindered"]:
+                said.append(HINDERED[u["hindered"]])
+        elif u.get("looked") and not u["error"]:
+            said.append("There is no newer version.")
+        if failed := u.get("failed"):
+            said.append(
+                f"CalHarness {failed['version']} could not be put in place, so the version before is back. {failed['why']}."
+            )
+        out: list[dict[str, Any]] = [{"kind": "heading", "text": "Updates"}]
+        out += [{"kind": "text", "text": text} for text in said]
+        if newer and admin and not u["hindered"]:
+            out.append(
+                {
+                    "kind": "button",
+                    "id": "update",
+                    "label": f"Update to {newer['version']}…",
+                    "key": "u",
+                    "hint": "Fetches it from GitHub and restarts CalHarness. Nothing of yours is changed",
+                    "run": lambda: app.run_worker(self.restart(version=newer["version"])),
+                }
+            )
+        if newer and admin:
+            out.append(
+                {
+                    "kind": "button",
+                    "id": "ignore",
+                    "label": "Tell me of this version again" if u["ignored"] else "Ignore this version",
+                    "key": "i",
+                    "hint": "" if u["ignored"] else "You are told again when there is a newer one",
+                    "run": lambda: app.run_worker(self.answer("show" if u["ignored"] else "ignore")),
+                }
+            )
+        out.append(
+            {
+                "kind": "button",
+                "id": "look",
+                "label": "Look for a newer version",
+                "key": "l",
+                "hint": "Asks GitHub",
+                "run": lambda: app.run_worker(self.look()),
+            }
+        )
+        return out
+
+    async def answer(self, said: str) -> None:
+        app: Any = self.app
+        if await app.ask("POST", "/updates/answer", {"answer": said}):
+            self.load(quiet=True)
+
+    async def look(self) -> None:
+        app: Any = self.app
+        if got := await app.ask("POST", "/updates/look"):
+            self.updates = got
+            self.load(quiet=True)
+
+    async def restart(self, force: bool = False, version: str = "") -> None:
+        """With a version, that one is put in place meanwhile."""
         app: Any = self.app
         if (
             not force
             and await app.push_screen_wait(
                 Choose(
-                    "Restart CalHarness?",
-                    "For everyone who uses it. You are asked again if that cuts something off.",
-                    [("no", "Leave it"), ("yes", "Restart it")],
+                    f"Update to CalHarness {version}?" if version else "Restart CalHarness?",
+                    ("It is fetched from GitHub, and CalHarness restarts. " if version else "")
+                    + "For everyone who uses it. You are asked again if that cuts something off.",
+                    [("no", "Leave it"), ("yes", "Update it" if version else "Restart it")],
                 )
             )
             != "yes"
         ):
             return
-        if (got := await app.ask("POST", "/restart", {"force": force})) is None:
+        more = {"version": version} if version else {}
+        if (
+            got := await app.ask("POST", "/updates" if version else "/restart", {"force": force, **more}, wait=600)
+        ) is None:
             return
         if lost := got.get("lost"):
             words = ", ".join(
@@ -249,9 +332,9 @@ class About(Form):
                 )
                 == "yes"
             ):
-                await self.restart(True)
+                await self.restart(True, version)
             return
-        app.tell("CalHarness restarts. The terminal connects again by itself.")
+        app.tell(f"CalHarness {'updates' if version else 'restarts'}. The terminal connects again by itself.")
 
 
 class Around(Inside):

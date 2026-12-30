@@ -24,7 +24,7 @@ if errorlevel 1 (
   "%HERE%.venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r "%HERE%requirements.txt" 1>&2 || exit /b 1
   copy /y "%HERE%requirements.txt" "%HERE%.venv\installed.txt" >nul
 )
+rem All in one line: an update can put another file here meanwhile, and cmd would read on in that one.
 rem -P: not what is called "tui" in the folder at hand, which can be another CalHarness.
 set "PYTHONPATH=%HERE%;%PYTHONPATH%"
-"%HERE%.venv\Scripts\python.exe" -P -m tui %*
-exit /b %errorlevel%
+"%HERE%.venv\Scripts\python.exe" -P -m tui %* && exit /b 0 || exit /b 1

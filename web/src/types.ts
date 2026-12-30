@@ -748,6 +748,8 @@ export interface Settings {
     continue_mode: string;
     load_remote_images: boolean;
     live_html: boolean;
+    /** A newer version is put in place at the next start. */
+    auto_update: boolean;
     delete_unused_files: boolean;
     /** Made pictures become JPGs by themselves. */
     compress_pictures: boolean;

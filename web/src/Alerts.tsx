@@ -2,6 +2,7 @@ import { useClosing } from "./hooks";
 import { useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import type { Chat } from "./types";
+import { UpdateNotice, type Updates } from "./Updates";
 import { newsText, type LinkNews } from "./Visits";
 
 export interface ChangedTexts {
@@ -15,12 +16,17 @@ export function Alerts({
     chats,
     texts,
     links,
+    updates,
+    onError,
     onOpen,
     onTexts,
     onLink
 }: {
     /** Shared links that were opened. */
     links: LinkNews[];
+    /** Of newer versions, for administrators. */
+    updates: Updates | null;
+    onError: (text: string) => void;
     onLink: (news: LinkNews) => void;
     chats: Chat[];
     /** Own texts whose original has changed. */
@@ -42,7 +48,8 @@ export function Alerts({
     };
 
     const count = waiting.length + over.length;
-    const news = texts.length + links.length > 0;
+    const update = updates?.notice ? updates : null;
+    const news = texts.length + links.length > 0 || !!update;
 
     return (
         <div className="alerts" ref={box}>
@@ -55,18 +62,22 @@ export function Alerts({
                         ? `${count} chat${count > 1 ? "s wait" : " waits"} for you`
                         : links.length
                           ? "Shared links were opened"
-                          : news
-                            ? "New texts of plugins or servers"
-                            : "Nothing waits for you"
+                          : update
+                            ? `CalHarness ${update.newer?.version} is out`
+                            : news
+                              ? "New texts of plugins or servers"
+                              : "Nothing waits for you"
                 }
                 title={
                     count
                         ? "Waiting for you"
                         : links.length
                           ? "Shared links were opened"
-                          : news
-                            ? "New texts of plugins or servers"
-                            : "Nothing waits for you"
+                          : update
+                            ? `CalHarness ${update.newer?.version} is out`
+                            : news
+                              ? "New texts of plugins or servers"
+                              : "Nothing waits for you"
                 }
                 onClick={() => setOpen(!open)}
             >
@@ -77,6 +88,7 @@ export function Alerts({
             {open && (
                 <section className="alerts-panel" aria-label="Waiting for you">
                     <h2>Waiting for you</h2>
+                    {update && <UpdateNotice updates={update} onDone={() => setOpen(false)} onError={onError} />}
                     {links.length > 0 && (
                         <ul>
                             {links.map((n) => (

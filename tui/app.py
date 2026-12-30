@@ -354,6 +354,10 @@ class Terminal(Reading, Siding):
         self.open(wanted)
         self.watch_chats()
         self.watch_rest()
+        if self.me.get("admin"):
+            with contextlib.suppress(Failed):
+                if (known := await self.client.call("GET", "/updates"))["notice"]:
+                    self.tell(f"CalHarness {known['newer']['version']} is out. See /settings, About CalHarness.")
         return None
 
     async def other_server(self) -> bool:

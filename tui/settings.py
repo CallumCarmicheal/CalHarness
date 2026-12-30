@@ -355,6 +355,13 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 {"only": "admin", "min": 1, "max": 1000},
             ),
             (
+                "auto_update",
+                "Update CalHarness at the next start",
+                "switch",
+                "A newer version is fetched by itself and put in place the next time CalHarness starts. It never restarts for that. When off, administrators are only told. CALHARNESS_DISABLE_AUTOUPDATE and CALHARNESS_DISABLE_UPDATES in the file .env count more.",
+                {"only": "admin"},
+            ),
+            (
                 "delete_unused_files",
                 "Delete files that nothing uses any more",
                 "switch",

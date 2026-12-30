@@ -1,8 +1,8 @@
 """Runs the server as a program of its own, so that it can start again with the code as it is now, without a new window.
 
-Ctrl+R in the terminal does that, and "Restart CalHarness" in the settings, for which the server ends with AGAIN. Nothing else
-of CalHarness is imported here: this part stays as it was when the window was opened. It must also keep working when the
-new code cannot start, or when new requirements are to be installed.
+Ctrl+R in the terminal does that, and "Restart CalHarness" in the settings, for which the server ends with AGAIN. Only swap.py,
+which puts an update in place, is imported here: this part stays as it was when the window was opened. It must also keep working
+when the new code cannot start, or when new requirements are to be installed.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
+
+from . import swap
 
 ROOT = Path(__file__).resolve().parent.parent
 AGAIN = 75  # The exit code with which the server asks to be started again.
@@ -65,6 +67,38 @@ def install() -> bool:
     return True
 
 
+def back(why: str) -> bool:
+    try:
+        swap.back(ROOT, why)
+    except OSError as error:
+        print(
+            f"The version before could not be put back: {error}\nIts files are in {ROOT / swap.FOLDER / 'old'}. Copy them over those in {ROOT}.",
+            flush=True,
+        )
+        return False
+    return True
+
+
+def update() -> None:
+    """Puts a new version in place that somebody asked for in the app, or that the setting for it has made ready."""
+    if not (go := swap.wanted(ROOT)):
+        return
+    from .config import update_locks
+
+    if update_locks()[1 if go.get("auto") else 0]:  # The .env file was changed since.
+        (ROOT / swap.FOLDER / "go.json").unlink(missing_ok=True)
+        return
+    print(f"Updating to CalHarness {go.get('version')} ...", flush=True)
+    try:
+        swap.begin(ROOT)
+    except Exception as error:  # noqa: BLE001 - Whatever it is, the version that is there has to start.
+        print(f"The update did not work: {error}", flush=True)
+        if swap.on_trial(ROOT):
+            back(str(error))
+        else:
+            swap.give_up(ROOT, go.get("version", ""), str(error))
+
+
 def end(server: subprocess.Popen) -> int:
     """The server stops when its input is closed. That is also how it notices that this program is gone."""
     with suppress(OSError):
@@ -91,6 +125,7 @@ def run(command: list[str], first: list[str], key: Callable[[], str] | None) -> 
 
     signal.signal(signal.SIGINT, stopped)
     while True:
+        update()
         asked, code = False, None if install() else 1
         if code is None:
             with subprocess.Popen(
@@ -109,7 +144,11 @@ def run(command: list[str], first: list[str], key: Callable[[], str] | None) -> 
                     time.sleep(0.1)
         if stop:
             return 0 if code == AGAIN else code
-        if not asked and code != AGAIN:
+        if not asked and code not in (0, AGAIN) and swap.on_trial(ROOT):
+            print("The new version did not start, so the one before is put back.", flush=True)
+            if not back("It did not start"):
+                return code
+        elif not asked and code != AGAIN:
             if code == 0 or not restarted or not key:
                 return code
             print(

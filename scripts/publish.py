@@ -63,8 +63,8 @@ If your LM Studio uses another port than 1234, change its address in the setting
 
 To change the port, where the data is kept or who can reach it, copy .env.example to .env and edit it.
 
-Your chats, settings and images are in the folder "data", which is made at the first start. To update, unpack a newer version over this one, into the same folder. That
-folder is not part of any version, so it stays. The program only listens on this computer, unless you change that in .env. Everyone signs in with a password.
+Your chats, settings and images are in the folder "data", which is made at the first start. CalHarness tells an administrator when there is a newer version, and
+Settings, About CalHarness installs it. Or unpack it over this one, into the same folder. "data" is not part of any version, so it stays. The program only listens on this computer, unless you change that in .env. Everyone signs in with a password.
 """
 
 
@@ -130,7 +130,15 @@ def main() -> None:
     contents = {name: (ROOT / name).read_bytes() for name in files()}
     contents["README.txt"] = README.format(version=f"{version} ({commit})").replace("\n", "\r\n").encode()
     contents["server/release.json"] = json.dumps(
-        {"version": version, "commit": commit, "changed": known["changed"], "date": built}, indent=2
+        {
+            "version": version,
+            "commit": commit,
+            "changed": known["changed"],
+            "date": built,
+            # An update takes away what the next version no longer has, see server/swap.py.
+            "files": sorted([*contents, "server/release.json"]),
+        },
+        indent=2,
     ).encode()
     if found := personal(contents):
         raise SystemExit("Nothing was written, because these files hold something personal:\n  " + "\n  ".join(found))

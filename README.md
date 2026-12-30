@@ -108,7 +108,9 @@ You need [Python 3.11](https://www.python.org/downloads/) or newer and a running
 2. Double-click `start-web.bat` for the browser or `start-terminal.bat` for the terminal. On Linux and macOS, run `sh start-web.sh` or `sh start-terminal.sh`.
 3. Open <http://127.0.0.1:8765> if it does not open by itself. It asks for a name, a password and the address of the model server.
 
-The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder. To update, stop CalHarness with `stop.bat` or `sh stop.sh` and unpack a newer release over the old one.
+The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder.
+
+When there is a newer release, the bell tells you. It is only installed when you press Update, or at the next start if you turn that on in Settings, About CalHarness. If the new version does not start, the old one comes back. You can also stop CalHarness with `stop.bat` or `sh stop.sh` and unpack a newer release over the old one.
 
 <details>
 <summary>Running from source</summary>
@@ -171,7 +173,7 @@ All of them use the same server, so you can have several terminals and the page 
 - Out of the box, only your own computer can reach it. You can change that in `.env`. Everyone has to sign in.
 - **A command you allow can do anything you can do.** There is no sandbox. The same goes for plugins.
 - Accounts separate people inside the app. Chats are not encrypted on disk, so anyone who can read the files can read them.
-- Data only leaves your computer through things you turn on: web search, online tools, or links you share.
+- Data only leaves your computer through things you turn on: web search, online tools, or links you share. Once a day, CalHarness asks GitHub for the newest version, which sends nothing about you or your chats. `CALHARNESS_DISABLE_UPDATES=1` in `.env` turns that off.
 
 [.env.example](.env.example) lists the settings that are read at startup, such as the port, the data folder and HTTPS. If you find a security hole, [SECURITY.md](SECURITY.md) says how to report it.
 

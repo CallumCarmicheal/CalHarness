@@ -2632,6 +2632,20 @@ input.shade::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px;
 .restart p { flex: 1 1 300px; margin: 0; color: var(--muted); font-size: var(--small); }
 .restart p.failed { flex-basis: 100%; order: 1; color: var(--danger); }
 .restart > span { display: flex; gap: 8px; }
+.restart > span { flex-wrap: wrap; }
+.restart > span > button { display: inline-flex; align-items: center; gap: 7px; }
+.restart p b { color: var(--text); font-weight: 500; }
+.updates { display: grid; gap: 14px; }
+.update-notes > summary { color: var(--muted); font-size: var(--small); cursor: pointer; }
+.update-notes > .markdown { max-height: 340px; margin: 8px 0; overflow-y: auto; }
+.update-notice { display: flex; align-items: flex-start; gap: 10px; padding: 8px; }
+.update-notice > svg { flex: none; margin-top: 3px; color: var(--accent); }
+.update-notice > div { display: grid; gap: 4px; min-width: 0; }
+.update-notice a, .update-notes > a { color: var(--accent); }
+.update-notice b { font-weight: 500; }
+.update-notice small { color: var(--muted); }
+.update-notice span { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.update-notice button { padding: 4px 10px; font-size: var(--small); }
 .restart > button { display: inline-flex; align-items: center; gap: 7px; }
 .entries { display: grid; gap: 8px; container-type: inline-size; }
 .entries > p { margin: 0; }
