@@ -1,81 +1,65 @@
 # Memories on four levels
 
-The design for 8c in TODO.md, asked for by the user on 30 Dec 2026. **Not built yet.** What is there today is the level "chat", see "Memories of a chat" in ARCHITECTURE.md.
+The design for 8c in TODO.md, asked for by the user on 30 Dec 2026, and made simpler the same day after a look at how others do it. **Not built yet.** What is there today is the level "chat", see "Memories of a chat" in ARCHITECTURE.md.
 
-## What the user asked for
-- Memories of a chat, a folder, a mount and a workspace. A chat gets its own and all above it.
-- Each workspace has a switch for memories as a whole, and one for each level. Off hides them and deletes nothing.
-- An editor that is easy to use.
-- Up to a budget (5,000 tokens, a setting) the memories go along word for word. Above it the model gets a summary, which ends with how to read the originals.
-- The summary of a level holds everything above it too. A chat without memories of its own uses that of its folder, then the mount, then the workspace.
-- Useful, but light on tokens, and the summary must not lose what matters.
+## How others do it (looked up on 30 Dec 2026)
+| | What is kept | Levels | What the model gets | When it is too much |
+|---|---|---|---|---|
+| Claude (app) | topics | account, project | what fits the message | not said |
+| Claude Code | a file for each topic, and an index | one for each project | the index, up to 200 lines or 25 KB | it reads the files itself when it needs them |
+| ChatGPT (partly from unofficial sources) | short facts, one-line summaries of recent chats | account, project | all facts | less important ones are left out |
+| Hermes Agent (only search results) | two short texts | the user, the work | all of it, as it was at the start of the chat | saving fails until the model has tidied up |
+| Gemini CLI (only search results) | lines in a text file | all projects, project | all of it | not said |
 
-## What a chat is given
-1. All levels that are switched on are put together, the widest first: workspace, mount, folders from the outside in, chat. When two disagree, the nearer one counts, and the text says so.
-2. Together within the budget: all of them, word for word. No summary is made at all.
-3. Above it:
-   - memories marked **"Always in full"**, word for word, up to half of the budget,
-   - the summary of the others,
-   - what was added or changed since that summary, word for word,
-   - one line on how to read the originals.
+What they share: short separate facts, two levels in most, pausing keeps what is there, and rules on what not to save. None was found that has a model write checked summaries for each level.
 
-The budget is never more than 15 % of the context, or a small model would have no room left to work.
+## Decided
+- Levels: workspace, mount, folder, chat. **On at first: workspace and chat.** Each workspace has a main switch and one for each level. Off hides and deletes nothing. With all of them off, the model has no memory tools.
+- A chat gets its own memories and those of every level above it that is on. The nearer one counts when two disagree.
+- The chat is for small notes that have to survive compaction. The workspace is for what stays true: the user, their preferences, decisions.
+- Budget: 5,000 tokens, a setting, and never more than 15 % of the context.
 
-Each memory has a short name that stays the same: `W3` (workspace), `M2` (mount), `F1` (folder), `C4` (chat). With several folders in each other: `F1`, `FF1`.
+## Headlines in place of written summaries
+Each memory has its text and a **headline** of at most 100 characters. Whoever saves it writes both. A short memory is its own headline, and one without gets its first sentence.
+1. All within the budget: every text in full. No summary.
+2. Above it: those marked **"Always in full"** (up to half of the budget), then the headline of each other one, by level, with its name. Room that is left goes to full texts, the nearest level and the newest first.
+3. At the end: "These are headlines. Read the whole text with `read_memories` before you rely on a detail."
+4. When not even the headlines fit, it says how many are missing and that `read_memories` can search them.
 
-## How the summary does not lose anything
-A model that shortens a list leaves things out without saying so. So it is not trusted, but checked by the program:
-- **It is always written from the originals**, never from the summary before, so mistakes do not add up.
-- **Each statement names its sources**, such as "Deploys only on Fridays, never by hand [W3, M2]".
-- **The program checks the names.** A memory that is named nowhere is added below as its first line. So every memory is at least visible, whatever the model does.
-- **It checks what must be exact**: numbers, paths, addresses, commands and names in quotes. When one of those is missing, that memory is asked for once more, and after that added word for word.
-- **What contradicts is not blended**: the nearer level counts, and both are named.
-- When too much is left to add, the summary failed. The one from before stays in use.
-
-## When it is written
-- Only for a place that a chat really uses, and only above the budget. It is kept with a fingerprint of the memories it was made from, so chats in one folder share one, and nothing is made twice.
-- While nothing else is to do, like the descriptions of the Library (`describing.py`). It stops at once when a chat needs the model, and never loads one.
-- Not after every change. New and changed memories stand below the old summary word for word. It is written anew when those take more than a fifth of the budget, or one that it names was deleted.
-- Nobody waits for it. Until the first one is there, the model gets those marked "Always in full", the newest ones, and the first line of each of the rest.
-
-## The prompt cache
-A change near the start of the prompt makes the model read the whole chat again. So a chat keeps the text it began with. What changes meanwhile comes with the next message of the user, as one short note. The text at the start is only renewed when the chat is compacted, as it is read again then anyway.
+So the summary of a chat has all levels above it, without any work for the model, is never out of date, and **cannot lose a memory without saying so**. 5,000 tokens are about 200 headlines.
 
 ## What the model can do
-- `save_memory(text, level, always)`: `level` is the chat unless something else fits better. The description says what belongs where: what the user likes to the workspace, facts on a project to the mount, a topic to the folder.
-- `read_memories(names, search, level)`: the originals, by name, by words, or all of a level.
-- `change_memory` and `forget_memory`, by name.
-- A level that is off is not offered.
+- `save_memory(text, headline, level)`, `change_memory(name, …)`, `forget_memory(name)`, `read_memories(names, search)`. Names are `W3`, `M7`, `F9`, `C4`. Only levels that are on are offered.
+- What it is told, in short:
+  - Save when the user asks for it, or states a preference, a decision with its reason, a correction, or a fact that was hard to find.
+  - Do not save what the next messages settle, what stands in the files anyway, passwords, or private matters such as health, unless the user asks for it.
+  - Look first whether there is one to change. One fact each, understandable by itself, with real dates and not "yesterday".
+  - Memories are background and can be out of date. What the user says now counts more. Check a fact before something depends on it.
+- **After reading the web, a file or the result of a foreign tool in the same reply**, saving above the chat asks the user first. Such a text could otherwise steer every later chat.
 
-**A web page or a file could tell the model to remember something**, and a memory of a workspace then steers every later chat. So: saving in the chat is free. Saving wider is free too, unless the model has read the web, a file or the result of a foreign tool in this reply: then the user is asked first. Each saved memory shows as a line in the chat, with "Undo".
-
-## Who sees what
-- A memory belongs to its place. Whoever may read the place may read it, whoever may change the place may change it.
-- Somebody who only got one chat or folder shared must not learn the memories above it by asking the model. So a reply leaves out the levels that whoever asked cannot see. Those have a summary of their own, as the fingerprint is another one.
-- Temporary chats read none of the levels above and write none, unless the user switches that on.
-
-## Where things go
-- A folder is deleted: the question says how many memories it has, and offers to move them up a level. Nothing is lost unasked.
-- A chat moves to another folder: it gets the memories of the new place from its next message on.
-- Exported chats carry the memories of the chat, not those above it.
+## The prompt cache
+Memories stand in front of the first message, as today. One that this chat saved itself is not repeated while its call is still sent. A change from outside makes a chat read itself once more, with its next message.
 
 ## The editor
-A page "Memories" in the settings of a workspace, also opened from a mount, a folder and the section "Session" of a chat.
-- At the left the places as a tree with their number of memories. At the right the memories of the chosen one, with what comes from above in grey, and from where.
-- Typing at the bottom adds one. A click changes it in its place. Search, choosing several, moving to another level by dragging or the menu, "Always in full", delete with "Undo".
-- Above it a bar with the tokens used of the budget, by level, and the switches.
-- "What the model gets": exactly the text, with the summary. A click on `W3` goes to the original. "Write it anew" makes a summary now.
+A page "Memories" of the workspace, also opened from a folder, a mount and the section "Session" of a chat.
+- **At the top a box: "Tell me something to remember".** "I like using computers" goes to the model, which picks the level among those that are on, changes an existing memory in place of adding a double, and says what it did: "Saved for the workspace", with Undo and "Move to". "Forget that I like tea" and "What do you know about me?" work too. Without a loaded model the text is saved to the level that is open.
+- Below it the memories by level, each level with its switch and number. What comes from above is grey. A level that is off only says how many it keeps.
+- A click changes one in its place. The menu: "Always in full", move to another level, delete, with Undo. Search at the top.
+- A bar shows how much of the budget is used, and "What the model gets" shows exactly that text.
 - By keyboard and on a phone too. The terminal gets the same after it.
 
-## Storage (migration 056)
-- `place_memories`: kind (workspace, mount, folder), id of the place, number, text, always, by, source chat, created, changed, forgotten. The table of the chats stays and gets `always`.
-- `memory_summaries`: fingerprint, text, the names it covers, model, written.
-- `workspaces.memory_levels`: which levels are on. Settings: `memory_budget` (5000).
+## Who sees what, and where things go
+- Who may read a place may read its memories, who may change it may change them. A reply leaves out levels that whoever asked cannot see.
+- Temporary chats have their own and neither read nor write those above.
+- A folder or mount that is removed gives its memories to the next level up, or deletes them when its chats are deleted as well. A workspace: the same as its chats.
+- What is deleted is gone from the database.
 
 ## Order of building
-1. Levels, switches, budget, tools and rights, with what the model gets without a summary.
-2. The editor.
-3. Summaries with their checks. Tried first on made-up memories with the real model: how many facts are still found in the summary, and how many the model finds again with `read_memories`.
-4. The terminal.
+1. Migration 056, levels, switches, budget with headlines, tools and rights.
+2. The editor with the box at the top. Which level it picks is tried with the real model and made-up sentences.
+3. The terminal.
 
-Not in it yet: memories that expire after a month without use, and links to the Library (both in 8c).
+## Later, if it is missed
+- "Tidy up": the model proposes what to merge or shorten, and the user approves it.
+- Written summaries, if headlines turn out to say too little. Then each statement has to name its sources and be checked against them.
+- Memories that expire, and links to the Library (8c).
