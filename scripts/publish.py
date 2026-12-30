@@ -28,6 +28,8 @@ SINGLE = [
     "start-terminal.sh",
     "start-server.bat",
     "start-server.sh",
+    "stop.bat",
+    "stop.sh",
     "bin/calharness.bat",
     "bin/calharness",
     "requirements.txt",
@@ -52,7 +54,7 @@ Start
 - start-server.bat or start-server.sh runs only the server, in a window that shows what it does. T opens the terminal there, B the browser. Closing the window ends it.
 The first start downloads the Python packages it needs and takes about a minute. The page opens by itself, at http://127.0.0.1:8765
 
-Started with start-web, CalHarness goes on without a window, with an icon beside the clock where there is one. "Exit" in its menu ends it, and so does bin\\calharness stop.
+Started with start-web, CalHarness goes on without a window, with an icon beside the clock where there is one. "Exit" in its menu ends it, and so does stop.bat or stop.sh. They only stop the CalHarness of their own folder.
 Opened in the terminal only, it ends by itself soon after the last terminal is closed.
 
 The folder "bin" has the command calharness, which opens the terminal. "calharness --help" says what else it can do. Add that folder to your PATH to use it from everywhere.

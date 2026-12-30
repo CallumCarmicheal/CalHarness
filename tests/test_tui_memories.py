@@ -4,15 +4,42 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from textual.geometry import Offset
 from textual.widgets import Input
 
 from tui.memories import Memories
 
-from .test_memory_levels import home as there
-from .test_memory_levels import put, seen
 from .test_tui import Screen, home, play
 from .test_tui_around import command, free, line, on, pick, told, written
+
+ALL = ["workspace", "mount", "folder", "chat"]
+
+
+# As in test_memory_levels.py, which needs a browser to be there.
+@pytest.fixture
+def there(client, tmp_path):
+    """A workspace with every level on, a mount, a folder in it, and a chat in that."""
+    client.call("PATCH", "/api/servers/memory", {"enabled": True})
+    ws = client.call("GET", "/api/workspaces")["workspaces"][0]["id"]
+    client.call("PATCH", f"/api/workspaces/{ws}", {"memory_levels": ALL})
+    (tmp_path / "project").mkdir()
+    mount = client.call("POST", f"/api/workspaces/{ws}/mounts", {"path": str(tmp_path / "project")})["id"]
+    folder = client.call("POST", f"/api/workspaces/{ws}/folders", {"name": "Lamps", "mount_id": mount})["id"]
+    chat = client.call("POST", "/api/chats", {"workspace_id": ws, "folder_id": folder})["id"]
+    return {"ws": ws, "mount": mount, "folder": folder, "chat": chat}
+
+
+def put(client, there, kind, text, **more):
+    place = there["ws" if kind == "workspace" else kind]
+    body = {"kind": kind, "place": place, "text": text, "chat": there["chat"], **more}
+    return client.call("POST", f"/api/workspaces/{there['ws']}/memories", body)["name"]
+
+
+def seen(client, there, chat=True):
+    """The names of what the editor shows, by level."""
+    at = f"/api/workspaces/{there['ws']}/memories" + (f"?chat={there['chat']}" if chat else "")
+    return {p["kind"]: [m["name"] for m in p["memories"]] for p in client.call("GET", at)["places"]}
 
 
 async def opened(s: Screen) -> Memories:

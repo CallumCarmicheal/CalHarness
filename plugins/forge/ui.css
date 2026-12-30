@@ -187,6 +187,8 @@
 .forge-prompt.within > header { min-height: 24px; margin-left: 6px; }
 .forge-prompt.within > header h4 { margin-left: 0; font-size: inherit; }
 .forge-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 6px; }
+.forge-ticks { display: inline-flex; flex: none; gap: 16px; margin: 0 6px 0 auto; }
+.forge-ticks .link { font-size: var(--small); }
 .forge-tab { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: var(--small); }
 .forge-tab > input { flex: none; margin: 0 0 0 9px; }
 .forge-tab > button { min-width: 0; padding: 3px 11px 3px 7px; border: 0; background: none; color: inherit; font-size: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

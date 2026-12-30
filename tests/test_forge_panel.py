@@ -610,6 +610,10 @@ def test_what_can_be_done_with_sets(many_sets, forge, fake, requests):
     assert tabs(card) == ["As it is", "Bike", "Night"] and open_(card) == "Night"
     card = press("back:Bike, changed")["panel"]
     assert open_(card) == "Bike, changed" and len(tabs(card)) == 4
+    card = press("none")["panel"]
+    assert "none" not in ids(card) and ids(card)["generate"]["label"] == "Generate 0 of 4"
+    card = press("all")["panel"]
+    assert "all" not in ids(card) and "none" in ids(card)
     card = press("alone")["panel"]
     assert ids(card)["generate"]["label"] == "Generate 1 of 4" and field(card, "S0: left out")["value"] == [
         "As it is",

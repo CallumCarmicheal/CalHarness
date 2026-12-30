@@ -3063,7 +3063,37 @@ export default function components({
 
     /** The settings that several prompts share. They are kept with each card as if they were set there, so there is no second place for them.
      *  What most of the cards have is shown and changed here. The others keep theirs. Needs a new key when the prompts are others, as it has hooks for each. */
-    function Together({ prompts, off, started, go, onOwn }) {
+    /** Ticks all of them, or none, so that one can be picked without unticking all others. */
+    function Ticks({ names, off, setOff, disabled }) {
+        const left = names.filter((n) => off.includes(n)).length;
+
+        return h(
+            "span",
+            { className: "forge-ticks" },
+            h(
+                "button",
+                {
+                    type: "button",
+                    className: "link",
+                    disabled: disabled || !left,
+                    onClick: () => setOff(off.filter((n) => !names.includes(n)))
+                },
+                "Select all"
+            ),
+            h(
+                "button",
+                {
+                    type: "button",
+                    className: "link",
+                    disabled: disabled || left === names.length,
+                    onClick: () => setOff([...new Set([...off, ...names])])
+                },
+                "Select none"
+            )
+        );
+    }
+
+    function Together({ prompts, off, setOff, started, go, onOwn }) {
         const block = useBlock("forge");
         const now = useRef({});
 
@@ -3134,7 +3164,12 @@ export default function components({
         return h(
             "section",
             { className: "forge-prompt forge-together", "aria-label": "For all prompts" },
-            h("header", null, h("h4", null, `${many} prompts`, h("small", null, "Settings for all of them"))),
+            h(
+                "header",
+                null,
+                h("h4", null, `${many} prompts`, h("small", null, "Settings for all of them")),
+                many > 1 && h(Ticks, { names: prompts.map((p) => p.title), off, setOff, disabled: block.live })
+            ),
             h(Start, {
                 text: "-",
                 title: "all prompts",
@@ -3824,6 +3859,7 @@ export default function components({
                             "aria-label": "More for sets",
                             onClick: onMore
                         }),
+                    !block.live && runs.length > 1 && h(Ticks, { names: runs.map((r) => r.title), off, setOff }),
                     !block.live &&
                         onBack &&
                         runs.length === 1 &&
@@ -4100,6 +4136,7 @@ export default function components({
                             title: name
                         })),
                         off,
+                        setOff,
                         started,
                         go,
                         onOwn: setOwn

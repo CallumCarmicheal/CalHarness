@@ -437,9 +437,6 @@ Many presets, and none says which is for Anima and which for SDXL, or which is f
 - [ ] The same choice for a workspace, as with the other defaults.
 - [ ] Settings of a plugin in one chat can only be changed by the person who runs CalHarness. For this one the owner of the chat would be enough.
 
-### Select all and none in a PromptSet (asked for on 30 Dec 2026)
-- [ ] Two buttons in a `PromptSet`, "Select all" and "Select none", so that the user can pick one prompt without unticking all the others. The same in the terminal.
-
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:
 - [ ] A new file straight into the card, by dropping or pasting it. Today it is attached to a message first.

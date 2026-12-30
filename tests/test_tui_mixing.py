@@ -155,6 +155,13 @@ def test_several_prompts_by_keyboard(painter):
 
     async def again(s: Screen):
         await s.shows("Generate 2 of 3")
+        all_ = next(c for c in s.app.main.query(PartCard) if c.together)
+        action = lambda id: next(a for a in all_.known["panel"]["actions"] if a["id"] == id)  # noqa: E731
+        all_.press(action("none"))
+        await s.until(lambda: not all_.known["ticked"], "none of them")
+        all_.press(action("all"))
+        await s.until(lambda: len(all_.known["ticked"]) == 3, "all of them")
+        assert "all" not in [a["id"] for a in all_.known["panel"]["actions"]]
         blue = next(c for c in s.app.main.query(PartCard) if c.title == "Blue car")
         s.app.to_control(blue, None)
         await s.press("g")
