@@ -64,9 +64,9 @@ try:
     assert "starlette" in packages and "textual" not in packages, "Only the terminal needs textual"
     print("made:", sorted(x.name for x in app.iterdir()), "| data:", sorted(x.name for x in (app / "data").iterdir()))
 finally:
-    # It goes on without a window, so this also tries the command that ends it.
+    # It goes on without a window, so this also tries stop.bat.
     done = subprocess.run(
-        ["cmd.exe", "/c", str(app / "bin" / "calharness.bat"), "stop"],
+        ["cmd.exe", "/c", str(app / "stop.bat")],
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -79,7 +79,7 @@ finally:
             c.kill()
         p.kill()
     print((d / "out.txt").read_text()[:600])
-assert stopped, "calharness stop did not stop it"
+assert stopped, "stop.bat did not stop it"
 # The help fetches nothing. The terminal gets its own packages when it is asked for.
 done = subprocess.run(
     ["cmd.exe", "/c", str(app / "bin" / "calharness.bat"), "--help"],

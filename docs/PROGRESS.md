@@ -333,3 +333,4 @@
 - [x] The order of the queue of pictures and the pause stay over a restart (30 Dec 2026).
 - [x] The mark of sub-agents in the list of chats has the indent of the titles, also in folders and mounts, and the sub-agents hang below it (30 Dec 2026).
 - [x] "Select all" and "Select none" for a `PromptSet` and for the sets of a card, on the page and in the terminal (30 Dec 2026).
+- [x] `stop.bat` and `stop.sh` stop the CalHarness of their own folder, and no other copy (30 Dec 2026).
