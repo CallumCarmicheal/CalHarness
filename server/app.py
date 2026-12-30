@@ -40,6 +40,7 @@ from . import (
     chat_tools,
     compress,
     context,
+    efforts,
     gallery,
     goals,
     invites,
@@ -184,6 +185,8 @@ def check_settings(values: dict[str, Any]) -> None:
     for key in ("language", "language_2"):
         if isinstance(name := values.get(key), str) and name.strip() and not language.NAME.fullmatch(name.strip()):
             raise HTTPException(400, "A language is a name of up to 40 letters, such as Welsh")
+    if (effort := values.get("reasoning_effort")) and not (isinstance(effort, str) and efforts.LEVEL.fullmatch(effort)):
+        raise HTTPException(400, "reasoning_effort is a level such as high, in small letters")
     for key, allowed in CHOICES.items():
         if key in values and values[key] not in allowed:
             raise HTTPException(400, f"{key} must be one of: {', '.join(allowed)}")
@@ -609,17 +612,18 @@ class Api:
                 or len(rules) > 5000
                 or not all(
                     isinstance(r, dict)
-                    and not r.keys() - {"name", "off", "sensitive"}
+                    and not r.keys() - {"name", "off", "sensitive", "efforts"}
                     and isinstance(r.get("name", ""), str)
                     and len(r.get("name", "")) <= 100
                     and isinstance(r.get("off", False), bool)
                     and isinstance(r.get("sensitive", False), bool)
+                    and (given := r.get("efforts", [])) == efforts.tidy(given)
                     for r in rules.values()
                 )
             ):
                 raise HTTPException(
                     400,
-                    "model_rules has a name of up to 100 characters for a model, whether it is off, and whether it may judge what is sensitive",
+                    "model_rules has a name of up to 100 characters for a model, whether it is off, whether it may judge what is sensitive, and its reasoning levels, such as low and high, in small letters",
                 )
             body["model_rules"] = {
                 id: kept
@@ -629,6 +633,7 @@ class Api:
                         **({"name": n} if (n := " ".join(r.get("name", "").split())) else {}),
                         **({"off": True} if r.get("off") else {}),
                         **({"sensitive": True} if r.get("sensitive") else {}),
+                        **({"efforts": r["efforts"]} if r.get("efforts") else {}),
                     }
                 )
             }
@@ -642,6 +647,8 @@ class Api:
             settings["model_rules"],
             settings,
         )
+        if "model_rules" in values:
+            self.agent.models_of = ""  # The next request asks for the models again, with their new levels.
         if "auto_update" in values:
             background = asyncio.create_task(self.updates.by_itself())
             self.updating.add(background)
@@ -694,7 +701,12 @@ class Api:
                 "access": general["setting_access"],
                 "load_by": general["load_by"],
                 "models": [
-                    {"key": m.get("key") or m["id"], "original": m["original"], "loaded": m["loaded"]}
+                    {
+                        "key": m.get("key") or m["id"],
+                        "original": m["original"],
+                        "loaded": m["loaded"],
+                        "efforts": m["efforts_told"],
+                    }
                     for m in {m.get("key") or m["id"]: m for m in models}.values()
                 ],
                 "rules": general["model_rules"],

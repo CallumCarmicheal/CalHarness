@@ -4,7 +4,8 @@ import { api } from "./api";
 import { MenuContext } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
 import { IconButton } from "./ui";
-import type { Chat, ChatFolder, Mount, ServerList, Workspace } from "./types";
+import { effortName, effortOf } from "./efforts";
+import type { Chat, ChatFolder, Model, Mount, ServerList, Workspace } from "./types";
 
 type Flag = "r" | "w" | "x";
 
@@ -317,6 +318,61 @@ export function AccessButton({
                 </section>
             )}
         </div>
+    );
+}
+
+/** How long the model thinks. Only there for a model that has levels. */
+export function EffortButton({
+    model,
+    wanted,
+    onChange,
+    onSettings
+}: {
+    model: Model | undefined;
+    /** What was chosen, which this model may not have. */
+    wanted: string;
+    onChange: (level: string) => void;
+    onSettings: () => void;
+}) {
+    const openMenu = useContext(MenuContext);
+
+    if (!model?.efforts?.length) {
+        return null;
+    }
+
+    const level = effortOf(model, wanted);
+    const name = level ? effortName(level) : "Usual";
+
+    return (
+        <button
+            type="button"
+            className="access-button"
+            aria-haspopup="menu"
+            aria-label={`Reasoning effort: ${name}`}
+            data-tip={`Reasoning effort: ${name}\nHow long the model thinks before it answers. After a change it reads the chat again`}
+            onClick={(e) =>
+                openMenu(
+                    e,
+                    [
+                        { heading: "Reasoning effort in this chat" },
+                        ...(model.efforts!.includes("high")
+                            ? []
+                            : [{ label: "As the model does it", checked: !level, onSelect: () => onChange("") }]),
+                        ...model.efforts!.map((id) => ({
+                            label: effortName(id),
+                            checked: id === level,
+                            onSelect: () => onChange(id)
+                        })),
+                        "line",
+                        { label: "For all chats", icon: "gear", onSelect: onSettings }
+                    ],
+                    "Reasoning effort"
+                )
+            }
+        >
+            <Icon name="bulb" size={15} />
+            <span>{name}</span>
+        </button>
     );
 }
 

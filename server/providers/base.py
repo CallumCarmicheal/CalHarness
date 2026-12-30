@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx2
 
+from .. import efforts
 from ..marks import Marks
 
 LOAD = "load"  # Models can be loaded and unloaded from here: `load`, `unload`, and "key" and "instances" in `models`.
@@ -301,7 +302,8 @@ class Provider(ABC):
             "context_length": size,
             "vision": "image" in shape["input_modalities"] if isinstance(shape.get("input_modalities"), list) else None,
             "tools": None,
-            "can_skip_thinking": False,
+            "can_skip_thinking": efforts.NONE in (levels := efforts.told(entry)),
+            "efforts": levels,
         }
 
     async def stream(self, body: dict[str, Any]) -> AsyncIterator[tuple[str, Any]]:

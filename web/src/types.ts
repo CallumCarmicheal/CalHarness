@@ -683,6 +683,8 @@ export interface Model {
     loaded: boolean | null;
     context_length: number | null;
     vision?: boolean | null;
+    /** The levels of its thinking, see efforts.ts. */
+    efforts?: string[];
     max_context_length?: number | null;
     /** The name to load it by, and what is loaded of it. Only where models can be loaded from here. */
     key?: string;
@@ -781,6 +783,8 @@ export interface Settings {
     language_2_models: string[];
     turn_context: boolean;
     /** Which thoughts the model gets again. */
+    /** Empty: high where the model has it. */
+    reasoning_effort: string;
     send_thoughts: "all" | "reply" | "none";
     image_folders: string[];
     lmstudio_token: string;

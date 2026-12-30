@@ -15,6 +15,21 @@ WEB = "internet"  # The id of its tools.
 WEB_SEARCH = "Web search"
 LOCKED = "An administrator set this for everyone."
 SERVER = "The model server's"
+# Levels of thinking, as in web/src/efforts.ts. A model can have others too.
+EFFORTS = {
+    "none": "Off",
+    "minimal": "Minimal",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "Extra high",
+    "max": "Max",
+}
+
+
+def effort_name(level: str) -> str:
+    return EFFORTS.get(level) or clean(level).capitalize()
+
 
 # Of each: the key, what it is called, its kind, what it says of itself, and what else its field has. "only" is where it counts: "you" is not for a single chat, "admin" is for the whole CalHarness.
 SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any]]]]] = [
@@ -72,6 +87,13 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "models",
                 "A model can think that it writes the first one better than it does.",
                 {"only": "you", "when": "language_2"},
+            ),
+            (
+                "reasoning_effort",
+                "Reasoning effort",
+                "choice",
+                "How long a model thinks before it answers. It counts for models that have this level, and the others use high, or do it their own way. /effort shows the levels of the model at hand. Where the model server does not tell them, an administrator can add them on the page, in the admin center.",
+                {"of": {"": "High, where a model has it", **EFFORTS}},
             ),
             (
                 "turn_context",

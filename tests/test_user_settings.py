@@ -56,6 +56,7 @@ def test_what_was_set_stays_and_becomes_the_first_users_own():
     )
     text = (ROOT / "server/migrations/047_user_settings.sql").read_text("utf-8")
     since = {
+        "reasoning_effort",
         "memory_budget",
         "language",
         "language_2",

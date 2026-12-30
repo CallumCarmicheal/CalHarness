@@ -42,7 +42,7 @@ from .parts import ASCII, UNICODE, Log
 from .pictures import Pictures
 from .places import place_name
 from .reading import Reading
-from .settings import WEB, WEB_SEARCH, web_of
+from .settings import WEB, WEB_SEARCH, effort_name, web_of
 from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
 from .welcome import Welcome
@@ -767,6 +767,14 @@ class Terminal(Reading, Siding):
             return str(last), False
         return (loaded[0], False) if len(loaded) == 1 else ("", len(loaded) > 1)
 
+    @property
+    def effort(self) -> tuple[list[str], str]:
+        """The levels of the model that answers next, and the one that counts. The same rule as in server/efforts.py."""
+        levels = next((m.get("efforts") or [] for m in self.models if m["id"] == self.model[0]), [])
+        own = self.chat.info.get("overrides") or {} if self.chat_id else self.new
+        wanted = own.get("reasoning_effort", self.settings.get("reasoning_effort") or "")
+        return levels, wanted if wanted in levels else "high" if "high" in levels else ""
+
     def say(self) -> None:
         """The lines above and below the chat."""
         if not self.is_mounted or not self.main.query("#status"):
@@ -780,6 +788,8 @@ class Terminal(Reading, Siding):
         said: dict[str, str] = {}
         model, choose = self.model
         said["model"] = "Choose a model: /model" if choose else self.name_of(model) or self.model_problem or "No model"
+        if level := self.effort[1]:
+            said["model"] += f"{sep}{effort_name(level)}"
         if self.model_problem and not self.shown_list():  # The list of chats says it otherwise.
             said["model"] = OFFLINE
         size = next((m["size"] for m in reversed(self.chat.path) if m.get("size")), None)
@@ -1295,7 +1305,7 @@ class Terminal(Reading, Siding):
             **({"workspace_id": self.workspace_id} if self.workspace_id else {}),
             **{k: self.new[k] for k in ("mount_id", "folder_id") if self.new.get(k)},
             **({"servers": self.new["servers"]} if self.new.get("servers") is not None else {}),
-            "overrides": {k: self.new[k] for k in ("approval", "tool_policy") if self.new.get(k)},
+            "overrides": {k: self.new[k] for k in ("approval", "tool_policy", "reasoning_effort") if self.new.get(k)},
         }
         made = await self.ask("POST", "/chats", body)
         return made["id"] if made else None
@@ -1531,6 +1541,13 @@ class Terminal(Reading, Siding):
                 self.new["model"] = model
                 self.say()
 
+        def think(level: str) -> None:
+            if chat:
+                self.do("PATCH", f"/chats/{id}", {"overrides": {"reasoning_effort": level}})
+            else:
+                self.new["reasoning_effort"] = level
+                self.say()
+
         out = [
             Command("new", group, "New chat", self.open_new, keys=o.key("new"), slash=["new", "clear"]),
             Command(
@@ -1600,7 +1617,22 @@ class Terminal(Reading, Siding):
             out.append(
                 Command("queue", group, "Queued messages", self.change_queue, keys=o.key("queue"), slash=["queue"])
             )
-        current = self.model[0]
+        current, (levels, level) = self.model[0], self.effort
+        if levels:
+            out.append(
+                Command(
+                    "effort",
+                    group,
+                    "Change the reasoning effort…",
+                    hint=effort_name(level) if level else "",
+                    words="thinking level think longer",
+                    slash=["effort"],
+                    list=lambda: [
+                        Command(x, "Reasoning effort", effort_name(x), lambda x=x: think(x), on=x == level or None)
+                        for x in levels
+                    ],
+                )
+            )
         out += [
             Command(
                 "model",

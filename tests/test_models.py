@@ -119,6 +119,7 @@ def test_what_a_standard_model_list_says_beyond_the_name():
         "vision": True,
         "tools": None,
         "can_skip_thinking": False,
+        "efforts": [],
     }
     assert Standard.model_of({**entry, "status": {"value": "unloaded"}})["loaded"] is False
     assert Standard.model_of({**entry, "id": "other", "alias_of": "qwen4"}) is None  # The same model twice.
@@ -134,4 +135,5 @@ def test_what_a_standard_model_list_says_beyond_the_name():
             "vision": None,
             "tools": None,
             "can_skip_thinking": False,
+            "efforts": [],
         }

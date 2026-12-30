@@ -52,7 +52,7 @@ import { TitleDialog } from "./TitleDialog";
 import { ChatView, MonitorSettings, ServerNames, SettingsGroups } from "./SettingsViews";
 import { THEMES } from "./themes";
 import { setSystemCurrency } from "./money";
-import { AccessButton, ApprovalButton } from "./Access";
+import { AccessButton, ApprovalButton, EffortButton } from "./Access";
 import { MemoriesPage, type MemoryPlace } from "./MemoriesPage";
 import { ChatProperties, PropertiesDialog } from "./Properties";
 import { ShareDialog } from "./Sharing";
@@ -60,6 +60,7 @@ import { AdminPage } from "./AdminPage";
 import { usePresence } from "./presence";
 import { useUpdates, useWantedUpdate } from "./Updates";
 import { atLeast, otherUsers, lockAll, signOut, switchUser, Unlock, useMe, UserButton } from "./Users";
+import { effortName, effortOf } from "./efforts";
 import { ModelPicker } from "./ModelPicker";
 import { MountDialog } from "./MountDialog";
 import { WebButton } from "./WebAccess";
@@ -243,6 +244,7 @@ export function App() {
     /** Where the next new chat goes. */
     const [newPlace, setNewPlace] = useState<Where | null>(null);
     /** What the next new chat may do in the mounts, where that differs from them. */
+    const [newEffort, setNewEffort] = useState<string | null>(null);
     const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
     const [newAccess, setNewAccess] = useState<Record<string, string>>({});
     const [newServers, setNewServers] = useState<string[] | null>(null);
@@ -372,6 +374,7 @@ export function App() {
         setNewServers(null);
         setNewPolicy({});
         setNewApproval(null);
+        setNewEffort(null);
         setCover(null);
         setPanel(null);
         setEditing(null);
@@ -1000,6 +1003,16 @@ export function App() {
             ? undefined
             : (loaded.find((m) => m.id === lastModel) ?? (loaded.length === 1 ? loaded[0] : undefined)));
 
+    const wantedEffort =
+        (state ? state.chat.overrides.reasoning_effort : newEffort) ?? settings?.reasoning_effort ?? "";
+
+    const effort = effortOf(activeModel, wantedEffort);
+
+    const setEffort = (level: string) =>
+        chatId
+            ? void attempt(api("PATCH", `/chats/${chatId}`, { overrides: { reasoning_effort: level } }))
+            : setNewEffort(level);
+
     // Until the settings are here, only the server knows the usual model.
     const mustChoose = !!settings && !wantedModel && !activeModel && loaded.length > 1;
     const loading = !!chatId && !state;
@@ -1124,6 +1137,7 @@ export function App() {
             ...(me.computer && newServers ? { servers: newServers } : {}),
             overrides: {
                 ...(newApproval ? { approval: newApproval } : {}),
+                ...(newEffort === null ? {} : { reasoning_effort: newEffort }),
                 ...(me.computer && Object.keys(newPolicy).length ? { tool_policy: newPolicy } : {})
             }
         });
@@ -2481,6 +2495,27 @@ export function App() {
                             chatId ? void attempt(api("PATCH", `/chats/${chatId}`, { model: m.id })) : setNewModel(m.id)
                     }))
             },
+            ...(activeModel?.efforts?.length && !settings?.fixed?.reasoning_effort
+                ? [
+                      {
+                          id: "effort",
+                          slash: ["effort"],
+                          group,
+                          title: "Change the reasoning effort…",
+                          icon: "bulb" as const,
+                          hint: effort ? effortName(effort) : "",
+                          words: "thinking level think longer",
+                          list: () =>
+                              activeModel.efforts!.map((level) => ({
+                                  id: level,
+                                  group: "Reasoning effort",
+                                  title: effortName(level),
+                                  on: level === effort || undefined,
+                                  run: () => setEffort(level)
+                              }))
+                      }
+                  ]
+                : []),
             {
                 id: "theme",
                 group,
@@ -4115,6 +4150,23 @@ export function App() {
                                                                                                 }
                                                                                             />
                                                                                         )}
+                                                                                        {mayChange &&
+                                                                                            !settings?.fixed
+                                                                                                ?.reasoning_effort && (
+                                                                                                <EffortButton
+                                                                                                    model={activeModel}
+                                                                                                    wanted={
+                                                                                                        wantedEffort
+                                                                                                    }
+                                                                                                    onChange={setEffort}
+                                                                                                    onSettings={() =>
+                                                                                                        openSettings(
+                                                                                                            "Model and prompt\nReasoning effort",
+                                                                                                            "defaults"
+                                                                                                        )
+                                                                                                    }
+                                                                                                />
+                                                                                            )}
                                                                                         {mayChange && me.computer && (
                                                                                             <AccessButton
                                                                                                 workspace={workspace}

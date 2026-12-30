@@ -185,7 +185,7 @@ put into `SERVER_LEVEL`; `web/src/settingKeys.ts` has the same list with a name 
 | Server: what it is called | `title` `public_title` `titles_linked` |
 | Server: files and the computer | `image_folders` `web_engines` `web_searxng` `undo_mb` `auto_update` `delete_unused_files` `library_summaries` `library_idle` `compress_pictures` `compress_after` `compress_quality` |
 | Server: the rest | `answer_limits` `monitor_log` `monitor_seconds` `energy_price` `energy_currency` `registration` `show_looks` `setting_access` |
-| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
+| User, and each chat | `default_model` `system_prompt` `language` `language_2` `sampling` `reasoning_effort` `ui_mode` `live_html` `openui_prompt` `turn_context` `project_notes` `memory_budget` `send_thoughts` `continue_mode` `suggestions` `summaries` `summary_model` `summary_tokens` `summary_min` `compact` `compact_at` `max_steps` `goal_turns` `goal_minutes` `goal_check` `goal_model` `tool_timeout` `tool_result_limit` `attach_limit` `answer_limit` `undo_files` `approval` |
 | User only | `language_2_models` `load_remote_images` `smart_titles` `recaps` `finish_jobs` `library_shared` `library_size_colours` `library_size_yellow` `library_size_red` `library_token_colours` `library_token_yellow` `library_token_red` `attention_sound` |
 | User, and each workspace | `appearance` |
 
@@ -197,7 +197,7 @@ Tool servers, permissions of tools and plugins are the server's too, in tables o
   when it is let go. `store.may_set` refuses changes with `Fixed`. Administrators are not bound. Hidden means not shown in the settings: the page still gets the value, because it works by it, except for the system
   prompt. A chat still shows under "What the model sees" what the model was told.
 - `GET /api/settings` gives a page `fixed` and `usual` (what everyone has where this user differs, once there is more than one user). `PATCH` with `null` goes back to that. `/api/admin/settings` is what counts for everyone.
-- **Models** (`model_rules`, by key `{name, off}`): `LLM.models` leaves out what is off and puts the names in, and `LLM.stream` refuses a model that is off, so that nothing can get around it. Helpers that name one
+- **Models** (`model_rules`, by key `{name, off, sensitive, efforts}`): `LLM.models` leaves out what is off and puts the names in, and `LLM.stream` refuses a model that is off, so that nothing can get around it. Helpers that name one
   (summaries, check of a goal, judge) take the model of the chat then. A chat that names one gets an error that says so. The name is only for people: requests and exports as JSON have the id. The page looks names up with
   `useNames` (`modelNames.ts`), from `names` in `/api/status`.
 
@@ -241,7 +241,10 @@ A model server only recognises calls of tools it was told of. With tools on dema
 - Strata: the desktop app is read and told through `/api/native` (models on the disk, load, unload), `strata serve` through `/v1/status`, `/v1/load` and `/v1/unload`.
   Its port per model is never used, as that changes with every load. `return_progress` asks for the progress of the prompt. It does not come yet when
   Strata runs several requests at once (0.2.44); its answer then only has the speeds, at the end. A context length cannot be chosen when loading.
-- **The patched Strata** is the user's build (branch `crc`). Only the settings call it "Strata Patched", messages just say Strata. Its API has more: `reasoning.can_disable` at each model (`THINKS`) and the progress of each request when several run (`SLOTS`).
+- **Reasoning effort** (`server/efforts.py`): each model has `efforts`, its levels. They come from `reasoning_options` in the standard list, written as models.dev does (`{"type": "effort", "values": [...]}`, or `toggle`), from `reasoning.can_disable`, or from `allowed_options` of LM Studio.
+  Few servers tell them, so an administrator can write them down (`efforts` in `model_rules`), which counts over what the server tells. The setting `reasoning_effort`, also for one chat, is the level that is wanted. `chosen` makes of it what is sent: that level if the model has it, else high if it has that, else nothing.
+  The page (`web/src/efforts.ts`) and the terminal (`App.effort`) go by the same rule and show the choice only for a model with levels. Titles, summaries and other small questions still ask for `none` where the model can do that. Templates write the level at the start of the prompt, so a change makes the model read the chat again.
+- **The patched Strata** is the user's build (branch `crc`). Only the settings call it "Strata Patched", messages just say Strata. Its API has more: `reasoning.can_disable` and `reasoning_options` at each model (`THINKS`) and the progress of each request when several run (`SLOTS`).
   It does not name itself, so `_tell_apart` goes by `reasoning` at a model or `vramTargetGiB` at an instance, which the original does not have. That shows once a model is loaded; until then it is `unsure`.
   When the patch adds more to the API: a feature in `base.py`, its name in `ADDED`, a line in `extrasOf`.
 

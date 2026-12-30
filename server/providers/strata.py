@@ -3,7 +3,7 @@
 The app lists what is installed, loads and unloads at /api/native, the address its own page uses. A program on this computer may use it too, a
 web page may not. `strata serve` has one model and /v1/load and /v1/unload. Both tell in the answer how far the prompt was read, and timings.
 
-The patched one is the user's own build (branch `crc`), which adds to the API: `reasoning.can_disable` at each model, and the progress of every request
+The patched one is the user's own build (branch `crc`), which adds to the API: `reasoning.can_disable` and `reasoning_options` at each model, and the progress of every request
 when several run at once. It does not say its name, so it is known by what only it has, and that shows once a model is loaded.
 """
 
@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 import httpx2
 
+from .. import efforts
 from .base import LOAD, SLOTS, THINKS, TIMINGS, LLMError, Provider, error_text, numbers
 
 APP = "/api/native"
@@ -89,8 +90,8 @@ class Strata(Provider):
     @staticmethod
     def _can_skip(entry: dict[str, Any]) -> bool:
         """All of its models take "none" as the effort, and nearly all then do not think. Only newer versions tell which do not."""
-        told = entry.get("reasoning")
-        return not (isinstance(told, dict) and told.get("can_disable") is False)
+        told, levels = entry.get("reasoning"), efforts.told(entry)
+        return efforts.NONE in levels or not (levels or isinstance(told, dict) and told.get("can_disable") is False)
 
     async def _serves(self) -> bool:
         return ((await self.look("/health")) or {}).get("service") == "strata"
@@ -138,6 +139,7 @@ class Strata(Provider):
                 "vision": file.get("images") == "yes",
                 "tools": None,
                 "can_skip_thinking": True,
+                "efforts": [],
                 "size": file.get("custom_bytes") or file.get("diskBytes") or None,
                 "quantization": None,
                 "details": None,

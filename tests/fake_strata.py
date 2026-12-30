@@ -29,7 +29,7 @@ def create_fake(
             "context_length": size,
             "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
             "meta": {"label": name, "n_ctx": size} if app else {"n_ctx": size},
-            **({"reasoning": state["reasoning"]} if "reasoning" in state else {}),
+            **{k: state[k] for k in ("reasoning", "reasoning_options") if k in state},
         }
 
     async def models(request: Request):

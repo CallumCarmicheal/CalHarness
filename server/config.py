@@ -328,6 +328,7 @@ DEFAULT_SETTINGS = {
     "language_2": "",  # When the model is more confident in this one.
     "language_2_models": [],  # Those that always take the second.
     "sampling": {},
+    "reasoning_effort": "",  # A level of the model, see efforts.py. Empty: high where the model has it.
     "ui_mode": "auto",
     "live_html": True,  # Tell the model that it can show HTML and SVG of its own.
     "openui_prompt": "compact",
@@ -398,7 +399,7 @@ DEFAULT_SETTINGS = {
     "energy_price": 0.0,  # Per kWh. 0 shows no cost.
     "energy_currency": "",  # Such as EUR. Empty: as the browser's region.
     "setting_access": {},  # What users who are no administrators cannot change: "see" or "hidden", by setting.
-    "model_rules": {},  # By the key of a model: `name` it has here, and `off` when nobody can use it.
+    "model_rules": {},  # By the key of a model: `name` it has here, `off` when nobody can use it, and its `efforts`.
     "load_by": "admins",  # Who loads and unloads models: "admins" or "everyone".
 }
 
@@ -446,6 +447,7 @@ USER_LEVEL = DEFAULT_SETTINGS.keys() - SERVER_LEVEL - {"appearance"}
 # What a chat may set for itself, in `chats.overrides`. The system prompt, the model, visual replies and sampling
 # can differ too, but have columns of their own.
 CHAT_LEVEL = {
+    "reasoning_effort",
     "language",
     "language_2",
     "library_size_colours",

@@ -5,6 +5,7 @@ export const SETTINGS_OF = {
     "Model and prompt": [
         "default_model",
         "system_prompt",
+        "reasoning_effort",
         "language",
         "language_2",
         "language_2_models",
@@ -61,6 +62,7 @@ export const sectionOf = new Map(
 export const nameOfSetting: Record<UserKey, string> = {
     default_model: "Default model",
     system_prompt: "System prompt",
+    reasoning_effort: "Reasoning effort",
     language: "Preferred language",
     language_2: "Second language",
     language_2_models: "Models that always take the second language",

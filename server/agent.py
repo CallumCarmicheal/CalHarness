@@ -15,6 +15,7 @@ from typing import Any
 from . import (
     attachments,
     context,
+    efforts,
     knowledge,
     library,
     media,
@@ -614,6 +615,8 @@ class Agent:
             in ((LIBRARY, "search_items"), (LIBRARY, "view_item"), (Earlier.id, "read_attachment"))
         ]
         body = {"model": model, **sampling_params(settings["sampling"])}
+        if effort := efforts.chosen(known, settings["reasoning_effort"]):
+            body["reasoning_effort"] = effort
         if tools:
             body["tools"] = tools
         return Request(

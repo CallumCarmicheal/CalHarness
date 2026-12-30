@@ -11,6 +11,8 @@ type Access = "change" | "see" | "hidden";
 interface Rule {
     name?: string;
     off?: boolean;
+    /** Levels of its thinking, in place of what the model server tells. */
+    efforts?: string[];
     /** It may see and decide calls that have to do with passwords or keys, for auto-approve. */
     sensitive?: boolean;
 }
@@ -21,7 +23,7 @@ interface Shown {
     mine: Pick<Settings, UserKey>;
     access: Partial<Record<UserKey, "see" | "hidden">>;
     load_by: "admins" | "everyone";
-    models: { key: string; original: string; loaded: boolean | null }[];
+    models: { key: string; original: string; loaded: boolean | null; efforts: string[] }[];
     rules: Record<string, Rule>;
     error: string | null;
 }
@@ -113,7 +115,7 @@ export function AdminSettings({
             ...all.models,
             ...Object.keys(all.rules)
                 .filter((key) => !there.has(key))
-                .map((key) => ({ key, original: key, loaded: null }))
+                .map((key) => ({ key, original: key, loaded: null, efforts: [] as string[] }))
         ];
     }, [all]);
 
@@ -154,6 +156,12 @@ export function AdminSettings({
                     calls that have to do with passwords or keys, and gets to read them. Turn it on for models that run
                     on a computer you trust. Deleting, system settings and the like stay with the user.
                 </p>
+                <p className="hint">
+                    Some models can think for a shorter or longer time. Few model servers tell which levels a model has:
+                    write them down here, such as “none, low, medium, high”, and they can be chosen beside the message
+                    box. “none” is an answer without thinking. A level that the model does not know can make its answers
+                    fail.
+                </p>
                 <Field label="Who loads and unloads models" hint="A model takes memory from everyone.">
                     <select value={all.load_by} onChange={(e) => save({ load_by: e.target.value as Shown["load_by"] })}>
                         <option value="admins">Only administrators</option>
@@ -187,6 +195,43 @@ export function AdminSettings({
                                             onChange={(e) => rule(m.key, { sensitive: e.target.checked })}
                                         />
                                         Allow usage for sensitive queries
+                                    </label>
+                                    <label className="efforts">
+                                        Reasoning levels
+                                        <Input
+                                            aria-label={`Reasoning levels of ${called(m.key)}`}
+                                            placeholder={
+                                                m.efforts.length
+                                                    ? `${m.efforts.join(", ")} (told by the server)`
+                                                    : "None"
+                                            }
+                                            maxLength={200}
+                                            value={own.efforts?.join(", ") ?? ""}
+                                            onSave={(text) =>
+                                                rule(m.key, {
+                                                    efforts: [
+                                                        ...new Set(
+                                                            text
+                                                                .toLowerCase()
+                                                                .split(/[\s,;]+/)
+                                                                .filter(Boolean)
+                                                        )
+                                                    ]
+                                                })
+                                            }
+                                        />
+                                        {!own.efforts?.length && !m.efforts.length && (
+                                            <button
+                                                type="button"
+                                                aria-label={`Usual reasoning levels for ${called(m.key)}`}
+                                                data-tip="none, low, medium, high"
+                                                onClick={() =>
+                                                    rule(m.key, { efforts: ["none", "low", "medium", "high"] })
+                                                }
+                                            >
+                                                Use the usual ones
+                                            </button>
+                                        )}
                                     </label>
                                 </span>
                                 <Input

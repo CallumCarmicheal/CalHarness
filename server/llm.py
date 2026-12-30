@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
+from . import efforts
 from .providers import KINDS, LLMError, Provider, Standard, ThinkSplitter, classify_error, inside
 
 if TYPE_CHECKING:
@@ -101,7 +102,15 @@ class LLM:
         found = await self._ask_models(url)
         self.keys = {m["id"]: m.get("key") or m["id"] for m in found}
         return [
-            {**m, "name": rule.get("name") or m["name"], "original": m["name"], "off": bool(rule.get("off"))}
+            {
+                **m,
+                "name": rule.get("name") or m["name"],
+                "original": m["name"],
+                "off": bool(rule.get("off")),
+                "efforts": (levels := rule.get("efforts") or m["efforts"]),
+                "efforts_told": m["efforts"],
+                "can_skip_thinking": m["can_skip_thinking"] or efforts.NONE in levels,
+            }
             for m in found
             if not (rule := self.rule(m["id"])).get("off") or every
         ]

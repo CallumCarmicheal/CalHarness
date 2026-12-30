@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx2
 
+from .. import efforts
 from .base import AT_USE, LOAD, LOG, THINKS, LLMError, Provider, error_text
 
 LIST = "/api/v1/models"
@@ -30,6 +31,9 @@ class LMStudio(Provider):
         instances = entry.get("loaded_instances") or []
         capabilities = entry.get("capabilities") or {}
         config = instances[0].get("config", {}) if instances else {}
+        # It says "off" for what a request calls "none", and "on" for a model without levels.
+        allowed = (capabilities.get("reasoning") or {}).get("allowed_options") or []
+        levels = efforts.tidy([{"off": efforts.NONE}.get(o, o) for o in allowed if o != "on"])
         return {
             "id": instances[0]["id"] if instances else entry["key"],
             "key": entry["key"],
@@ -51,7 +55,8 @@ class LMStudio(Provider):
             }
             if instances
             else None,
-            "can_skip_thinking": "off" in ((capabilities.get("reasoning") or {}).get("allowed_options") or []),
+            "can_skip_thinking": efforts.NONE in levels,
+            "efforts": levels,
         }
 
     async def load(self, key: str, options: dict[str, Any], beside: bool) -> dict[str, Any]:

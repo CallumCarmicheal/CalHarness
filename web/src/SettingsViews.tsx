@@ -16,6 +16,7 @@ import { useNames } from "./modelNames";
 import { useMe } from "./Users";
 import { Icon } from "./icons";
 import { weight } from "./compress";
+import { effortName, EFFORTS } from "./efforts";
 import { Field, Group, IconButton, Switch } from "./ui";
 import { WebSettings } from "./WebAccess";
 
@@ -318,6 +319,8 @@ const GOAL_CHECK: Record<Settings["goal_check"], string> = {
     checked: "The model, and then it is checked",
     always: "Checked after every turn"
 };
+
+const EFFORT_USUAL = "High, where a model has it";
 
 export const APPROVAL: Record<Settings["approval"], string> = { ask: "Ask me", auto: "Auto-approve" };
 
@@ -842,6 +845,29 @@ export function SettingsGroups({
                             </div>
                         </Mine>
                     )}
+                    <PerChat of="reasoning_effort" level={level} show={(v) => (v ? effortName(v) : EFFORT_USUAL)}>
+                        {(value, save) => (
+                            <Field
+                                label="Reasoning effort"
+                                hint="How long a model thinks before it answers. It counts for models that have this level, and the others use high, or do it their own way. The message box shows the levels of the model at hand. Where the model server does not tell them, an administrator can add them in the admin center, under Models."
+                            >
+                                <select value={value} onChange={(e) => save(e.target.value)}>
+                                    <option value="">{EFFORT_USUAL}</option>
+                                    {[
+                                        ...new Set([
+                                            ...Object.keys(EFFORTS),
+                                            ...models.flatMap((m) => m.efforts ?? []),
+                                            ...(value ? [value] : [])
+                                        ])
+                                    ].map((id) => (
+                                        <option key={id} value={id}>
+                                            {effortName(id)}
+                                        </option>
+                                    ))}
+                                </select>
+                            </Field>
+                        )}
+                    </PerChat>
                     <PerChat of="turn_context" level={level}>
                         {(value, save) => (
                             <Switch

@@ -1985,6 +1985,9 @@ dialog.import-dialog { width: min(1400px, calc(100vw - 40px)); height: min(960px
 .admin-rows.models { max-height: 460px; overflow-y: auto; padding-right: 10px; }
 .admin-rows.models li { grid-template-columns: minmax(0, 1fr) minmax(0, 260px) auto; }
 .admin-rows.models li.off > span { opacity: 0.5; }
+.admin-rows .efforts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; color: var(--muted); font-size: var(--small); }
+.admin-rows .efforts input { flex: 0 1 260px; min-width: 120px; padding: 3px 8px; font-size: inherit; }
+.admin-rows .efforts button { padding: 3px 9px; font-size: inherit; }
 .admin-rows .sensitive { display: flex; align-items: center; gap: 8px; width: fit-content; margin-top: 4px; color: var(--muted); font-size: var(--small); }
 .admin-settings { border-top: 1px solid var(--line); }
 .admin-settings summary { display: flex; align-items: center; gap: 8px; padding: 10px 0; cursor: pointer; list-style: none; }
