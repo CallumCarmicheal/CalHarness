@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -43,12 +43,17 @@ class Refused(store.Invalid):
 
 
 def levels(c: Conn, workspace: str) -> list[str]:
-    """Those that are on. Of one that is off everything is kept, but neither the model nor the lists have it."""
+    """Those that are on. Of one that is off everything is kept, but neither the model nor the lists have it. See also `used`."""
     row = c.execute("SELECT memory_on, memory_levels FROM workspaces WHERE id = ?", (workspace,)).fetchone()
     if not row or not row["memory_on"]:
         return []
     chosen = AT_FIRST if row["memory_levels"] is None else json.loads(row["memory_levels"])
     return [level for level in LEVELS if level in chosen]
+
+
+def switched_on(c: Conn, workspace: str) -> bool:
+    row = c.execute("SELECT memory_on FROM workspaces WHERE id = ?", (workspace,)).fetchone()
+    return bool(row and row["memory_on"])
 
 
 def checked_levels(value: Any) -> str:
@@ -63,31 +68,59 @@ class Place:
     id: str
     name: str
     change: bool = True  # Whether the user at hand may change what is remembered there.
+    inherit: bool = True  # Off: it and all that is in it know nothing of what is above.
+    contribute: bool = True  # Off: the model may read what is above, but writes nothing there.
+
+    @property
+    def apart(self) -> bool:
+        """Such a place remembers for itself, also when its level is off: else there would be nowhere to save."""
+        return not (self.inherit and self.contribute)
 
     @property
     def title(self) -> str:
         return "This chat" if self.kind == "chat" else f"{self.kind.capitalize()} “{self.name}”"
 
 
-def places(c: Conn, chat: dict[str, Any], who: users.Who | None) -> list[Place]:
-    """Where the memories of a chat come from, the widest first. Only levels that are on, and only what the user at hand may see."""
-    on, access = levels(c, chat["workspace_id"]), users.Access(c, who)
-    out = []
-    if chat.get("temporary") != "chat":  # Such a chat is to leave nothing behind, and starts without knowing anything.
-        whole = access.workspace(chat["workspace_id"])
-        if whole and "workspace" in on:
-            name = access.workspaces[chat["workspace_id"]]["name"]
-            out.append(Place("workspace", chat["workspace_id"], name, whole >= users.FULL))
-        if whole and "mount" in on and chat["mount_id"]:
-            row = c.execute("SELECT name FROM mounts WHERE id = ?", (chat["mount_id"],)).fetchone()
-            out += [Place("mount", chat["mount_id"], row["name"], whole >= users.FULL)] if row else []
-        if "folder" in on:
-            for f in reversed(store.folders_above(c, chat["folder_id"])):
-                if may := access.folder(f["id"]):
-                    out.append(Place("folder", f["id"], f["name"], may >= users.FULL))
-    if "chat" in on:
-        out.append(Place("chat", chat["id"], chat["title"]))
+def place(kind: str, row: Any, change: bool = True) -> Place:
+    """`row` is that of a mount, a folder or a chat."""
+    switches = (bool(row[key]) for key in store.MEMORY_SWITCHES)
+    return Place(kind, row["id"], row["title" if kind == "chat" else "name"], change, *switches)
+
+
+def used(c: Conn, workspace: str, among: list[Place]) -> list[Place]:
+    """Those whose memories count: of a level that is on, or of a place that keeps to itself."""
+    on = levels(c, workspace)
+    return [p for p in among if p.kind in on or p.apart] if switched_on(c, workspace) else []
+
+
+def reach(chain: list[Place]) -> list[Place]:
+    """What of a chain, the widest first, its last place gets. What it may only read is marked as such."""
+    out, write = [], True
+    for p in reversed(chain):
+        out.insert(0, p if write else replace(p, change=False))
+        if not p.inherit:
+            break
+        write = write and p.contribute
     return out
+
+
+def places(c: Conn, chat: dict[str, Any], who: users.Who | None) -> list[Place]:
+    """Where the memories of a chat come from, the widest first. Only what counts there, and only what the user at hand may see."""
+    access, workspace = users.Access(c, who), chat["workspace_id"]
+    chain, seen = [], {chat["id"]}
+    if chat.get("temporary") != "chat":  # Such a chat is to leave nothing behind, and starts without knowing anything.
+        whole = access.workspace(workspace)
+        if whole:
+            seen |= {workspace, chat["mount_id"]}
+            chain.append(Place("workspace", workspace, access.workspaces[workspace]["name"], whole >= users.FULL))
+        if row := c.execute("SELECT * FROM mounts WHERE id = ?", (chat["mount_id"],)).fetchone():
+            chain.append(place("mount", row, whole >= users.FULL))
+        for f in reversed(store.folders_above(c, chat["folder_id"])):
+            may = access.folder(f["id"])
+            seen |= {f["id"]} if may else set()
+            chain.append(place("folder", f, may >= users.FULL))
+    # A place that this user may not see still cuts off what is above it.
+    return used(c, workspace, [p for p in reach([*chain, place("chat", chat)]) if p.id in seen])
 
 
 # --- reading and writing --------------------------------------------------
@@ -117,7 +150,7 @@ def shown(c: Conn, place: Place) -> list[dict[str, Any]]:
 def of_chat(c: Conn, chat_id: str) -> list[dict[str, Any]]:
     """Its own ones, for the page of the chat."""
     chat = store.get_chat(c, chat_id)
-    return shown(c, Place("chat", chat_id, "")) if "chat" in levels(c, chat["workspace_id"]) else []
+    return [m for p in used(c, chat["workspace_id"], [place("chat", chat)]) for m in shown(c, p)]
 
 
 def headline(text: str) -> str:
@@ -433,7 +466,7 @@ class Memories:
             raise Refused(f"level must be one of: {', '.join(names)}." if names else "Memories are switched off here.")
         place, m = find(c, there, call.args.get("name") or call.args.get("number"))
         if not place.change:
-            raise Refused("The user may read this memory, but not change it.")
+            raise Refused("This memory can be read here, but not changed.")
         return place, m
 
     async def ask(self, call: Call) -> Ask | None:

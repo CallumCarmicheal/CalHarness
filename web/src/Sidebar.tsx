@@ -110,7 +110,7 @@ export function Sidebar({
         home: () => void;
         make: () => void;
         settings: () => void;
-        /** Of a mount or a folder. */
+        /** Of a mount, a folder or a chat. */
         properties: (id: string) => void;
         memories: (at?: MemoryPlace) => void;
         /** To choose a folder of this computer. */
@@ -423,6 +423,15 @@ export function Sidebar({
                     { label: "Export as JSON or ZIP…", icon: "save", onSelect: () => onExport(chat, "json") },
                     ...(atLeast(chat.level, "full")
                         ? [
+                              ...(chat.temporary
+                                  ? []
+                                  : [
+                                        {
+                                            label: "Properties",
+                                            icon: "gear" as const,
+                                            onSelect: () => places.properties(chat.id)
+                                        }
+                                    ]),
                               "line" as const,
                               { label: "Delete", icon: "trash" as const, danger: true, onSelect: () => onDelete(chat) }
                           ]

@@ -89,15 +89,26 @@ class LibraryApi:
                 "folders": folders,
                 "knowledge": knowledge.bases(c),
                 "shared": bool(c.shared),
+                "files": library.files_of(c),
             }
 
+        def sizes(files):
+            return {id: library.on_disk(self.folder, self.media_dir, of) for id, of in files.items()}
+
         told = await self._on(request, read)
+        disk = await asyncio.to_thread(sizes, told.pop("files"))
         smaller = await asyncio.to_thread(media.compressed, self.media_dir)
         return JSONResponse(
             {
                 **told,
                 "items": [
-                    {**i, "compressed": True} if i["url"] and i["url"].removeprefix("/api/media/") in smaller else i
+                    {
+                        **i,
+                        "disk": disk.get(i["id"], 0),
+                        **(
+                            {"compressed": True} if i["url"] and i["url"].removeprefix("/api/media/") in smaller else {}
+                        ),
+                    }
                     for i in told["items"]
                 ],
             }

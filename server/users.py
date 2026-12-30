@@ -401,7 +401,7 @@ class Access:
             else:
                 row["knowledge_off"] = json.loads(w["knowledge_off"] or "[]")
             row["memory_levels"] = [] if row["locked"] else self._memory_levels(w)
-            del row["memory_on"]
+            row["memory_on"] = bool(w["memory_on"]) and not row["locked"]
             if row["locked"]:
                 row["system_prompt"], row["defaults"] = None, {}
             else:
@@ -428,6 +428,7 @@ class Access:
                 if level < FULL:
                     row["system_prompt"], row["defaults"] = None, {}
                 for place in (*row["mounts"], *row["folders"]):
+                    place.update({key: bool(place[key]) for key in store.MEMORY_SWITCHES})
                     if (self.folder(place["id"]) if "level" in place else level) < FULL:
                         place["system_prompt"] = None
             out.append(row)

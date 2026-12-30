@@ -205,6 +205,31 @@ def listed(c: Conn, folder: str = "") -> list[dict[str, Any]]:
     return sorted(items, key=lambda i: key(i["path"]))
 
 
+def files_of(c: Conn) -> dict[str, list[tuple[str, str | None]]]:
+    """All versions of each item, as their id and the picture they are, if they are one."""
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    for r in c.execute(
+        "SELECT v.item_id, v.id, v.media FROM library_versions v JOIN library_items i ON i.id = v.item_id WHERE on_shelf(i.workspace_id)"
+    ):
+        out.setdefault(r["item_id"], []).append((r["id"], r["media"]))
+    return out
+
+
+def on_disk(folder: Path, media_dir: Path, files: list[tuple[str, str | None]]) -> int:
+    """The bytes that these versions take on the drive, as they lie there: texts are compressed, pictures may be."""
+    total, pictures = 0, set()
+    for version, name in files:
+        try:
+            if not name:
+                total += file_of(folder, version).stat().st_size
+            elif name not in pictures and (there := media.find(media_dir, name)):
+                pictures.add(name)
+                total += there[0].stat().st_size
+        except OSError:
+            pass  # Gone since. It is listed under "Clean up".
+    return total
+
+
 def folders(c: Conn) -> list[str]:
     """All of them, also the empty ones."""
     out = {
@@ -758,8 +783,42 @@ def made_of(c: Conn, chat_id: str, urls: list[str]) -> dict[str, dict[str, Any]]
     return {f"/api/media/{r['media']}": json.loads(r["made"]) for r in rows}
 
 
+def _filled(c: Conn, template: str, chat: dict[str, Any]) -> str:
+    """The folder that `template` means for a chat. What there is nothing for, such as the mount of a chat in none, is left out."""
+    mount = c.execute("SELECT name FROM mounts WHERE id = ?", (chat["mount_id"],)).fetchone()
+    names = {
+        "chat": plain(chat["title"])[:60],
+        "slug": chat["id"][:6],
+        "mount": plain(mount["name"]) if mount else "",
+        "folder": "/".join(plain(f["name"]) for f in reversed(store.folders_above(c, chat["folder_id"]))),
+    }
+    path = re.sub(r"\{(\w+)\}", lambda m: names.get(m[1].lower(), m[0]), template)
+    return "/".join(part.strip(" -_") for part in path.replace("\\", "/").split("/"))
+
+
+def made_in(c: Conn, chat_id: str, extra: dict[str, Any]) -> tuple[str, str]:
+    """The folder for a picture that a plugin made, and the chat it is kept for. A chat stays with its folder, also when either gets another name."""
+    plugin = extra.get("plugin") or "generated"
+    chat = store.get_chat(c, chat_id)
+    chat = store.get_chat(c, chat["parent_id"]) if chat["parent_id"] else chat  # Those of a sub-agent stand with them.
+    if not (template := extra.get("folder")):
+        return plugin.capitalize(), chat["id"]
+    row = c.execute(
+        "SELECT place FROM made_folders WHERE chat_id = ? AND plugin = ? AND template = ?",
+        (chat["id"], plugin, template),
+    ).fetchone()
+    if row and (there := place(c, row["place"])):
+        return there, chat["id"]
+    try:
+        path = may(c, clean_path(_filled(c, template, chat)))
+        clean_path(f"{path}/{'x' * 210}")  # The name of a picture still has to fit.
+    except Invalid:
+        return plugin.capitalize(), chat["id"]
+    return path, chat["id"]
+
+
 def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[str, Any], prompt: str = "") -> None:
-    """Pictures that a plugin made go in a folder of the Library with the name of the plugin. A model describes them later from what it sees:
+    """Pictures that a plugin made go in a folder of the Library, see `made_in`. A model describes them later from what it sees:
     the prompt is what was wanted, and stays with the facts."""
     if store.get_chat(c, chat_id)["temporary"]:
         return
@@ -767,15 +826,22 @@ def file_made(c: Conn, folder: Path, media_dir: Path, chat_id: str, extra: dict[
         for url in extra["images"]:
             name_, there = url.removeprefix("/api/media/"), media.find(media_dir, url.removeprefix("/api/media/"))
             if there and not _with_picture(c, name_):
+                inside, whose = made_in(c, chat_id, extra)
                 name = (plain(extra.get("label")) or "Picture") + (" (not finished)" if extra.get("partial") else "")
                 item = add(
                     c,
                     folder,
-                    f"{(extra.get('plugin') or 'generated').capitalize()}/{name}{PurePosixPath(name_).suffix}",
+                    f"{inside}/{name}{PurePosixPath(name_).suffix}",
                     media=name_,
                     size=there[0].stat().st_size,
                     chat_id=chat_id,
                 )
+                if extra.get("folder"):
+                    at = place_ids(c)[str(PurePosixPath(item["path"]).parent).lower()]
+                    c.execute(
+                        "INSERT OR REPLACE INTO made_folders(chat_id, plugin, template, place) VALUES (?, ?, ?, ?)",
+                        (whose, extra["plugin"], extra["folder"], at),
+                    )
                 # One that was stopped halfway is not worth describing.
                 c.execute(
                     "UPDATE library_items SET made = ?, summary_of = ? WHERE id = ?",

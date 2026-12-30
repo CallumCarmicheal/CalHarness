@@ -19,7 +19,7 @@ def chat(client):
     return client.new_chat()
 
 
-def call(client, chat, name, **args):
+def call(client, chat, name, /, **args):
     client.send(chat, asks(name, **args))
     return next(p for p in path_of(client.state(chat))[-1]["parts"] if p["type"] == "tool")
 

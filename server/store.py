@@ -14,7 +14,10 @@ from . import project, prompt, tags
 from .config import CHAT_LEVEL, DEFAULT_SETTINGS, USER_LEVEL
 
 Conn = sqlite3.Connection
-CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers", "overrides"}
+MEMORY_SWITCHES = ("memory_inherit", "memory_contribute")  # Of a mount, a folder and a chat, see memories.py.
+CHAT_FIELDS = {"title", "system_prompt", "model", "ui_mode", "sampling", "pinned", "servers", "overrides"} | {
+    *MEMORY_SWITCHES
+}
 JSON_FIELDS = {"parts", "usage", "form_state", "undo", "extras", "suggestions", "compact", "plan"}
 
 
@@ -268,6 +271,7 @@ def _chat(row: sqlite3.Row) -> dict[str, Any]:
         chat["overrides"]["tool_policy"] = {server: dict.fromkeys(tools, "deny") for server, tools in old.items()}
     chat["pinned"] = bool(chat["pinned"])
     chat["title_auto"] = bool(chat["title_auto"])
+    chat.update({key: bool(chat[key]) for key in MEMORY_SWITCHES})
     chat["servers"] = json.loads(chat["servers"]) if chat["servers"] else None
     chat["goal"] = json.loads(chat["goal"]) if chat["goal"] else None
     chat["rewrite"] = json.loads(chat["rewrite"]) if chat["rewrite"] else None
@@ -335,6 +339,9 @@ def update_chat(c: Conn, chat_id: str, fields: dict[str, Any]) -> dict[str, Any]
             value = None if value is None else _dump(value)
         elif key == "pinned":
             value = int(bool(value))
+        elif key in MEMORY_SWITCHES:
+            if not isinstance(value, bool):
+                raise Invalid(f"{key} must be true or false")
         elif key == "title":
             value = str(value).strip()
             if not value:
@@ -996,7 +1003,10 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
     chat = create_chat(
         c,
         title=title,
-        **{k: source[k] for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides")},
+        **{
+            k: source[k]
+            for k in ("system_prompt", "model", "ui_mode", "sampling", "servers", "overrides", *MEMORY_SWITCHES)
+        },
     )
     # It goes on where that one was, and the start of its prompt may hold the day it began.
     c.execute(

@@ -107,6 +107,10 @@ The icon and a dialog (`ImportDialog.tsx`) are there: files are dropped, pasted 
 ### 8c2. Preferred language (built on 30 Dec 2026, see "The language" in ARCHITECTURE.md)
 - [ ] When the user writes in the second language and the model knows the first, it still answers in the first. If that is not liked, the words are in `server/language.py`.
 
+### Smart titles: how much of the chat they see (asked for on 30 Dec 2026, to review)
+Wished for: the first message, the first reply, and the last two messages, so the last of the user and the last reply. `titles.ask_about` gives exactly these four already, each up to 2,400 characters, when a title is regenerated or comes later. The automatic title right after a reply reads the chat as it is in the cache, and is only made in the first six messages.
+- [ ] To review with the user: the balance between knowing what the chat is about and being quick. Whether the two messages before the last ones belong in it, whether 2,400 characters is right for each part, and whether a long chat that has moved on should get a new title by itself. Try it on made-up chats with the real model, and compare titles, tokens and seconds.
+
 ### 8d. A model for each system (asked for on 26 Dec 2026)
 - [ ] **A better judge for auto-approve** (asked for on 28 Dec 2026, after `[Destructive or Unwanted Actions]` of Claude Code stopped a dangerous test). First read online how other harnesses do it now: their categories, prompts and what they look at, on top of the comparison in AUTO-APPROVE.md. Then:
   - A category in front of each reason, such as "Destructive", "Beyond the request", "Private data", "Changes the system", "Runs unknown code", in the question, the log and the case.
@@ -277,6 +281,13 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 ### A quicker test suite (asked for on 29 Dec 2026)
 - [ ] The 11 groups run at once but are split by the size of the files: on 29 Dec 2026 the quickest took 2 minutes and the slowest 9 and a half. Split them by how long each file took the last time, and cut the longest files in two. Memory was at 87 %, so more groups at once is not the way.
 
+### The order of the queue of pictures (asked for on 30 Dec 2026)
+So the user can change at will when, or in which order, pictures are made.
+- [ ] First look it up: whether Forge's API can move, hold or take out a waiting picture, in its source and online, also for what extensions add, such as a scheduler. Today every picture is sent to Forge at once and waits there, and one that is stopped while it waits is only stopped once its turn comes.
+- [ ] If it cannot: CalHarness keeps the queue itself and sends the next picture only when the one before is done. Then the order is ours, and a waiting picture can be taken out at once. To look out for: the short gap between two pictures, a queue that lasts over a restart, several users, and pictures that someone started in Forge itself.
+- [ ] **An optional extension of our own for Forge** (decided by the user on 30 Dec 2026): it adds addresses to its API that move, hold and take out what waits, also for pictures started in Forge itself. CalHarness notices by itself whether it is there, as it tells Strata from LM Studio, and then offers more. Without it everything works as today. Keeping it working with new versions of Forge is no reason against it.
+- [ ] In "Generated": drag a waiting line, "Make this one next" and "To the end" in its menu, and pausing the queue. The same in the terminal, by key and by mouse.
+
 ### Tries with the real Forge
 - [ ] `scripts/dev/try_forge.py` uses the helpers of the tests, whose guard now keeps it from the real Forge. Start the app without them, as `readme_live.py` does. The guard stays as it is.
 
@@ -341,6 +352,21 @@ The repository will be https://github.com/CallumCarmicheal/CalHarness.git. The v
 - [ ] Releases have to be made on GitHub first: `publish.bat` makes the zip, and the version in `web/package.json` has to go up each time, as versions are compared.
 - [ ] Tests use a stand-in for GitHub, never the real one.
 - [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
+
+### The list of chats: wider, and "Go into" (asked for on 30 Dec 2026)
+For places several folders deep, where the names have no room left.
+- [ ] Drag the right edge of the left panel to make it wider. **Its least width is that of today.** The width is remembered in the browser, a double click gives today's back, and it works with the keyboard. On a phone it stays as it is.
+- [ ] **"Go into"** in the menu of a folder and a mount: the list shows it as the top level, with what is in it from the left edge on. A line at the top says where one is and leads back, one level up or all the way. A new chat and a new folder made there go into it. A chat opened from elsewhere, such as from the search, leads out of it.
+- [ ] The same "Go into" in the terminal, by key and by mouse.
+
+### "Lock": the whole app for this user, at once (asked for on 30 Dec 2026, next after the sizes in the Library)
+Like locking a workspace, but for the session: a locked screen with the name of the user and the box for their password.
+- [ ] "Lock" in the menu of the user at the bottom left, with a key, and in the terminal.
+- [ ] **All tabs of the session lock together, and one password unlocks them all.** Each stays on the chat and page it was on, with what was typed, and nothing is loaded anew.
+- [ ] The server holds it, not the page: while it is locked, every request of that session is refused except unlocking and signing out, also the live updates, pictures and files. What is on the page is taken away, not only covered. A reload or a new tab shows the locked screen as well.
+- [ ] Replies, pictures and tasks go on while it is locked. Nothing of them is shown, also not in notices of the system, apart from that something is waiting.
+- [ ] Other devices of the same user are sessions of their own and stay open. A user without a password sets one first, as there would be nothing to ask for. Wrong passwords wait longer each time, as at signing in. `CALHARNESS_AUTO_LOGIN` does not open it.
+- [ ] Locked workspaces stay locked after it, with their own password. Later perhaps: by itself after some minutes without anyone there.
 
 ### 8zw. The workspace window with a sidebar, like the settings (asked for on 28 Dec 2026)
 "Workspace" (`Workspaces.tsx`) is one long dialog: name, folders, system prompt, usual settings, Library and Knowledge Bases, and deleting.

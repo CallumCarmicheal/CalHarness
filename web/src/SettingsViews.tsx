@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { extrasOf, useAnswer, useServer } from "./server";
 import { chime, setNotice, wantsNotice } from "./attention";
 import { api } from "./api";
@@ -172,6 +172,57 @@ function Mine<K extends AppKey>({
             <Everyone of={key} settings={settings} show={show} onSave={onSave} />
         </div>
     );
+}
+
+/** From where on sizes and tokens in the Library are yellow and red. */
+function LibraryColours({ settings, onSave }: { settings: Settings; onSave: Level["onSave"] }) {
+    const kinds = [
+        {
+            on: "library_size_colours",
+            label: "Colour large sizes in the Library",
+            hint: "The space that folders and files take on the drive. Off shows them all in grey.",
+            unit: "GB",
+            most: 100_000,
+            least: 1,
+            limits: ["library_size_yellow", "library_size_red"]
+        },
+        {
+            on: "library_token_colours",
+            label: "Colour large numbers of tokens in the Library",
+            hint: "An estimate of what a model would read. Off shows them all in grey.",
+            unit: "tokens",
+            most: 1_000_000_000,
+            least: 1000,
+            limits: ["library_token_yellow", "library_token_red"]
+        }
+    ] as const;
+
+    return kinds.map((k) => (
+        <Fragment key={k.on}>
+            <Mine of={k.on} settings={settings} onSave={onSave}>
+                <Switch
+                    label={k.label}
+                    hint={k.hint}
+                    checked={settings[k.on]}
+                    onChange={(v) => onSave({ [k.on]: v })}
+                />
+            </Mine>
+            {settings[k.on] &&
+                k.limits.map((key, n) => (
+                    <Mine key={key} of={key} settings={settings} onSave={onSave} show={(v) => v.toLocaleString()}>
+                        <Field label={`${n ? "Red" : "Yellow"} from this many ${k.unit}`}>
+                            <NumberBox
+                                min={k.least}
+                                max={k.most}
+                                whole
+                                value={settings[key]}
+                                onSave={(v) => onSave({ [key]: v! })}
+                            />
+                        </Field>
+                    </Mine>
+                ))}
+        </Fragment>
+    ));
 }
 
 /** A setting that a chat may change. Shows which level counts, and the way back. */
@@ -1221,6 +1272,7 @@ export function SettingsGroups({
                             />
                         </Field>
                     )}
+                    {app && <LibraryColours settings={settings} onSave={onSave} />}
                 </Group>
             )}
             {chats && has("Goals") && (

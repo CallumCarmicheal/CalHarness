@@ -147,6 +147,38 @@ def tree(place: dict[str, Any] | None, chats: list[dict[str, Any]], folded: set[
     return out
 
 
+def memory_switches(
+    it: dict[str, Any], kind: str, no: str, save: Callable[[str], Callable[[Any], Any]]
+) -> list[dict[str, Any]]:
+    """Whether a mount, a folder or a chat gets the memories above it, and may add to them. As MemorySwitches in Properties.tsx."""
+    all_ = "This chat" if kind == "chat" else f"This {kind} and everything in it"
+    inherit, contribute = it.get("memory_inherit", True), it.get("memory_contribute", True)
+    return [
+        {
+            "kind": "switch",
+            "name": "memory_inherit",
+            "label": "Inherit memories",
+            "value": inherit,
+            "off": no,
+            "save": save("memory_inherit"),
+            "hint": f"{all_} also gets what is remembered above it, up to the workspace."
+            if inherit
+            else f"{all_} keeps to itself: it knows nothing of what is remembered above it.",
+        },
+        {
+            "kind": "switch",
+            "name": "memory_contribute",
+            "label": "Contribute memories",
+            "value": inherit and contribute,
+            "off": no or ("" if inherit else "Nothing is saved above it while it does not inherit."),
+            "save": save("memory_contribute"),
+            "hint": "The model may also save, change and forget what is remembered above it."
+            if inherit and contribute
+            else "The model reads what is remembered above it, and saves only here.",
+        },
+    ]
+
+
 class PlacePage(Form):
     """A mount or a folder, with what counts for the chats in it."""
 
@@ -272,6 +304,7 @@ class PlacePage(Form):
                     **({"reset": lambda: app.placed("PATCH", path, {"system_prompt": None})} if own else {}),
                 }
             )
+            out += memory_switches(it, "mount" if mount else "folder", no, save)
         out += [
             {
                 "kind": "button",

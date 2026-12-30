@@ -149,6 +149,10 @@ RANGES = {
     "answer_limit": (0, 86_400),
     "undo_mb": (1, 1000),
     "library_idle": (1, 1440),
+    "library_size_yellow": (1, 100_000),
+    "library_size_red": (1, 100_000),
+    "library_token_yellow": (1000, 1_000_000_000),
+    "library_token_red": (1000, 1_000_000_000),
     "compress_after": (1, 8760),
     "compress_quality": (60, 100),
 }
@@ -1634,9 +1638,10 @@ class Api:
             number = int(number) if number.isdecimal() and len(number) < 9 else 0
 
         def work(c):
-            if "chat" not in memories.levels(c, store.get_chat(c, chat_id)["workspace_id"]):
+            chat = store.get_chat(c, chat_id)
+            place = memories.place("chat", chat)
+            if not memories.used(c, chat["workspace_id"], [place]):
                 raise store.Invalid("Memories of chats are switched off in this workspace")
-            place = memories.Place("chat", chat_id, "")
             if number is None:
                 memories.add(c, place, text)
             elif request.method == "DELETE":

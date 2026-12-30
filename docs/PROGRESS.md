@@ -319,3 +319,7 @@
 - [x] The prompt of an attached picture (30 Dec 2026): a mark on the picture gives it to the model, off at first, and "Has its prompt" in the list of the Library. Read right from one real file of Forge Neo; what the model
   does with it was only tried with the fake one.
 - [x] "Generated" (30 Dec 2026): the picture being made in a large frame, the queue as slim lines, "View all" at the top, and a queue of more than 60 no longer hides the rest. Suggested messages can be selected as text. Tried with the stand-in for Forge.
+- [x] A mount, a folder or a chat can keep its memories to itself (30 Dec 2026, migration 057): "Inherit" and "Contribute" in its Properties, which chats have now too, and in the terminal. Only tried with the fake model.
+- [x] Pictures of Forge go in a folder of their chat in the Library (30 Dec 2026, migration 058): the setting "Library folder", at first `Forge/{chat}-{slug}`, also with `{mount}` and `{folder}`. Earlier pictures stay where they are. Only tried with the stand-in for Forge.
+- [x] The Library says what folders and files take on the drive (30 Dec 2026), beside the tokens, also in the terminal. Both are grey until the limits of the user, 5 and 10 GB and 2 and 10 million tokens at first,
+  which are under Settings › Files and can be turned off. In “Generated” the buttons at the top stay while it scrolls.

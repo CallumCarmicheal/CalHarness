@@ -387,6 +387,14 @@ def _free(c: Conn, workspace: str, name: Any, but: str = "") -> str:
     return next(n for i in range(1, 1000) if (n := name if i == 1 else f"{name} {i}").lower() not in taken)
 
 
+def _switch_memories(c: Conn, table: str, id: str, body: dict[str, Any]) -> None:
+    for key in store.MEMORY_SWITCHES:
+        if key in body:
+            if not isinstance(body[key], bool):
+                raise Invalid(f"{key} must be true or false")
+            c.execute(f"UPDATE {table} SET {key} = ? WHERE id = ?", (body[key], id))
+
+
 def change_mount(c: Conn, id: str, body: dict[str, Any]) -> None:
     now = _get(c, "mounts", id)
     if "name" in body:
@@ -395,6 +403,7 @@ def change_mount(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE mounts SET access = ? WHERE id = ?", (flags(body["access"]), id))
     if "system_prompt" in body:
         c.execute("UPDATE mounts SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
+    _switch_memories(c, "mounts", id, body)
 
 
 def unmount(c: Conn, id: str) -> None:
@@ -454,6 +463,7 @@ def change_folder(c: Conn, id: str, body: dict[str, Any]) -> None:
         c.execute("UPDATE folders SET name = ? WHERE id = ?", (_name(body["name"]), id))
     if "system_prompt" in body:
         c.execute("UPDATE folders SET system_prompt = ? WHERE id = ?", (_prompt(body["system_prompt"]), id))
+    _switch_memories(c, "folders", id, body)
     if "access" in body:
         if body["access"] is not None and not now["mount_id"]:
             raise Invalid("Only a folder in a mount can give access to it")

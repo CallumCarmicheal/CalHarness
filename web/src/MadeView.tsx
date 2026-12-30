@@ -134,7 +134,7 @@ export function MadeView({
     );
 
     return (
-        <div className="page">
+        <div className="page made-page">
             <div className="made-head">
                 <div
                     className="slide"

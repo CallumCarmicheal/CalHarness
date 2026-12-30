@@ -18,7 +18,16 @@ export const SETTINGS_OF = {
     "Thinking and tool calls": ["summaries", "summary_model", "summary_min", "summary_tokens"],
     "Approval of tool calls": ["approval"],
     "When it needs you": ["attention_sound", "answer_limit"],
-    Files: ["undo_files", "library_shared"],
+    Files: [
+        "undo_files",
+        "library_shared",
+        "library_size_colours",
+        "library_size_yellow",
+        "library_size_red",
+        "library_token_colours",
+        "library_token_yellow",
+        "library_token_red"
+    ],
     Goals: ["goal_check", "goal_model", "goal_turns", "goal_minutes"],
     Limits: ["max_steps", "tool_timeout", "tool_result_limit"]
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
@@ -33,6 +42,12 @@ export const NOT_IN_CHATS = [
     "smart_titles",
     "attention_sound",
     "library_shared",
+    "library_size_colours",
+    "library_size_yellow",
+    "library_size_red",
+    "library_token_colours",
+    "library_token_yellow",
+    "library_token_red",
     "language_2_models"
 ] as const satisfies readonly UserKey[];
 
@@ -75,6 +90,12 @@ export const nameOfSetting: Record<UserKey, string> = {
     answer_limit: "Seconds a tool waits for an answer",
     undo_files: "Undo changes of files",
     library_shared: "The model in “All workspaces”",
+    library_size_colours: "Library: colours for sizes on the drive",
+    library_size_yellow: "Library: yellow from this many GB",
+    library_size_red: "Library: red from this many GB",
+    library_token_colours: "Library: colours for tokens",
+    library_token_yellow: "Library: yellow from this many tokens",
+    library_token_red: "Library: red from this many tokens",
     goal_check: "Who says that a goal is reached",
     goal_model: "Model that checks a goal",
     goal_turns: "Turns until a goal stops",

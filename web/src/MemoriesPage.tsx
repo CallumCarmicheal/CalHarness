@@ -26,6 +26,10 @@ interface Place {
     on: boolean;
     /** Whether this user may change them. */
     change: boolean;
+    /** Off: it gets nothing from above. */
+    inherit: boolean;
+    /** Off: the model may read what is above, and saves nothing there. */
+    contribute: boolean;
     /** Also while the level is off, when `memories` is empty. */
     count: number;
     tokens: number;
@@ -138,6 +142,7 @@ export function MemoriesPage({
     workspace,
     chat,
     start,
+    inherits,
     onSwitched,
     onChats,
     onClose
@@ -146,6 +151,8 @@ export function MemoriesPage({
     /** The one that is open behind this page. */
     chat: string | null;
     start: MemoryPlace | null;
+    /** How the switches of that chat stand. Another value reads everything again, as another workspace does. */
+    inherits: string;
     /** A level was turned on or off. */
     onSwitched: (all: Workspace[]) => void;
     onChats?: () => void;
@@ -179,17 +186,21 @@ export function MemoriesPage({
         return () => {
             gone = true;
         };
-    }, [base, chat]);
+    }, [base, chat, inherits, workspace]);
 
     const places = useMemo(() => all?.places ?? [], [all]);
     const here = places.find((p) => p.id === at) ?? places[0];
 
-    /** From the workspace down to the chosen place. */
+    /** Down to the chosen place, from the workspace or the nearest place that inherits nothing. */
     const chain = useMemo(() => {
         const out: Place[] = [];
 
         for (let p = here; p && !out.includes(p); p = places.find((x) => x.id === p!.parent)!) {
             out.unshift(p);
+
+            if (!p.inherit) {
+                break;
+            }
         }
 
         return out;
@@ -401,6 +412,8 @@ export function MemoriesPage({
     const over = !!all && used > all.budget;
     const hits = words.length ? places.flatMap((p) => p.memories).filter(fits) : null;
     const higher = chain.slice(0, -1).flatMap((p) => p.memories);
+    const cut = chain[0]?.inherit === false ? chain[0] : null;
+    const reads = cut ? null : chain.findLast((p) => !p.contribute);
     const canTell = places.some((p) => p.on && p.change);
 
     return (
@@ -548,6 +561,14 @@ export function MemoriesPage({
                                         <span>{nameOf(here)}</span>
                                         <small>{LEVELS[here.kind].about}</small>
                                     </h3>
+                                    {(cut || reads) && (
+                                        <p className="hint">
+                                            {cut
+                                                ? `${nameOf(cut)} inherits nothing, so what is remembered above it is not used here.`
+                                                : `The model saves nothing above ${reads === here ? "this" : nameOf(reads!)}, and only reads it.`}
+                                            {" Change it in the properties."}
+                                        </p>
+                                    )}
                                     {here.on ? (
                                         <>
                                             <div className="budget" data-over={over}>

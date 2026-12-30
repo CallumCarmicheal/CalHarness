@@ -1,3 +1,4 @@
+import { weightOf as size } from "./tokens";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
 import { Input } from "./fields";
@@ -36,14 +37,6 @@ interface Overview {
     users: User[];
     storage: { database: number; pictures: number; library: number };
 }
-
-const size = (bytes: number) => {
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    const at = bytes < 1 ? 0 : Math.min(4, Math.floor(Math.log2(bytes) / 10));
-    const n = bytes / 1024 ** at;
-
-    return `${n.toLocaleString(undefined, { maximumFractionDigits: at > 1 && n < 100 ? 1 : 0 })} ${units[at]}`;
-};
 
 const sumOf = (s: Sizes) => s.chats + s.library + s.pictures;
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;

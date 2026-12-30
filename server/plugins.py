@@ -1186,6 +1186,8 @@ class Plugins:
             **({"from": given} if given else {}),  # The pictures it is made from.
             **({"press": pressed} if pressed else {}),  # Those with the same one were started together.
             **({"source": source} if source else {}),  # The component that asked for it.
+            # Where in the Library it goes. Kept with it, as a temporary chat gets there later.
+            **({"folder": to} if isinstance(to := job.settings.get("library_folder"), str) and to.strip() else {}),
             "again": {
                 "action": action,
                 "job": job.action,

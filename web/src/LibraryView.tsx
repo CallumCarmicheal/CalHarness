@@ -1,6 +1,6 @@
 import { useUnsaved } from "./restarts";
-import { roughly, shareOf, tokensOf } from "./tokens";
-import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { roughly, shareOf, tokensOf, weightOf } from "./tokens";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, api as everywhere } from "./api";
 import { Code } from "./Code";
 import { Area, Input } from "./fields";
@@ -11,7 +11,7 @@ import { MadeFacts } from "./Extras";
 import { Fold } from "./PictureInfo";
 import { chatsOf, DiskFiles, UnusedFiles, UsedIn, useChosen, type Uses } from "./Files";
 import { ShareDialog } from "./Sharing";
-import type { Attachment, Chat, Workspace } from "./types";
+import type { Attachment, Chat, Settings, Workspace } from "./types";
 import { FoldedSearch, IconButton, Menu, Picture, Switch, type ConfirmRequest } from "./ui";
 import { compress, mayCompress } from "./compress";
 import type { MenuItem } from "./ContextMenu";
@@ -22,6 +22,8 @@ export interface LibraryItem {
     id: string;
     workspace_id: string;
     path: string;
+    /** Bytes on the drive, with all versions. Only in the list. */
+    disk?: number;
     kind: "text" | "image";
     about: string;
     /** Written by the model while nothing else was to do, of the version `summary_of`. */
@@ -127,16 +129,45 @@ const sizeOf = (i: { kind: string; size: number }) =>
         ? `${Math.ceil(i.size / 1024).toLocaleString()} KB`
         : `${i.size.toLocaleString()} character${i.size === 1 ? "" : "s"}`;
 
+const SettingsContext = createContext<Settings | null>(null);
+
+const GB = 1024 ** 3;
+
+/** Grey, and only from the limits in the settings on in yellow or red. */
+const bandOf = (n: number, on: boolean | undefined, yellow: number, red: number) =>
+    !on ? undefined : n >= red ? "band-red" : n >= yellow ? "band-yellow" : undefined;
+
 /** What reading all of it takes, against the context of the model in use. */
 function Tokens({ tokens, length }: { tokens: number; length?: number | null }) {
+    const s = useContext(SettingsContext);
     const share = shareOf(tokens, length);
 
     return (
         <span
-            className={length && tokens > length / 4 ? "much" : undefined}
+            className={
+                s ? bandOf(tokens, s.library_token_colours, s.library_token_yellow, s.library_token_red) : undefined
+            }
             title={`An estimate${share && `: ${share}`}. Only what the model reads of it counts.`}
         >
             {roughly(tokens)} tokens
+        </span>
+    );
+}
+
+/** What it takes on the drive, with all versions. */
+function OnDisk({ bytes }: { bytes: number }) {
+    const s = useContext(SettingsContext);
+
+    return (
+        <span
+            className={
+                s
+                    ? bandOf(bytes, s.library_size_colours, s.library_size_yellow * GB, s.library_size_red * GB)
+                    : undefined
+            }
+            title="On the drive, with older versions"
+        >
+            {weightOf(bytes)}
         </span>
     );
 }
@@ -173,7 +204,15 @@ const about =
     <T = unknown,>(method: string, path: string, body?: unknown) =>
         everywhere<T>(method, `${path}${path.includes("?") ? "&" : "?"}workspace=${workspace}`, body);
 
-export function LibraryView({
+export function LibraryView({ settings, ...props }: Props & { settings: Settings | null }) {
+    return (
+        <SettingsContext value={settings}>
+            <Library {...props} />
+        </SettingsContext>
+    );
+}
+
+function Library({
     onPictures,
     length,
     open,
@@ -1223,8 +1262,9 @@ export function LibraryView({
                                                     : " · Knowledge Base")}
                                             {!!count && (
                                                 <>
-                                                    {" "}
-                                                    ·{" "}
+                                                    {" · "}
+                                                    <OnDisk bytes={within.reduce((n, i) => n + (i.disk ?? 0), 0)} />
+                                                    {" · "}
                                                     <Tokens
                                                         tokens={within.reduce((n, i) => n + tokensOf(i), 0)}
                                                         length={length}
@@ -1411,13 +1451,16 @@ function Row({
                     </small>
                 )}
                 <small>
-                    <Tokens tokens={tokensOf(item)} length={length} /> ·{" "}
+                    {item.disk === undefined ? sizeOf(item) : <OnDisk bytes={item.disk} />}
+                    {item.compressed && ", compressed"}
+                    {" · "}
+                    <Tokens tokens={tokensOf(item)} length={length} />
+                    {" · "}
                     {[
                         note,
                         item.made?.partial && "Not finished",
                         item.made?.read && "Has its prompt",
                         !!item.always && "Always whole",
-                        `${sizeOf(item)}${item.compressed ? ", compressed" : ""}`,
                         item.origin === "attached" && item.versions === 1
                             ? "Attached"
                             : `${item.by === "model" ? "Model" : "You"}`,
