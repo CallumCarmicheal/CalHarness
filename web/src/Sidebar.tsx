@@ -74,6 +74,9 @@ export function chatAge(at: number): string {
 
 const WIDEST = 900;
 
+/** Sub-agents in a folder hang below the mark of their chat, which is as far in as the titles there. */
+const BELOW_CHAT = 38;
+
 export function Sidebar({
     chats,
     current,
@@ -375,7 +378,7 @@ export function Sidebar({
         <li
             key={chat.id}
             className={`${chat.id === current ? "current" : ""} ${inner ? "agent" : ""} ${deep ? "in-place" : ""}`}
-            style={deep ? { marginLeft: deep * 14 + (inner ? 16 : 0) } : undefined}
+            style={deep ? { marginLeft: deep * 14 + (inner ? BELOW_CHAT : 0) } : undefined}
             {...cardOf(chat)}
             {...drop}
             draggable={!inner && atLeast(chat.level, "full") && view === "places" && renaming !== chat.id}
@@ -571,7 +574,7 @@ export function Sidebar({
                   <li
                       key={`${chat.id}-all`}
                       className="all-agents"
-                      style={deep ? { marginLeft: deep * 14 + 16 } : undefined}
+                      style={deep ? { marginLeft: deep * 14 + BELOW_CHAT } : undefined}
                   >
                       <button
                           type="button"

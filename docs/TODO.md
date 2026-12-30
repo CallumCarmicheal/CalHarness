@@ -285,7 +285,6 @@ Ids, attaching a picture as itself or as a reference, and the tags `#forge:`, `#
 CalHarness keeps the queue itself and sends Forge one picture at a time, see ARCHITECTURE. What is left:
 - [ ] The terminal: move, hold back and see when each is done, by key and by mouse.
 - [ ] Try it with the real Forge, also with a picture started in Forge itself in between.
-- [ ] After a restart CalHarness offers to go on with what was waiting, but not in the order the user gave it.
 - [ ] **An optional extension of our own for Forge** (decided by the user on 30 Dec 2026), now only for pictures that are started in Forge itself: its queue is a plain first-in, first-out lock (`modules/fifo_lock.py`), and its API only lists the ids that wait
   (`GET /internal/pending-tasks`) and stops the current one. The extension adds addresses that move, hold and take out what waits. CalHarness notices by itself whether it is there. Without it everything works as today. Keeping it working with new versions of Forge is no reason against it.
 
@@ -354,9 +353,9 @@ The repository will be https://github.com/CallumCarmicheal/CalHarness.git. The v
 - [ ] Tests use a stand-in for GitHub, never the real one.
 - [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
 
-### The mark of sub-agents in the list of chats (asked for on 30 Dec 2026)
-- [ ] The robot with the number of sub-agents goes to the right side of the row, so that all titles begin at the same place. On the left it takes the room that the turning circle of a running chat needs.
-- [ ] It looks right for loose chats, but is out of line in a mount, two folders deep. Look at that depth, with a chat that is running and one that is not, and with its sub-agents shown.
+### The mark of sub-agents in the list of chats (30 Dec 2026)
+In folders and mounts it did not have the indent of the titles. That is fixed, and the user likes it on the left.
+- [ ] Only if it still looks wrong to the user: move it to the right side of the row.
 
 ### "Go into" in the terminal (the page has it since 30 Dec 2026)
 - [ ] "Go into" a folder or a mount in the list of chats of the terminal, by key and by mouse.
@@ -444,6 +443,9 @@ Many presets, and none says which is for Anima and which for SDXL, or which is f
 ### 8p1. A new chat is set up before its first message (asked for on 30 Dec 2026)
 Built on the page: tools under "Session", the rest with "Set up this chat". What is left:
 - [ ] The terminal: the web and the approval can be chosen there before the first message, but not each tool, and the settings of a chat only open once it is there.
+
+### Select all and none in a PromptSet (asked for on 30 Dec 2026)
+- [ ] Two buttons in a `PromptSet`, "Select all" and "Select none", so that the user can pick one prompt without unticking all the others. The same in the terminal.
 
 ### 8p. Editing pictures with Forge (asked for on 27 Dec 2026, the main part is built)
 "Make that car blue" changes the picture that is there, with Anima or FLUX.2 Klein. How it works is in IMAGE-EDIT.md. What is left:

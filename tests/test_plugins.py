@@ -923,6 +923,35 @@ def test_what_was_waiting_at_a_close_is_made_again(forged, forge, start_app):
     assert not {r["force_task_id"] for r in new} & {*old, *forge.app.state.interrupts}
 
 
+def test_the_order_and_the_pause_stay_over_a_restart(forged, forge, start_app):
+    chat, message = reply_with(forged, "Here")
+    first, b, c, d = (start(forged, message, name)["extra"] for name in ("endless a", "tower b", "tower c", "tower d"))
+    until(lambda: forge.app.state.now)
+    forged.call("POST", "/api/made/move", {"id": d, "before": ""})
+    forged.call("POST", "/api/made/move", {"id": b, "before": None})
+    late = start(forged, message, "tower e")["extra"]  # Comes after those that were moved.
+    forged.call("POST", "/api/made/pause", {"paused": True})
+    forged.served.stop()
+    app, sent = start_app(), len(forge.app.state.requests)
+    assert [i["id"] for i in app.call("GET", "/api/unfinished")["items"]] == [first, d, c, b, late]
+    app.call("POST", "/api/unfinished", {"run": True})
+    made = app.call("GET", f"/api/chats/{chat}/made")
+    time.sleep(0.3)
+    assert made["paused"] and len(forge.app.state.requests) == sent
+    # And once more, with nothing moved since.
+    app.served.stop()
+    app = start_app()
+    ids = [i["id"] for i in app.call("GET", "/api/unfinished")["items"]]
+    assert ids[-4:] == [d, c, b, late] and len(ids) == 5
+    app.call("POST", "/api/unfinished", {"run": True})
+    app.call("POST", "/api/made/pause", {"paused": False})
+    until(lambda: len(forge.app.state.requests) > sent)
+    now = next(e for e in app.call("GET", f"/api/chats/{chat}/made")["items"] if e.get("turn") == 0)
+    app.call("POST", f"/api/messages/{message}/extras/{now['id']}/stop")
+    until(lambda: len(forge.app.state.requests) == sent + 5, 30)
+    assert [r["prompt"].split()[-1] for r in forge.app.state.requests[sent:]] == ["a", "d", "c", "b", "e"]
+
+
 def test_what_an_older_version_cut_off_is_offered_once(forged, start_app, tmp_path):
     chat, message = reply_with(forged, "Here")
     start(forged, message, "slow a")

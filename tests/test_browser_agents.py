@@ -203,3 +203,40 @@ def test_many_agents(chats, client):
     bar.get_by_role("button", name="Back to the chat").click()
     expect(page.locator(".agent-title")).to_have_count(0)
     expect(page.locator(".wrote-item")).to_have_count(5)
+
+
+def test_the_mark_of_agents_is_as_far_in_as_the_titles(chats, client, tmp_path):
+    page, side = chats, chats.get_by_role("navigation", name="Chats")
+    client.call("PUT", "/api/permissions", {"server": "chats", "tool": "run_agent", "policy": "allow"})
+    (tmp_path / "code").mkdir()
+    client.call("POST", "/api/workspaces/default/mounts", {"path": str(tmp_path / "code"), "name": "code"})
+    spaces = client.call("GET", "/api/workspaces")
+    mount = next(w for w in spaces.get("workspaces", spaces.get("items", [])) if w["id"] == "default")["mounts"][0][
+        "id"
+    ]
+    folder = None
+    for name in ("Garden", "Beds"):
+        body = {"name": name, "mount_id": mount, "parent_id": folder}
+        folder = client.call("POST", "/api/workspaces/default/folders", body)["id"]
+    for place in ({}, {"mount_id": mount}, {"mount_id": mount, "folder_id": folder}):
+        for name in ("Plain", "Helped"):
+            chat = client.new_chat(**place)
+            client.call("PATCH", f"/api/chats/{chat}", {"title": name})
+            if name == "Helped":
+                for n in range(4):
+                    client.send(chat, call("chats__run_agent", task=f"part {n}"))
+    page.goto(f"{client.base}/#/chat/{chat}")
+    page.reload()
+    page.wait_for_timeout(400)
+    while (fold := side.locator("[aria-expanded=false]")).count():  # Opening one can show another.
+        fold.first.click()
+    pills = side.locator(".agents-pill")
+    expect(pills).to_have_count(3)
+    page.wait_for_timeout(300)
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme)
+        page.wait_for_timeout(300)
+        side.screenshot(path=SHOTS / f"agents-indent-{scheme}.png")
+    left = "all => all.map(e => Math.round(e.getBoundingClientRect().left)).sort()"
+    titles = side.locator(".chat-link > span").filter(has_text="Plain")
+    assert pills.evaluate_all(left) == titles.evaluate_all(left)

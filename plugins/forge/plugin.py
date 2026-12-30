@@ -803,8 +803,10 @@ def profile(job: Job) -> tuple[list, int]:
 
 
 def prepare_again(job: Job) -> dict:
-    """The same picture as a new request. Forge may still have the old one: it goes on without whoever asked."""
-    return {**job.saved, "task": new_task(), "old": job.saved.get("task")}
+    """The same picture as a new request. Forge may still have an old one: it goes on without whoever asked. When this one never got its turn, that is one from before it."""
+    old = job.saved.get("old") or []
+    old = [old] if isinstance(old, str) else old  # It was only one until 30 Dec 2026.
+    return {**job.saved, "task": new_task(), "old": [*old, job.saved.get("task")][-5:]}
 
 
 def many(job: Job, preset: dict, key: str, most: int) -> int:
@@ -1201,8 +1203,9 @@ async def run(job: Job) -> Result:
         job.saved["preset"],
         job.saved.get("task") or new_task(),
     )
-    if old := job.saved.get("old"):
-        later(url, old)  # So that it is not made twice.
+    old = job.saved.get("old") or []
+    for one in [old] if isinstance(old, str) else old:
+        later(url, one)  # So that it is not made twice.
     shown: list[bool] = []
     job.tell(data=asked_for(body, preset))  # Kept with what there is of the picture, should it be stopped or fail.
     watcher = asyncio.create_task(watch(job, url, task, shown))

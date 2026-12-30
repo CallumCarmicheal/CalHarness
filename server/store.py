@@ -696,7 +696,7 @@ def ask_about_cut_off(c: Conn, since: int) -> None:
 
 
 def unfinished(c: Conn, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What was cut off in these chats when CalHarness closed, as long as nobody decided about it. Oldest first."""
+    """What was cut off in these chats when CalHarness closed, as long as nobody decided about it. In the order the user gave them, then oldest first."""
     named = {chat["id"]: chat["title"] for chat in chats}
     rows = c.execute("SELECT id, chat_id, extras FROM messages WHERE extras LIKE '%\"closed\"%'").fetchall()
     found = [
@@ -713,7 +713,8 @@ def unfinished(c: Conn, chats: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for e in json.loads(r["extras"]) or []
         if e.get("closed") and e["status"] == "error" and e.get("again")
     ]
-    return sorted(found, key=lambda e: e["started"])
+    order = {id: n for n, id in enumerate(get_value(c, "made_order", []))}
+    return sorted(found, key=lambda e: (order.get(e["id"], len(order)), e["started"]))
 
 
 def leave_unfinished(c: Conn, message_id: str, extra_id: str) -> None:
