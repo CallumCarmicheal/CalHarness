@@ -94,7 +94,7 @@ How fast the model reads and writes, what the graphics card is doing, how full t
 
 <img src="docs/media/monitor.png" alt="The monitor: writing and reading speed, load, memory, temperature and power of the graphics card, and the memory each program uses.">
 
-The numbers in this picture are sample data, not a benchmark. It shows my fork of Strata, but you do not need that, as LM Studio has the same features.
+The numbers in this picture are sample data, not a benchmark. It shows my fork of Strata, and LM Studio works there too.
 
 </details>
 
@@ -125,8 +125,16 @@ The lock file is for pnpm, so the others may install slightly newer packages.
 |---|---|
 | [LM Studio](https://lmstudio.ai) | Loading models, live progress and turning thinking off. The monitor also shows requests by other apps |
 | [Strata, my fork](https://github.com/CallumCarmicheal/Strata) | Loading models, live progress even with several requests at once, and turning thinking off |
-| Strata | Loading models and live progress |
+| [Strata](https://github.com/Niko1221/Strata) | Loading models and live progress |
 | Others with an OpenAI-compatible API | Chat and tools |
+
+**Why the fork?** Strata runs models that do not fit on the graphics card, by keeping the rest in normal memory. My fork is for Windows with an NVIDIA card, and adds what helps when something like CalHarness uses it:
+
+- **Several requests at once,** each with its own context and its own progress. A sub-agent can work while you go on chatting.
+- **Graphics memory you control.** Set a limit, and change it while the model stays loaded. That makes room for Forge, and you can take the memory back afterwards.
+- **Video.** Its API takes short MP4 clips, without their sound. CalHarness cannot send them yet.
+
+There is no ready-made download, so you build it yourself. [Its README](https://github.com/CallumCarmicheal/Strata#readme) says how, and lists what is new in its desktop app.
 
 ## The command
 
