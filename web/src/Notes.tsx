@@ -5,11 +5,11 @@ import { short } from "./ContextBreakdown";
 import { Icon } from "./icons";
 import { OpenContext } from "./look";
 import { Markdown } from "./Markdown";
-import type { Message, ToolPart } from "./types";
+import type { Message, StepNote } from "./types";
 import { ago } from "./unread";
 
-/** Deletes the notes inside a reply, at this call. Null where one cannot. */
-export const DropStepNotes = createContext<((call: string) => void) | null>(null);
+/** Deletes the notes inside a reply, at this part. Null where one cannot. */
+export const DropStepNotes = createContext<((message: string, part: number) => void) | null>(null);
 
 type Attempt = (work: Promise<unknown>) => Promise<boolean>;
 
@@ -193,8 +193,8 @@ export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> 
     );
 }
 
-/** In the middle of a reply that read more than fits, below the last call the notes stand for. */
-export function StepNotes({ call, notes }: { call: string; notes: NonNullable<ToolPart["so_far"]> }) {
+/** In the middle of a reply that got longer than fits, below the last part the notes stand for. */
+export function StepNotes({ message, part, notes }: { message: string; part: number; notes: StepNote }) {
     const [open, setOpen] = useState(false);
     const drop = useContext(DropStepNotes);
 
@@ -204,8 +204,8 @@ export function StepNotes({ call, notes }: { call: string; notes: NonNullable<To
             {open && (
                 <div className="notes">
                     <p className="hint">
-                        The context was full, so for the model these notes stand for the steps above. You still see all
-                        of them.
+                        The context was full, so for the model these notes stand for this reply up to here. You still
+                        see all of it.
                     </p>
                     <Markdown text={notes.text} />
                     <details>
@@ -217,7 +217,7 @@ export function StepNotes({ call, notes }: { call: string; notes: NonNullable<To
                             <button
                                 type="button"
                                 data-tip="The model gets the steps above again. If they do not fit, older messages are left out or become notes"
-                                onClick={() => drop(call)}
+                                onClick={() => drop(message, part)}
                             >
                                 Delete the notes
                             </button>

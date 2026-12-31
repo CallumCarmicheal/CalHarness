@@ -385,6 +385,13 @@ def reply_room(context_length: int, max_tokens: Any) -> int:
     return min(wanted, context_length // 4)
 
 
+def step_room(context_length: int, max_tokens: Any) -> int:
+    """What is made free between two steps of a reply: enough for a long thought and an answer. Older messages are never left out for it."""
+    if isinstance(max_tokens, int) and max_tokens > 0:
+        return reply_room(context_length, max_tokens)  # It cannot write more.
+    return min(context_length // 4, max(16_000, context_length // 10))
+
+
 def turn_starts(path: list[dict[str, Any]]) -> list[int]:
     """Places where the start of the chat may be cut: never between a question and its answer."""
     return [i for i, m in enumerate(path) if i and m["role"] == "user" and path[i - 1]["role"] == "assistant"]

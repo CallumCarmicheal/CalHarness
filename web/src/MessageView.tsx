@@ -10,6 +10,7 @@ import { readable } from "./named";
 import type { Appearance } from "./appearance";
 import { Asked } from "./Asked";
 import { Attachments, WholeContext } from "./Attachments";
+import { StepNotes } from "./Notes";
 import { Icon } from "./icons";
 import { Code } from "./Code";
 import { FileChanges } from "./FileChanges";
@@ -248,7 +249,17 @@ export const MessageView = memo(function MessageView({
 
     const below = message.extras?.filter((e) => !claimed.includes(claimOf(e)));
 
-    const show = (part: Part, i: number): ReactNode => {
+    const show = (part: Part, i: number): ReactNode =>
+        "so_far" in part && part.so_far ? (
+            <Fragment key={i}>
+                {showPart(part, i)}
+                <StepNotes message={message.id} part={i} notes={part.so_far} />
+            </Fragment>
+        ) : (
+            showPart(part, i)
+        );
+
+    const showPart = (part: Part, i: number): ReactNode => {
         if (part.type === "reasoning" && part.brief) {
             return <ThoughtLine key={i} summary={part.summary} seconds={part.seconds} />;
         }

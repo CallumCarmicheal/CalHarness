@@ -119,6 +119,8 @@ SUM_UP = (
     "and what is still missing or not checked.]"
 )
 
+CUT_OFFS = 2  # So often a reply goes on after its context ran full in the middle of a thought or an answer.
+
 
 class Run:
     def __init__(self, message: dict[str, Any]):
@@ -143,6 +145,9 @@ class Run:
         self.no_notes = (
             False  # It did not work in this reply, so it is not tried at every step. See `Compactor.inside`.
         )
+        self.made_room = False  # Older messages were made into notes early in this reply, or that was no use.
+        self.cut_off = 0  # How often it went on after the context ran full while the model was writing.
+        self.capped = False  # The user has a limit for the length of a reply.
         self.approvals: dict[str, asyncio.Future[str]] = {}  # By call id: "yes", "no" or "late".
         self.checking: set[str] = set()  # Calls that a judge looks at, or will, before the user is asked.
         self.advise: Callable[[dict[str, Any]], None] | None = None  # Starts the recommendation for a call that waits.
@@ -415,6 +420,8 @@ class Agent:
                 await self._set_phase(run, "queued")
             async with run.places or contextlib.nullcontext():
                 outcome = await (self._continue(run, message) if resume else self._reply(run, message))
+                while outcome["status"] == "done" and self._ran_out(run) and (more := await self._go_on(run)):
+                    outcome = more
         except asyncio.CancelledError:
             outcome = {"status": "stopped" if run.stopping else "interrupted", "error": None}
         except LLMError as error:
@@ -508,6 +515,7 @@ class Agent:
             return
         run.sized_at = time.monotonic()
         tokens, exact = stats.in_context(request.scale)
+        run.capped = bool(request.body.get("max_tokens"))
         run.size = {
             "tokens": tokens,
             "exact": exact,
@@ -797,7 +805,12 @@ class Agent:
         # Also with everything else left out. Notes would take long and help nothing then.
         await asyncio.to_thread(whole.check, request, (context.turn_starts(request.path) or [0])[-1], run.parts)
         run.left_out = await self.fit(request, run.parts)
-        if rounds and run.left_out and settings["compact"] and self.compactor.may_try(chat["id"], path):
+        if (
+            rounds
+            and settings["compact"]
+            and (run.left_out or await self._tight(run, request))
+            and self.compactor.may_try(chat["id"], path)
+        ):
             # Better than dropping the oldest messages. It is usually done after a reply, before it comes to this.
             await self._set_phase(run, "compacting")
             try:
@@ -843,6 +856,55 @@ class Agent:
         run.usage["finish_reason"] = "max_steps"
         return {"status": "done", "error": None}
 
+    @staticmethod
+    async def _tight(run: Run, request: Request) -> bool:
+        """Whether a long thought and an answer may not fit any more, although the next step still does."""
+        length, most = request.context_length, request.body.get("max_tokens")
+        if not length or (room := context.step_room(length, most)) <= context.reply_room(length, most):
+            return False
+        return await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts) > length - room
+
+    @staticmethod
+    def _full(run: Run, request: Request, stats: Stats) -> bool:
+        """Some servers drop the start of the chat then, and go on without a word. So the app stops the model itself."""
+        return bool(
+            request.context_length
+            and request.settings["compact"]
+            and run.cut_off < CUT_OFFS
+            and stats.in_context(request.scale)[0] >= request.context_length
+        )
+
+    @staticmethod
+    def _ran_out(run: Run) -> bool:
+        """Whether this reply ended because the context was full, and not at the limit that the user set."""
+        size = run.size or {}
+        return bool(
+            run.usage.get("finish_reason") == "length"
+            and size.get("context_length")
+            and size["tokens"] >= size["context_length"] * (0.98 if run.capped else 0.9)
+        )
+
+    async def _go_on(self, run: Run, undo: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """The last resort when the context ran full while the model was thinking or writing: notes, and then it goes on where it was.
+        None when there is no way, and the reply stays as it is."""
+        last = run.parts[-1] if run.parts else {}
+        if run.cut_off >= CUT_OFFS or last.get("type") not in ("text", "reasoning") or not last["text"].strip():
+            return None
+        run.cut_off += 1
+        try:
+            request = await self._context(run, run.message)
+        except LLMError as error:
+            log.info("No room for a reply that was cut off: %s", error)
+            return None
+        if not request.settings["compact"] or not await self.compactor.cut_off(run, request):
+            return None
+        if undo:
+            await self.db.run(store.update_message, run.message_id, undo=undo)
+        if last["type"] == "text":
+            return await self._write_on(run, {**run.message, "parts": run.parts, "usage": run.usage}, undo)
+        run.apart = True
+        return await self._reply(run, run.message)
+
     async def _give(self, run: Run) -> None:
         """What came since the last step: pictures that the user wants the model to see, results of agents in the background, and what the user wrote.
         At the first step the question brings it."""
@@ -864,7 +926,9 @@ class Agent:
         await self._give(run)
         # Tool results can fill the context in the middle of a reply.
         before, run.left_out = run.left_out, await self.fit(request, run.parts)
-        if run.left_out > before and request.settings["compact"]:
+        tight = request.settings["compact"] and not run.made_room and await self._tight(run, request)
+        run.made_room = run.made_room or tight
+        if tight or run.left_out > before and request.settings["compact"]:
             request.__dict__.update((await self._context(run, run.message)).__dict__)
             await self._set_phase(run, "waiting")
         if request.settings["compact"]:
@@ -880,16 +944,18 @@ class Agent:
         first = len(run.parts)
         stats, finish, calls = Stats(context.request_tokens(messages, request.body.get("tools", []))), None, ToolCalls()
         self._tell_size(run, request, stats, now=True)
+        stream = self.llm.stream(request.url, {**body, "messages": messages}, on_reading=self._reading(run))
         try:
-            async for kind, value in self.llm.stream(
-                request.url, {**body, "messages": messages}, on_reading=self._reading(run)
-            ):
+            async for kind, value in stream:
                 if kind in ("text", "reasoning"):
                     stats.tick(value)
                     self._tell_size(run, request, stats)
                     await self._set_phase(run, "writing" if kind == "text" else "thinking")
                     self._append(run, kind, value)
                     await self._save(run)
+                    if self._full(run, request, stats):
+                        finish = "length"
+                        break
                 elif kind == "break":
                     self._end_thought(run)
                     run.apart = True
@@ -909,7 +975,12 @@ class Agent:
                     stats.reported = value
                 elif kind == "finish":
                     finish = value
+        except LLMError as error:
+            if error.code != "context_exceeded" or len(run.parts) == first or not request.settings["compact"]:
+                raise
+            finish = "length"  # It ran full in the middle, and this server calls that an error.
         finally:
+            await stream.aclose()
             self._end_thought(run)
             run.usage = stats.result(run.usage, finish)
             self._tell_size(run, request, stats, now=True)
@@ -1436,16 +1507,37 @@ class Agent:
         parts = message["parts"]
         # What an agent wrote at its limit only sums up. It gets more steps in its place.
         limited = (message["usage"] or {}).get("finish_reason") == "max_steps"
+        if not limited and await self._no_room(run, message) and (outcome := await self._go_on(run, undo)):
+            return outcome
         if limited or not parts or parts[-1]["type"] != "text" or not parts[-1]["text"].strip():
             if outcome := await self._continue_thought(run, message, undo):
                 return outcome
             # There is no text to join, so go on from the last tool result, or from the start.
             await self.db.run(store.update_message, run.message_id, undo=undo)
-            last = max((i for i, p in enumerate(run.parts) if p["type"] == "tool" or p.get("given")), default=-1)
+            last = max(
+                (i for i, p in enumerate(run.parts) if p["type"] == "tool" or p.get("given") or p.get("so_far")),
+                default=-1,
+            )
             run.parts = store.settle(run.parts[: last + 1])
+            run.apart = True
             await self.publish_state(run.chat_id)
             return await self._reply(run, message)
 
+        if outcome := await self._write_on(run, message, undo):
+            return outcome
+        run.notice = "The model had nothing to add, or could not pick up where it stopped. The reply is unchanged."
+        return {"status": message["status"], "error": message["error"]}
+
+    async def _no_room(self, run: Run, message: dict[str, Any]) -> bool:
+        """Whether the context is too full to continue this reply as it is."""
+        request = await self._context(run, message)
+        return bool(request.context_length) and (
+            await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts)
+            > request.context_length - context.reply_room(request.context_length, request.body.get("max_tokens"))
+        )
+
+    async def _write_on(self, run: Run, message: dict[str, Any], undo: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Writes on inside the last text of this reply. None when the model cannot."""
         await self._context(run, message)  # Settles which model is used.
 
         def read(c):
@@ -1463,8 +1555,7 @@ class Agent:
             if result:
                 await self.db.run(store.put_value, f"{REMEMBERED}{message['model']}", method)
                 return result
-        run.notice = "The model had nothing to add, or could not pick up where it stopped. The reply is unchanged."
-        return {"status": message["status"], "error": message["error"]}
+        return None
 
     async def _continue_thought(self, run: Run, message: dict, undo: dict) -> dict[str, Any] | None:
         """Goes on inside a thought that was stopped, also one that the user changed. None when there is none, or the server cannot do it."""
@@ -1472,7 +1563,7 @@ class Agent:
         while parts and parts[-1]["type"] == "text" and not parts[-1]["text"].strip():
             parts.pop()
         first = len(parts)
-        while first and parts[first - 1]["type"] == "reasoning":
+        while first and parts[first - 1]["type"] == "reasoning" and not parts[first - 1].get("so_far"):
             first -= 1
         old = "\n\n".join(p["text"] for p in parts[first:])
         if not old.strip():
@@ -1551,13 +1642,14 @@ class Agent:
             if accepted:
                 self._end_thought(run)
                 run.usage = stats.result(message["usage"] or {}, finish)
+                self._tell_size(run, request, stats, now=True)
         found = calls.finished() or await self._written_calls(run, request, last + 1)
         if not found:
             return {"status": "done", "error": None}
         await self._run_calls(run, request, found)
         return await self._steps(run, request, used=1)
 
-    async def _try_continue(self, run: Run, message: dict, method: str, undo: dict) -> dict[str, Any] | None:
+    async def _try_continue(self, run: Run, message: dict, method: str, undo: dict | None) -> dict[str, Any] | None:
         """Returns the outcome, or None when this method did not produce a continuation."""
         request = await self._context(run, message)
         history = in_turns(
@@ -1594,6 +1686,9 @@ class Agent:
                     self._tell_size(run, request, stats)
                     if accepted:
                         await accept(value)
+                        if self._full(run, request, stats):
+                            finish = "length"
+                            break
                         continue
                     held += value
                     verdict = judge(old, held, final=False, replay_ok=method == "instruction")
@@ -1629,6 +1724,7 @@ class Agent:
             await stream.aclose()
             if accepted:
                 run.usage = stats.result(message["usage"] or {}, finish)
+                self._tell_size(run, request, stats, now=True)
         if not calls.finished():
             return {"status": "done", "error": None}
         await self._run_calls(run, request, calls.finished())

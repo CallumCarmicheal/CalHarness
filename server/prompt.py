@@ -27,7 +27,12 @@ def no_images(url: str, side: int) -> None:
 def since(parts: list[dict]) -> tuple[dict[str, Any] | None, list[dict]]:
     """(the notes that stand for the first parts of this reply, the parts after them). See `Compactor.inside`: a reply that reads a lot can get too long by itself."""
     at = next((i for i in range(len(parts) - 1, -1, -1) if parts[i].get("so_far")), None)
-    return (None, parts) if at is None else (parts[at]["so_far"], parts[at + 1 :])
+    if at is None:
+        return None, parts
+    notes = parts[at]["so_far"]
+    # Cut off while it wrote its answer: the end of that text is still sent, so that it can write on inside it.
+    end = [{"type": "text", "text": parts[at]["text"][notes["from"] :]}] if "from" in notes else []
+    return notes, [*end, *parts[at + 1 :]]
 
 
 def assistant_messages(

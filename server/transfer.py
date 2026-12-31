@@ -399,6 +399,17 @@ def _summaries(p: dict) -> dict[str, Any]:
     return out
 
 
+def _so_far(p: dict) -> dict[str, Any]:
+    """The notes inside a reply, up to this part."""
+    notes = p.get("so_far")
+    if not isinstance(notes, dict) or not all(isinstance(notes.get(k), str) and notes[k] for k in ("text", "facts")):
+        return {}
+    kept = {k: notes[k] for k, kind in (("model", str), ("at", int)) if type(notes.get(k)) is kind}
+    if p["type"] == "text":
+        kept["from"] = max(0, notes["from"]) if type(notes.get("from")) is int else len(p["text"])
+    return {"so_far": {"text": notes["text"], "facts": notes["facts"], **kept}}
+
+
 def _tool(p: dict, folder: Path) -> dict[str, Any]:
     if not all(isinstance(p.get(k), str) for k in ("call_id", "name")) or not isinstance(p.get("args"), dict):
         raise BadFile("A tool call in this file is damaged.")
@@ -425,14 +436,7 @@ def _tool(p: dict, folder: Path) -> dict[str, Any]:
             out[key] = p[key]
     if isinstance(p.get("seconds"), (int, float)):
         out["seconds"] = p["seconds"]
-    if isinstance(notes := p.get("so_far"), dict) and all(
-        isinstance(notes.get(k), str) and notes[k] for k in ("text", "facts")
-    ):
-        out["so_far"] = {
-            "text": notes["text"],
-            "facts": notes["facts"],
-            **{k: notes[k] for k, kind in (("model", str), ("at", int)) if type(notes.get(k)) is kind},
-        }
+    out.update(_so_far(p))
     if out.get("server") == plan.ID and (kept := plan.clean(p.get("data"))):
         out["data"] = kept
     elif agent := _agent((p.get("data") or {}).get("chat") if isinstance(p.get("data"), dict) else None, "id"):
@@ -503,11 +507,12 @@ def _named(p: dict[str, Any], folder: Path) -> dict[str, Any]:
 def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
     kind = p.get("type") if isinstance(p, dict) else None
     if kind == "text" and isinstance(p.get("text"), str):
-        return {"type": "text", "text": p["text"]}
+        return {"type": "text", "text": p["text"], **(_so_far(p) if role == "assistant" else {})}
     if role == "assistant" and kind == "reasoning" and isinstance(p.get("text"), str):
         return {
             "type": "reasoning",
             "text": p["text"],
+            **_so_far(p),
             **({"seconds": p["seconds"]} if isinstance(p.get("seconds"), (int, float)) else {}),
             **_summaries(p),
         }

@@ -1936,11 +1936,8 @@ export function App() {
 
     const dropStepNotes =
         mayChange && !running
-            ? (call: string) => {
-                  const m = path.find((m) => m.parts.some((p) => p.type === "tool" && p.call_id === call));
-
-                  void attempt(api("DELETE", `/messages/${m!.id}/compact?call=${encodeURIComponent(call)}`));
-              }
+            ? (message: string, part: number) =>
+                  void attempt(api("DELETE", `/messages/${message}/compact?part=${part}`))
             : null;
 
     const approval = (state ? state.chat.overrides.approval : newApproval) ?? settings?.approval;

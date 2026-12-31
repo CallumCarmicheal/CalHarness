@@ -8,7 +8,6 @@ import { Changed, Diff } from "./Diff";
 import { useHighlight } from "./highlight";
 import { OpenContext } from "./look";
 import { Icon } from "./icons";
-import { StepNotes } from "./Notes";
 import { LibraryContext, WroteItem } from "./LibraryView";
 import { PlanList } from "./PlanBar";
 import { duration } from "./Thinking";
@@ -597,7 +596,6 @@ export function ToolCard({
             <WroteItems parts={[part]} />
             <LinkedChats parts={[part]} />
             <StartedCommands parts={[part]} />
-            {part.so_far && <StepNotes call={part.call_id} notes={part.so_far} />}
         </>
     );
 }

@@ -469,7 +469,11 @@ async def completions(request: Request):
         behaviour = model if model == "fake-hopeless" else "fake-good"
 
     text, reasoning, tagged = full, "", ""
-    if "strict table" in prompt:  # As Strata and vLLM: only with this flag it goes on inside the last message.
+    if "without end" in prompt or re.search(
+        "ran full while you were|You were stopped in the middle of", asked_last(messages)
+    ):
+        reasoning, text = without_end(messages, prompt)
+    elif "strict table" in prompt:  # As Strata and vLLM: only with this flag it goes on inside the last message.
         if "refuses the flag" in prompt and "continue_final_message" in body:
             return JSONResponse({"error": {"message": "Unknown field continue_final_message"}}, status_code=400)
         reasoning, text = TABLE_THOUGHT, TABLE
@@ -536,12 +540,20 @@ async def completions(request: Request):
             await asyncio.sleep(3)
         yield chunk({"role": "assistant"})
         for i in range(0, len(reasoning), 6):
+            if len(reasoning) > 5000:
+                if i % 600 == 0:
+                    yield chunk({"reasoning_content": reasoning[i : i + 600]})
+                continue
             yield chunk({"reasoning_content": reasoning[i : i + 6]})
             if "slow strict" in prompt:
                 await asyncio.sleep(delay)
         out = tagged + text
         step = (
-            5 if len(prompt) < 500 or delay == 0.12 or system.startswith("You describe files") else 500
+            500
+            if len(out) > 20_000
+            else 5
+            if len(prompt) < 500 or delay == 0.12 or system.startswith("You describe files")
+            else 500
         )  # Long echoes need not take long.
         pieces = [out[i : i + step] for i in range(0, len(out), step)]
         finish = "stop"
@@ -553,7 +565,10 @@ async def completions(request: Request):
                 break
             yield chunk({"content": piece})
             await asyncio.sleep(delay)
-        yield chunk({}, finish)
+        yield chunk(
+            {},
+            "length" if len(reasoning) + len(out) > 20_000 and "of the long list" in reasoning + out[:40] else finish,
+        )
         usage = {
             "prompt_tokens": max(42, len(re.sub(r"base64,[^\"]+", "", json.dumps(messages))) // 4),
             "completion_tokens": len(pieces),
@@ -642,6 +657,26 @@ async def system_one(request: Request):
             },
         }
     )
+
+
+def asked_last(messages: list[dict]) -> str:
+    return next((text_of(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
+
+
+def without_end(messages: list[dict], prompt: str) -> tuple[str, str]:
+    """Thinks or writes more than fits, until notes made room. Then it goes on from what it was sent."""
+    said = [text_of(m["content"]) for m in messages]
+    if "ran full while you were" in prompt:
+        return "", "" if any("no notes" in s for s in said) else "## Carried along\nThe total so far is 4,120."
+    stopped = [s for s in said if "You were stopped in the middle of" in s]
+    endless = any("again and again" in s for s in said)
+    if stopped and not endless:
+        if "of a thought" in stopped[-1]:
+            return "I take the total of 4,120 up again.", "The answer without end is 4,200."
+        return "", " and so the list ends."
+    begins = 2000 * len(stopped) + 1
+    words = " ".join(f"Item {n} of the long list." for n in range(begins, begins + 1500))
+    return (words, "") if any("thought without end" in s for s in said) else ("", words)
 
 
 def create_fake() -> Starlette:

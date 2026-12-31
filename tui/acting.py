@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from textual import events, on, work
 from textual.app import App, ComposeResult
@@ -443,14 +442,14 @@ class Acting(App[int]):
                         "Delete the notes inside this reply",
                         lambda: self.do(
                             "DELETE",
-                            f"/messages/{m['id']}/compact?call={quote(inside)}",
+                            f"/messages/{m['id']}/compact?part={inside[-1]}",
                             None,
                             "The model gets the steps again",
                         ),
                         off=busy,
                     )
                 ]
-                if (inside := next((p["call_id"] for p in reversed(m["parts"]) if p.get("so_far")), ""))
+                if (inside := [i for i, p in enumerate(m["parts"]) if p.get("so_far")])
                 else []
             ),
             Command("raw", "", "Raw data", lambda: self.show_raw(m), keys="V"),

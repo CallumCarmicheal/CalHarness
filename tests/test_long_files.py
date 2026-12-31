@@ -75,11 +75,24 @@ def test_a_file_larger_than_the_context_is_read_to_its_end(lib, requests):
         p["so_far"] for p in steps if p.get("so_far")
     ]
     # Deleting the last ones brings those before back.
-    at = f"/api/messages/{reply['id']}/compact?call={steps[marked[-1]]['call_id']}"
+    at = f"/api/messages/{reply['id']}/compact?part={reply['parts'].index(steps[marked[-1]])}"
     lib.call("DELETE", at)
     left = [p["so_far"] for p in path_of(lib.state(chat))[1]["parts"] if p.get("so_far")]
     assert left == [steps[i]["so_far"] for i in marked[:-1]]
     lib.call("DELETE", at, expect=404)
+
+
+def test_notes_come_before_the_context_is_full(lib, requests):
+    """With a larger context there is more room for a long thought: 6,000 of 24,000 tokens, not 4,096."""
+    lib.call("PATCH", "/api/admin/settings", {"model_rules": {"fake-good": {"context_length": 24_000}}})
+    lib.call("PATCH", "/api/settings", {"tool_result_limit": 4000})
+    data, total = ledger(120_000)
+    part, chat = attach(lib, "ledger.jsonl", data), lib.new_chat()
+    lib.send(chat, f"add up {part['id']}", attachments=[part])
+    reply = path_of(lib.state(chat))[-1]
+    assert reply["parts"][-1]["text"] == f"The sum is {total}." and any(p.get("so_far") for p in reply["parts"])
+    steps = [r for r in requests if r.get("tools") and "Your context is full" not in str(r["messages"][-1]["content"])]
+    assert max(context.request_tokens(r["messages"], r["tools"]) for r in steps) < 24_000 - 5_000
 
 
 def test_not_when_it_is_off_or_fits(lib, requests):

@@ -183,10 +183,12 @@ room, and in a chat that is already too full it can go into the notes with the r
 8,192, and all 40 after five with 14,000. The user's own words, kept word for word beside the notes, saved nothing more and took up to 1,250 tokens, so that was taken out again. The ideas below, summaries of single messages and bands,
 should first show here that they win something. Not measured: a smaller model, a chat full of tool results, and very long messages.
 
-**Compacting in the middle of a reply** (asked for on 28 Dec 2026: more tests, and what is missing)
-- [ ] The wish: the agent is paused, the chat is compacted, and it goes on with the same message in the middle of its thought. It is built in a form (`Compactor.inside`), between two steps. Test it: many tool calls, sub-agents, a goal, a call that waits for the user, stopping during it, an error of the model server.
-- [ ] What happens when the context gets full while a thought or an answer is being written, not between two steps. Then the text so far has to be kept and continued after the notes (`continue_mode`, `continuation.py`). Probably missing.
-- [ ] Try both on the real model, and look at whether it goes on with the same thought or begins again.
+**Compacting in the middle of a reply: built** (31 Dec 2026), between two steps and as a last resort inside a thought or an answer. See "Compaction" in ARCHITECTURE.md. Left:
+- [ ] Try the last resort on the real model (`Compactor.cut_off`): whether it takes a thought up again or begins anew, and whether a long list goes on without a gap. Only tried with the fake model.
+- [ ] More tests of the notes between two steps: sub-agents, a goal, a call that waits for the user, stopping during it, an error of the model server.
+
+**Recall** (talked about on 31 Dec 2026, not decided). `search_earlier_messages` finds words in old messages. Ideas: find tool calls too, and let a small agent read the old part and give back only a short answer. For what the user
+wanted, why something was decided, or whether something was done already, never for what a file holds now, and only so often in a reply. First measure on a hard chat, with many tool calls and long replies, whether it helps.
 
 - [ ] Try it on long chats: which facts of the last two messages are still known afterwards, how many tokens are won, and how long it takes. Each summary of its own is one more request to a local model.
 - [ ] The limit as a share of the context with 4,000 as the most, since 4,000 is half of a small context. A setting only if one value does not suit all.

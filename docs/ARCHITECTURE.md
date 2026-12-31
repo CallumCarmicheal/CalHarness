@@ -368,12 +368,17 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - **Inside a reply** (`Compactor.inside`): when what a reply has read itself no longer fits, the model writes notes in place of its earlier steps and goes on. The newest step stays, since its results were not seen yet.
   They are in `so_far` of the last call they stand for, with `facts` from the app: the last calls, the end of what the user already has, and the plan. `prompt.since` gives what is still sent, and whoever asks what the model has in its context goes through it.
   It is off together with `compact`, and tried once in a reply when it fails.
+- **Room between two steps** (`context.step_room`): a tenth of the context and at least 16,000 tokens, but never more than a quarter, so that a long thought and an answer fit. Notes are made for it when they win a tenth of the context.
+  Messages are only left out at `reply_room`, as before.
+- **The last resort** (`Agent._go_on`, `Compactor.cut_off`): the context runs full while the model thinks or writes. The app stops it at the length it knows (some servers drop the start of the chat without a word), or the server does. Then older messages
+  become notes if that wins something, the model writes notes on this reply, from its own text without the middle where it is too long, and they go into `so_far` of the last part. A thought is taken up in a new one, with its end told in `facts`,
+  since a model takes a closed thought as done. An answer goes on in the same text like Continue: `from` says where the text begins that is still sent. At most twice in a reply (`CUT_OFFS`). When it fails, the reply stays as it is, with Continue.
 - One piece of a long text has at most as many letters as the context has tokens, about a quarter of it (`agent.page_of`), however large `tool_result_limit` is.
 - **Rolling.** Later notes are made from the last notes and the messages after them, never from everything again. The model is told to take the old ones over
   in the same words. A chat that is already too long for one request gets its notes in pieces that way, at most four before a reply.
 - **Edits and deletes.** `store.mark_notes` marks all notes at or below a message that is edited in place (`changed`, its id) or deleted (`gone`, a count), since each was written from the ones before. `note` tells the model how an edited
   message reads now, which costs no request. What a deleted one said may still be in the notes, so the page calls them out of date. A new version of a question is a branch, and has only the notes above it.
-- **Deleting notes** (`DELETE /api/messages/{id}/compact`) sends the messages again, back to the notes before. If that is too much, the next message makes new ones, unless `compact` is off. With `?call=` it is the notes inside a reply.
+- **Deleting notes** (`DELETE /api/messages/{id}/compact`) sends the messages again, back to the notes before. If that is too much, the next message makes new ones, unless `compact` is off. With `?part=` it is the notes inside a reply, at the part with that number.
   **Writing anew** (`POST`, only the newest) deletes them and all others above that are out of date, and makes new ones from the messages.
 - Notes on notes can lose detail with every round. The user's model lost none in eight (`scripts/dev/measure_compaction.py`). Ours keeps the messages, so the model can search them with `chat_files__search_earlier_messages`.
 - Compared on 26 Dec 2026 with Pi, OpenCode, Codex CLI, Gemini CLI and SillyTavern. Pi and OpenCode also update the last summary, and keep the newest

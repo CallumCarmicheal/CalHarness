@@ -31,6 +31,7 @@ ROOM = 4096  # For the notes, and for a model that thinks first.
 SECONDS = 600
 LISTED = 40  # Pictures the model is told about. Texts are all named.
 TAIL = 1_500  # Letters of what the user has already got, for notes inside a reply.
+ANSWER_TAIL = 4_000  # Letters of an answer that was cut off, which are still sent as they are.
 EDITED = 1_500  # Letters of a message that was changed after the notes.
 
 ASK = """This chat is getting too long for you, so its messages {upto} will be replaced by notes that you write now. You will carry on from these notes and the messages after them, so write down what you need.
@@ -61,7 +62,9 @@ PINS = """The user pinned these. You will keep getting them word for word, so do
 AGAIN = """You can get the results of {tools} again at any time. Write nothing from them in the notes, also not that you read them.
 
 """
-INSIDE = """[From the app, not from the user] Your context is full in the middle of this task. What you did so far in this reply will be replaced by notes that you write now, and you go on from them right after. The results of your last calls come after the notes, you have not seen them yet, so do not guess what they say. Use these headings and leave out one with nothing under it:
+INSIDE = """[From the app, not from the user] Your context is full in the middle of this task. What you did so far in this reply will be replaced by notes that you write now, and you go on from them right after. The results of your last calls come after the notes, you have not seen them yet, so do not guess what they say. """
+CUT_OFF = """[From the app, not from the user] Your context ran full while you were {doing}, so you were stopped there. What you did so far in this reply will be replaced by notes that you write now, and you go on from them right after. How far you got stands below. Keep what you worked out and what you ruled out. """
+HEADINGS = """Use these headings and leave out one with nothing under it:
 ## The task
 What the user asked for, close to their own words, with every condition.
 ## Done so far
@@ -72,6 +75,9 @@ Every value, list, count or running total that is needed to finish, exactly as i
 The next steps, and how the answer is to look.
 
 You cannot see again what is not in the notes unless you read it again. At most {words} words, as plain markdown.<<also>> Do not use tools, and do not answer the user yet. Start right away with the first heading."""
+THOUGHT = """You were stopped in the middle of a thought, before your answer. Take the thought up again where it ended, and look up what you miss instead of guessing. It ended with:
+"""
+ANSWER = """You were stopped in the middle of your answer. Its end comes next. Write on from exactly there."""
 FACTS = """[From the app, not from the user] Your context was full in the middle of this reply, so the notes above stand for what you did in it up to here. Go on with the task from there, and do not begin again."""
 ROUNDS = 4  # A chat that does not fit at once gets its notes in pieces, each from the last notes and the next messages.
 
@@ -195,6 +201,12 @@ def _edits(covered: list[dict[str, Any]]) -> str:
         for number, m in enumerate(covered, 1)
         if m["id"] in changed
     )
+
+
+def _without_middle(text: str, most: int) -> str:
+    if len(text) <= most:
+        return text
+    return f"{text[: most // 4]}\n\n[The middle is left out here.]\n\n{text[-(most - most // 4) :]}"
 
 
 def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any] | None:
@@ -497,20 +509,22 @@ class Compactor:
     async def inside(self, run: Run, request: Request) -> bool:
         """Makes room in the middle of a reply that has read more than fits: notes in place of its earlier steps, for the model only. They are kept with the last call they stand for.
         The newest step stays, since the model has not seen its results. False when there was no need, or no way."""
-        length = request.context_length
-        if (
-            not length
-            or run.no_notes
-            or await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts)
-            <= length - context.reply_room(length, request.body.get("max_tokens"))
-        ):
+        length, most = request.context_length, request.body.get("max_tokens")
+        if not length or run.no_notes:
+            return False
+        now = await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts)
+        if now <= length - context.step_room(length, most):
             return False
         tools = [(i, p) for i, p in enumerate(run.parts) if p["type"] == "tool"]
-        begins = max((i for i, p in tools if p.get("so_far")), default=-1)
+        begins = max((i for i, p in enumerate(run.parts) if p.get("so_far")), default=-1)
         cut = max((i for i, p in tools if p["step"] < tools[-1][1]["step"]), default=-1)
         if cut <= begins:
             return False
         done = run.parts[: cut + 1]
+        if now <= length - context.reply_room(length, most):  # It still fits, so only when this wins something.
+            stays = await asyncio.to_thread(request.tokens, run.left_out, len(request.path), run.parts[cut + 1 :])
+            if now - stays < length * WORTH:
+                return False
         await self.agent._set_phase(run, "compacting")
         try:
             sent = [
@@ -526,7 +540,9 @@ class Compactor:
                     *sent,
                     {
                         "role": "user",
-                        "content": self._fill(request, INSIDE).format(words=max(150, min(1500, length // 45))),
+                        "content": self._fill(request, INSIDE + HEADINGS).format(
+                            words=max(150, min(1500, length // 45))
+                        ),
                     },
                 ],
                 round(max(500, min(8000, free - 800))),
@@ -546,17 +562,77 @@ class Compactor:
         await self.agent._set_phase(run, "waiting")
         return True
 
+    async def cut_off(self, run: Run, request: Request) -> bool:
+        """Notes for all of a reply whose context ran full while the model was thinking or writing. They are kept with the last part."""
+        length = request.context_length or 10**9
+        parts, last = run.parts, run.parts[-1]
+        begins = max(
+            (i + 1 for i, p in enumerate(parts) if p["type"] == "tool" or p.get("given") or p.get("so_far")), default=0
+        )
+        done, new = parts[:begins], parts[begins:]
+        if not new:  # An answer that was cut off before, and went on in the same part.
+            at = last["so_far"].get("from", 0)
+            done = [*parts[:-1], {**last, "text": last["text"][:at]}]
+            new = [{"type": last["type"], "text": last["text"][at:]}]
+        thought = "\n\n".join(p["text"] for p in new if p["type"] == "reasoning").strip()
+        answer = "\n\n".join(p["text"] for p in new if p["type"] == "text").strip()
+        question = self._fill(request, CUT_OFF + HEADINGS).format(
+            doing="writing your answer" if last["type"] == "text" else "thinking",
+            words=max(150, min(1500, length // 45)),
+        )
+        used = await asyncio.to_thread(request.tokens, run.left_out, len(request.path), done)
+        room = min(ROOM, length // 4)
+        free = length - used - room - context.estimate_tokens(question) * request.scale - 100
+        letters = int(free / request.scale * context.CHARS_PER_TOKEN * 0.9)
+        if letters < 1000:
+            log.info("No room for notes on a reply that was cut off")
+            return False
+        await self.agent._set_phase(run, "compacting")
+        if thought:
+            thought = _without_middle(thought, letters // 2 if answer else letters)
+            question += f"\n\nYour thought so far:\n{thought}"
+        if answer:
+            answer = _without_middle(answer, letters - len(thought))
+            question += f"\n\nYour answer so far, which the user already has:\n{answer}"
+        try:
+            sent = await asyncio.to_thread(
+                assistant_messages, done, self.agent.loader(request), request.settings["send_thoughts"] != "none"
+            )
+            text = await self._write(
+                request,
+                [*request.history, *sent, {"role": "user", "content": question}],
+                room,
+                lambda kind, value: None,
+            )
+        except (LLMError, TimeoutError, Failed) as error:
+            log.info("No notes on a reply that was cut off: %s", error)
+            return False
+        writing = last["type"] == "text"
+        facts = self._facts(run.message, done if writing else parts)
+        last["so_far"] = {
+            "text": text,
+            "facts": f"{facts}\n\n{ANSWER if writing else THOUGHT + last['text'][-TAIL:]}",
+            "model": request.body["model"],
+            "at": store.now(),
+            **({"from": max(0, len(last["text"]) - ANSWER_TAIL)} if writing else {}),
+        }
+        await self.agent._show(run, last)
+        await self.agent._set_phase(run, "waiting")
+        return True
+
     @staticmethod
     def _facts(message: dict[str, Any], done: list[dict[str, Any]]) -> str:
         """What must be right, whatever the model wrote."""
         out = [FACTS]
         calls = [p for p in done if p["type"] == "tool"]
-        out.append(
-            "Your last calls that the notes stand for:\n"
-            + "\n".join(
-                f"- {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)[:500]}" for p in calls[-3:]
+        if calls:
+            out.append(
+                "Your last calls that the notes stand for:\n"
+                + "\n".join(
+                    f"- {p['name']} with {json.dumps(p.get('args') or {}, ensure_ascii=False)[:500]}"
+                    for p in calls[-3:]
+                )
             )
-        )
         if said := [p["text"] for p in done if p.get("said")]:
             out.append("While you worked, the user wrote:\n" + "\n\n".join(said))
         if text := "\n\n".join(p["text"].strip() for p in done if p["type"] == "text" and p["text"].strip()):

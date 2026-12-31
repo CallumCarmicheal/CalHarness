@@ -1315,21 +1315,21 @@ class Api:
         return JSONResponse({"ok": True})
 
     async def edit_compact(self, request: Request) -> Response:
-        """The user corrects the notes, or deletes them: then the messages count again, back to the notes before. `?call=`: those inside a reply, at that call."""
+        """The user corrects the notes, or deletes them: then the messages count again, back to the notes before. `?part=`: those inside a reply, at the part with this number."""
         message_id, remove = request.path_params["id"], request.method == "DELETE"
         text = "" if remove else text_of(await body_of(request), "text").strip()
         if not remove and not 0 < len(text) <= 100_000:
             raise HTTPException(400, "The notes cannot be empty")
-        chat_id, call = await self._chat_of(message_id), request.query_params.get("call") if remove else None
+        chat_id, at = await self._chat_of(message_id), request.query_params.get("part") if remove else None
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
 
             def work(c) -> None:
                 message = store.get_message(c, message_id)
                 notes = message["compact"]
-                if call:
-                    part = next((p for p in message["parts"] if p.get("call_id") == call and p.get("so_far")), None)
-                    if not part:
+                if at is not None:
+                    part = next((p for i, p in enumerate(message["parts"]) if str(i) == at), {})
+                    if not part.get("so_far"):
                         raise store.NotFound("There are no notes here")
                     del part["so_far"]
                     store.update_message(c, message_id, parts=message["parts"])
