@@ -188,8 +188,17 @@ should first show here that they win something. Not measured: a smaller model, a
   went on in the same group of numbers and was right. Not tried there: a chat with tool calls, and a server that ends the reply itself.
 - [ ] More tests of the notes between two steps: sub-agents, a goal, a call that waits for the user, stopping during it, an error of the model server.
 
-**Recall** (talked about on 31 Dec 2026, not decided). `search_earlier_messages` finds words in old messages. Ideas: find tool calls too, and let a small agent read the old part and give back only a short answer. For what the user
-wanted, why something was decided, or whether something was done already, never for what a file holds now, and only so often in a reply. First measure on a hard chat, with many tool calls and long replies, whether it helps.
+**Recall: measured** (31 Dec 2026, `scripts/dev/measure_recall.py`), not built. `search_earlier_messages` finds words in messages, not in tool calls or what they gave back. A made-up chat of 92 messages, compacted three times by the real model, and what it was asked afterwards:
+
+| Way to look things up | Right, of 11 about results of tools | Letters put into the chat, on average | Seconds, on average |
+|---|---|---|---|
+| The search as it is | 7 | 1,046 | 67 |
+| The same, and it finds tool calls and results too | 11 | 606 | 39 |
+| A helper that searches and gives back a short answer | 11 | 164 | 69 |
+
+What the user wanted and why something was decided was right with the notes alone (9 of 9). With the search as it is, the model also said wrongly that something was never counted. Each question was asked once, on one chat and one model, with several running at a time, so the seconds are only a rough guide. Letters and seconds also count two questions about things that were never said, which all three answered rightly.
+- [ ] Let `search_earlier_messages` find tool calls and results too. It is a few lines in `Earlier` in `compaction.py`, and helped as much as the helper. The helper only pays off where the context is very small. The text of the tool should say that a file is better read as it is now.
+- [ ] The fourth compaction of that chat did not finish within two minutes. Look into why.
 
 - [ ] Try it on long chats: which facts of the last two messages are still known afterwards, how many tokens are won, and how long it takes. Each summary of its own is one more request to a local model.
 - [ ] The limit as a share of the context with 4,000 as the most, since 4,000 is half of a small context. A setting only if one value does not suit all.
@@ -338,6 +347,7 @@ It is not the system prompt, which mounts, folders, workspaces and chats have al
 
 ### Updating from GitHub releases (asked for on 29 Dec 2026, built on 30 Dec 2026)
 Built, see "Updating" in ARCHITECTURE.md. Only tried with a stand-in for GitHub.
+- [ ] Once there is a stable release: `update_channel` in `config.py` to "stable" as the default.
 - [ ] The first real one: a release that is published on GitHub, and then a second one with a higher `version` in `web/package.json`. Releases without the updater have to be unpacked by hand once.
 - [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
 

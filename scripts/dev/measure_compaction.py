@@ -52,20 +52,19 @@ AFTER = ["How is the weather for roofing in general?", "What tools does a roofer
 def add(folder: Path, chat: str, said: list[tuple[str, str, list[str]]], model: str) -> None:
     c = sqlite3.connect(folder / "chat.db", timeout=20, isolation_level=None)
     c.row_factory = sqlite3.Row
-    if True:
-        for who, text, _ in said:
-            asked = text if who == "user" else "Go on with the next part, please."
-            reply = f"{text} {FILL}" if who == "assistant" else f"Noted. {FILL}"
-            for role, words in (("user", asked), ("assistant", reply)):
-                parent = store.get_chat(c, chat)["active_leaf_id"]
-                store.add_message(
-                    c,
-                    chat,
-                    parent,
-                    role,
-                    [{"type": "text", "text": words}],
-                    model=model if role == "assistant" else None,
-                )
+    for who, text, _ in said:
+        asked = text if who == "user" else "Go on with the next part, please."
+        reply = f"{text} {FILL}" if who == "assistant" else f"Noted. {FILL}"
+        for role, words in (("user", asked), ("assistant", reply)):
+            parent = store.get_chat(c, chat)["active_leaf_id"]
+            store.add_message(
+                c,
+                chat,
+                parent,
+                role,
+                [{"type": "text", "text": words}],
+                model=model if role == "assistant" else None,
+            )
     c.close()
 
 
