@@ -645,6 +645,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("DELETE", _M): ("message", FULL),
     ("PUT", f"{_M}/pin"): ("message", INTERACT),
     ("PUT", f"{_M}/whole"): ("message", INTERACT),
+    ("POST", f"{_M}/compact"): ("message", FULL),
     ("PATCH", f"{_M}/compact"): ("message", FULL),
     ("DELETE", f"{_M}/compact"): ("message", FULL),
     ("POST", f"{_M}/plugin"): ("message", INTERACT, "computer"),

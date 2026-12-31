@@ -315,6 +315,7 @@ class Background:
             text = "There is nothing worth shortening in this chat yet."
             try:
                 if await self.agent.compactor.run(chat_id, path, request, auto=False):
+                    await self.agent.compactor.more(chat_id, path[-1]["id"])
                     return
             except (LLMError, TimeoutError, store.NotFound, compaction.Failed) as error:
                 text = f"The chat was not shortened. {error or 'The model took too long.'}"

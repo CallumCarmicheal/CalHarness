@@ -1,5 +1,5 @@
 import { useUnsaved } from "./restarts";
-import { useContext, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { api } from "./api";
 import { short } from "./ContextBreakdown";
 import { Icon } from "./icons";
@@ -8,6 +8,9 @@ import { Markdown } from "./Markdown";
 import type { Message, ToolPart } from "./types";
 import { ago } from "./unread";
 
+/** Deletes the notes inside a reply, at this call. Null where one cannot. */
+export const DropStepNotes = createContext<((call: string) => void) | null>(null);
+
 type Attempt = (work: Promise<unknown>) => Promise<boolean>;
 
 /** The line across the chat that unfolds the notes. */
@@ -15,10 +18,13 @@ function NotesHead({
     title,
     notes,
     hint,
+    old,
     open,
     onToggle
 }: {
     title: string;
+    /** Something they tell of has changed. */
+    old?: boolean;
     /** To say how much shorter they are. */
     notes?: { before: number; after: number };
     hint?: string;
@@ -36,6 +42,7 @@ function NotesHead({
                         {short(notes.before)} → {short(notes.after)} tokens
                     </small>
                 )}
+                {old && <small className="out-of-date">Out of date</small>}
                 <Icon name={open ? "up" : "down"} size={13} />
             </span>
             <i />
@@ -49,7 +56,6 @@ export function NotesLine({
     current,
     busy,
     attempt,
-    onNotice,
     onSide
 }: {
     message: Message;
@@ -57,7 +63,6 @@ export function NotesLine({
     current: boolean;
     busy: boolean;
     attempt: Attempt;
-    onNotice: (text: string) => void;
     /** Opens them in the sidebar, with what the model thought. */
     onSide: () => void;
 }) {
@@ -68,22 +73,16 @@ export function NotesLine({
     useUnsaved(draft !== null && draft !== notes.text);
     const path = `/messages/${message.id}/compact`;
 
-    const remove = () =>
-        void attempt(
-            api<{ turned_off: boolean }>("DELETE", path).then(({ turned_off }) => {
-                if (turned_off) {
-                    onNotice(
-                        "The model gets the whole chat again. Shortening by itself is now off for this chat. You can turn it on in the settings for this chat."
-                    );
-                }
-            })
-        );
+    const edited = notes.changed?.length ?? 0;
+    const gone = notes.gone ?? 0;
+    const stale = current && edited + gone > 0;
 
     return (
         <section className={`notes-line ${current ? "" : "old"}`} aria-label="Shortened for the model">
             <NotesHead
                 title={current ? "The model has notes on everything above" : "Older notes"}
                 notes={notes}
+                old={stale}
                 hint={`${notes.messages} messages, from about ${notes.before.toLocaleString()} to ${notes.after.toLocaleString()} tokens`}
                 open={open}
                 onToggle={() => setOpen(!open)}
@@ -95,6 +94,15 @@ export function NotesLine({
                             ? "Nothing is deleted. You still see every message, but the model gets these notes in place of the ones above, and all messages below as they are. It can still read attached texts."
                             : "The newer notes further down are used in place of these."}
                     </p>
+                    {stale && (
+                        <p className="hint out-of-date">
+                            {edited > 0 &&
+                                `You edited ${edited === 1 ? "a message" : `${edited} messages`} above since. The model is told how ${edited === 1 ? "it reads" : "they read"} now. `}
+                            {gone > 0 &&
+                                `${gone === 1 ? "A message" : `${gone} messages`} above changed or went since, and the notes may still tell of it. `}
+                            &ldquo;Write anew&rdquo; makes them from the messages as they are now.
+                        </p>
+                    )}
                     {draft === null ? (
                         <Markdown text={notes.text} />
                     ) : (
@@ -113,8 +121,27 @@ export function NotesLine({
                                         Edit
                                     </button>
                                 )}
-                                <button type="button" disabled={busy} onClick={remove}>
-                                    {current ? "Send the messages again" : "Remove"}
+                                {current && (
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        data-tip="The model reads the messages again and writes new notes"
+                                        onClick={() => void attempt(api("POST", path))}
+                                    >
+                                        Write anew
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    data-tip={
+                                        current
+                                            ? "The model gets the messages again, back to the notes before. If that is too much, the next message makes new notes"
+                                            : undefined
+                                    }
+                                    onClick={() => void attempt(api("DELETE", path))}
+                                >
+                                    Delete the notes
                                 </button>
                                 <button type="button" onClick={onSide}>
                                     Open at the side
@@ -167,8 +194,9 @@ export function CopiedNotes({ notes }: { notes: NonNullable<Message["compact"]> 
 }
 
 /** In the middle of a reply that read more than fits, below the last call the notes stand for. */
-export function StepNotes({ notes }: { notes: NonNullable<ToolPart["so_far"]> }) {
+export function StepNotes({ call, notes }: { call: string; notes: NonNullable<ToolPart["so_far"]> }) {
     const [open, setOpen] = useState(false);
+    const drop = useContext(DropStepNotes);
 
     return (
         <section className="notes-line in-steps" aria-label="Notes to go on">
@@ -184,6 +212,17 @@ export function StepNotes({ notes }: { notes: NonNullable<ToolPart["so_far"]> })
                         <summary>What the app added</summary>
                         <p className="facts-added">{notes.facts}</p>
                     </details>
+                    {drop && (
+                        <footer>
+                            <button
+                                type="button"
+                                data-tip="The model gets the steps above again. If they do not fit, older messages are left out or become notes"
+                                onClick={() => drop(call)}
+                            >
+                                Delete the notes
+                            </button>
+                        </footer>
+                    )}
                 </div>
             )}
         </section>

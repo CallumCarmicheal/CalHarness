@@ -74,6 +74,12 @@ def test_a_file_larger_than_the_context_is_read_to_its_end(lib, requests):
     assert [p["so_far"] for p in path_of(lib.state(copy))[1]["parts"] if p.get("so_far")] == [
         p["so_far"] for p in steps if p.get("so_far")
     ]
+    # Deleting the last ones brings those before back.
+    at = f"/api/messages/{reply['id']}/compact?call={steps[marked[-1]]['call_id']}"
+    lib.call("DELETE", at)
+    left = [p["so_far"] for p in path_of(lib.state(chat))[1]["parts"] if p.get("so_far")]
+    assert left == [steps[i]["so_far"] for i in marked[:-1]]
+    lib.call("DELETE", at, expect=404)
 
 
 def test_not_when_it_is_off_or_fits(lib, requests):

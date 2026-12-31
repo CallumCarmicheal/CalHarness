@@ -363,7 +363,7 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
   so another version of the chat has its own. The newest on the path counts. No message is changed or deleted.
 - The model writes them at the end of the chat itself, so what it has read is reused. About a fifth of the context stays as it is.
 - It starts at `compact_at` percent after a reply, or during one when messages would be left out otherwise. If it fails, old turns are left out as before,
-  and it is not tried again for 8 messages. Taking automatic notes away turns it off for that chat.
+  and it is not tried again for 8 messages.
 - Attached texts are not in the notes. The app lists all of them itself, and the newest 40 pictures, with the full name of the tool that this chat has for reading them (`Request.reads`).
 - **Inside a reply** (`Compactor.inside`): when what a reply has read itself no longer fits, the model writes notes in place of its earlier steps and goes on. The newest step stays, since its results were not seen yet.
   They are in `so_far` of the last call they stand for, with `facts` from the app: the last calls, the end of what the user already has, and the plan. `prompt.since` gives what is still sent, and whoever asks what the model has in its context goes through it.
@@ -371,7 +371,11 @@ At 720 px and less, the strip on the right becomes one menu in the top bar (`Rai
 - One piece of a long text has at most as many letters as the context has tokens, about a quarter of it (`agent.page_of`), however large `tool_result_limit` is.
 - **Rolling.** Later notes are made from the last notes and the messages after them, never from everything again. The model is told to take the old ones over
   in the same words. A chat that is already too long for one request gets its notes in pieces that way, at most four before a reply.
-- Notes on notes lose detail with every round, in every harness. Ours keeps the messages, so the model can search them with `chat_files__search_earlier_messages`.
+- **Edits and deletes.** `store.mark_notes` marks all notes at or below a message that is edited in place (`changed`, its id) or deleted (`gone`, a count), since each was written from the ones before. `note` tells the model how an edited
+  message reads now, which costs no request. What a deleted one said may still be in the notes, so the page calls them out of date. A new version of a question is a branch, and has only the notes above it.
+- **Deleting notes** (`DELETE /api/messages/{id}/compact`) sends the messages again, back to the notes before. If that is too much, the next message makes new ones, unless `compact` is off. With `?call=` it is the notes inside a reply.
+  **Writing anew** (`POST`, only the newest) deletes them and all others above that are out of date, and makes new ones from the messages.
+- Notes on notes can lose detail with every round. The user's model lost none in eight (`scripts/dev/measure_compaction.py`). Ours keeps the messages, so the model can search them with `chat_files__search_earlier_messages`.
 - Compared on 26 Dec 2026 with Pi, OpenCode, Codex CLI, Gemini CLI and SillyTavern. Pi and OpenCode also update the last summary, and keep the newest
   15,000 to 20,000 tokens as they are. OpenCode's fixed limit of 4,096 tokens is said to drop details, so ours grows with the context (1,800 words at 82k).
 

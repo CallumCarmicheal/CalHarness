@@ -68,7 +68,7 @@ import { WebButton } from "./WebAccess";
 import { serverName } from "./serverName";
 import { QueueBar, QueuePanel } from "./QueueView";
 import { JumpMarks, titleOf } from "./JumpMarks";
-import { NotesLine, WritingNotes } from "./Notes";
+import { DropStepNotes, NotesLine, WritingNotes } from "./Notes";
 import { NotesPanel } from "./NotesPanel";
 import { MonitorPage } from "./MonitorPage";
 import { NewLine, SeenContext } from "./NewLine";
@@ -1933,6 +1933,16 @@ export function App() {
 
     const mayWrite = atLeast(levelHere, chatId ? "interact" : "full");
     const mayChange = atLeast(levelHere, "full");
+
+    const dropStepNotes =
+        mayChange && !running
+            ? (call: string) => {
+                  const m = path.find((m) => m.parts.some((p) => p.type === "tool" && p.call_id === call));
+
+                  void attempt(api("DELETE", `/messages/${m!.id}/compact?call=${encodeURIComponent(call)}`));
+              }
+            : null;
+
     const approval = (state ? state.chat.overrides.approval : newApproval) ?? settings?.approval;
 
     const planWaits =
@@ -3828,147 +3838,153 @@ export function App() {
                                                                                         }}
                                                                                     >
                                                                                         <div className="thread">
-                                                                                            <SeenContext.Provider
-                                                                                                value={seenLine}
+                                                                                            <DropStepNotes.Provider
+                                                                                                value={dropStepNotes}
                                                                                             >
-                                                                                                <Thread
-                                                                                                    key={
-                                                                                                        state?.chat
-                                                                                                            .id ??
-                                                                                                        "none"
-                                                                                                    }
-                                                                                                    path={path}
-                                                                                                    scroller={scroller}
-                                                                                                    place={end}
-                                                                                                    look={layoutOf(
-                                                                                                        look
-                                                                                                    )}
-                                                                                                    keep={(m) =>
-                                                                                                        m.status ===
-                                                                                                            "streaming" ||
-                                                                                                        editing ===
-                                                                                                            m.id ||
-                                                                                                        inside?.inside ===
-                                                                                                            m.id ||
-                                                                                                        target ===
-                                                                                                            m.id ||
-                                                                                                        found === m.id
-                                                                                                    }
-                                                                                                    message={(
-                                                                                                        m,
-                                                                                                        i,
-                                                                                                        slot
-                                                                                                    ) => (
-                                                                                                        <Fragment
-                                                                                                            key={m.id}
-                                                                                                        >
-                                                                                                            {mark &&
-                                                                                                                "before" in
-                                                                                                                    mark &&
-                                                                                                                mark.before ===
-                                                                                                                    m.id && (
-                                                                                                                    <NewLine />
-                                                                                                                )}
-                                                                                                            {slot(
-                                                                                                                <MessageView
-                                                                                                                    news={
-                                                                                                                        inside?.inside ===
-                                                                                                                        m.id
-                                                                                                                            ? inside
-                                                                                                                            : null
-                                                                                                                    }
-                                                                                                                    message={
-                                                                                                                        m
-                                                                                                                    }
-                                                                                                                    found={
-                                                                                                                        found ===
-                                                                                                                        m.id
-                                                                                                                    }
-                                                                                                                    versions={
-                                                                                                                        versions.get(
-                                                                                                                            m.id
-                                                                                                                        ) ??
-                                                                                                                        NO_VERSIONS
-                                                                                                                    }
-                                                                                                                    isLast={
-                                                                                                                        i ===
-                                                                                                                        path.length -
-                                                                                                                            1
-                                                                                                                    }
-                                                                                                                    changes={changes.get(
-                                                                                                                        m.id
+                                                                                                <SeenContext.Provider
+                                                                                                    value={seenLine}
+                                                                                                >
+                                                                                                    <Thread
+                                                                                                        key={
+                                                                                                            state?.chat
+                                                                                                                .id ??
+                                                                                                            "none"
+                                                                                                        }
+                                                                                                        path={path}
+                                                                                                        scroller={
+                                                                                                            scroller
+                                                                                                        }
+                                                                                                        place={end}
+                                                                                                        look={layoutOf(
+                                                                                                            look
+                                                                                                        )}
+                                                                                                        keep={(m) =>
+                                                                                                            m.status ===
+                                                                                                                "streaming" ||
+                                                                                                            editing ===
+                                                                                                                m.id ||
+                                                                                                            inside?.inside ===
+                                                                                                                m.id ||
+                                                                                                            target ===
+                                                                                                                m.id ||
+                                                                                                            found ===
+                                                                                                                m.id
+                                                                                                        }
+                                                                                                        message={(
+                                                                                                            m,
+                                                                                                            i,
+                                                                                                            slot
+                                                                                                        ) => (
+                                                                                                            <Fragment
+                                                                                                                key={
+                                                                                                                    m.id
+                                                                                                                }
+                                                                                                            >
+                                                                                                                {mark &&
+                                                                                                                    "before" in
+                                                                                                                        mark &&
+                                                                                                                    mark.before ===
+                                                                                                                        m.id && (
+                                                                                                                        <NewLine />
                                                                                                                     )}
-                                                                                                                    busy={
-                                                                                                                        running
-                                                                                                                    }
-                                                                                                                    editing={
-                                                                                                                        editing ===
-                                                                                                                        m.id
-                                                                                                                    }
-                                                                                                                    models={
-                                                                                                                        models
-                                                                                                                    }
-                                                                                                                    actions={
-                                                                                                                        actions
-                                                                                                                    }
-                                                                                                                    thinking={
-                                                                                                                        look.thinking
-                                                                                                                    }
-                                                                                                                    steps={
-                                                                                                                        look.steps
-                                                                                                                    }
-                                                                                                                    showModel={
-                                                                                                                        look.showModel
-                                                                                                                    }
-                                                                                                                    plugins={
-                                                                                                                        (
-                                                                                                                            chatPlugins ??
-                                                                                                                            plugins
-                                                                                                                        )
-                                                                                                                            ?.plugins ??
-                                                                                                                        NO_PLUGINS
-                                                                                                                    }
-                                                                                                                    panel={
-                                                                                                                        panelBlock?.message ===
-                                                                                                                        m.id
-                                                                                                                            ? panelBlock.id
-                                                                                                                            : null
-                                                                                                                    }
-                                                                                                                />
-                                                                                                            )}
-                                                                                                            {m.compact && (
-                                                                                                                <NotesLine
-                                                                                                                    message={
-                                                                                                                        m
-                                                                                                                    }
-                                                                                                                    current={
-                                                                                                                        m.id ===
-                                                                                                                        notesAt
-                                                                                                                    }
-                                                                                                                    busy={
-                                                                                                                        running
-                                                                                                                    }
-                                                                                                                    attempt={
-                                                                                                                        attempt
-                                                                                                                    }
-                                                                                                                    onNotice={
-                                                                                                                        setNotice
-                                                                                                                    }
-                                                                                                                    onSide={() => {
-                                                                                                                        setShownNotes(
+                                                                                                                {slot(
+                                                                                                                    <MessageView
+                                                                                                                        news={
+                                                                                                                            inside?.inside ===
                                                                                                                             m.id
-                                                                                                                        );
+                                                                                                                                ? inside
+                                                                                                                                : null
+                                                                                                                        }
+                                                                                                                        message={
+                                                                                                                            m
+                                                                                                                        }
+                                                                                                                        found={
+                                                                                                                            found ===
+                                                                                                                            m.id
+                                                                                                                        }
+                                                                                                                        versions={
+                                                                                                                            versions.get(
+                                                                                                                                m.id
+                                                                                                                            ) ??
+                                                                                                                            NO_VERSIONS
+                                                                                                                        }
+                                                                                                                        isLast={
+                                                                                                                            i ===
+                                                                                                                            path.length -
+                                                                                                                                1
+                                                                                                                        }
+                                                                                                                        changes={changes.get(
+                                                                                                                            m.id
+                                                                                                                        )}
+                                                                                                                        busy={
+                                                                                                                            running
+                                                                                                                        }
+                                                                                                                        editing={
+                                                                                                                            editing ===
+                                                                                                                            m.id
+                                                                                                                        }
+                                                                                                                        models={
+                                                                                                                            models
+                                                                                                                        }
+                                                                                                                        actions={
+                                                                                                                            actions
+                                                                                                                        }
+                                                                                                                        thinking={
+                                                                                                                            look.thinking
+                                                                                                                        }
+                                                                                                                        steps={
+                                                                                                                            look.steps
+                                                                                                                        }
+                                                                                                                        showModel={
+                                                                                                                            look.showModel
+                                                                                                                        }
+                                                                                                                        plugins={
+                                                                                                                            (
+                                                                                                                                chatPlugins ??
+                                                                                                                                plugins
+                                                                                                                            )
+                                                                                                                                ?.plugins ??
+                                                                                                                            NO_PLUGINS
+                                                                                                                        }
+                                                                                                                        panel={
+                                                                                                                            panelBlock?.message ===
+                                                                                                                            m.id
+                                                                                                                                ? panelBlock.id
+                                                                                                                                : null
+                                                                                                                        }
+                                                                                                                    />
+                                                                                                                )}
+                                                                                                                {m.compact && (
+                                                                                                                    <NotesLine
+                                                                                                                        message={
+                                                                                                                            m
+                                                                                                                        }
+                                                                                                                        current={
+                                                                                                                            m.id ===
+                                                                                                                            notesAt
+                                                                                                                        }
+                                                                                                                        busy={
+                                                                                                                            running
+                                                                                                                        }
+                                                                                                                        attempt={
+                                                                                                                            attempt
+                                                                                                                        }
+                                                                                                                        onSide={() => {
+                                                                                                                            setShownNotes(
+                                                                                                                                m.id
+                                                                                                                            );
 
-                                                                                                                        setView(
-                                                                                                                            "notes"
-                                                                                                                        );
-                                                                                                                    }}
-                                                                                                                />
-                                                                                                            )}
-                                                                                                        </Fragment>
-                                                                                                    )}
-                                                                                                />
-                                                                                            </SeenContext.Provider>
+                                                                                                                            setView(
+                                                                                                                                "notes"
+                                                                                                                            );
+                                                                                                                        }}
+                                                                                                                    />
+                                                                                                                )}
+                                                                                                            </Fragment>
+                                                                                                        )}
+                                                                                                    />
+                                                                                                </SeenContext.Provider>
+                                                                                            </DropStepNotes.Provider>
                                                                                             {state?.compacting && (
                                                                                                 <WritingNotes
                                                                                                     onWatch={() => {

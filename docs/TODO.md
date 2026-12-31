@@ -11,9 +11,9 @@ Looked through against the code on 28 Dec 2026.
 The user chose this order on 28 Dec 2026, by what makes chatting better:
 
 1. **8f** web search and opening pages: **built**. What is left is there, first of all a try with the real model.
-2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
+2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi). Deleting a compaction is built.
 3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there.
-4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
+4. **8i** longer chats: measured, and notes know of edits now (31 Dec 2026). What is left is there.
 5. Plan first and commands in the background: **built** (31 Dec 2026).
 
 After that, in this order:
@@ -136,7 +136,6 @@ Wished for: the first message, the first reply, and the last two messages, so th
 - [ ] A proxy of its own (also SOCKS, for Tor), and "only when the VPN is on", tied to the network adapter.
 - [ ] Saving a page to the Library, when the user wants it. Sources with numbers in the reply.
 - [ ] Pages that only work with scripts are refused with a clear word. A browser without a window would be heavy, and is a question of its own.
-- [ ] Results of the web in the notes of a compaction: the notes should say that it came from the web.
 
 **Other tools, first research**, written down before anything is built:
 - [ ] What other harnesses and chat apps bring along (such as Open WebUI, LibreChat, Jan, AnythingLLM, Msty, Cherry Studio, Goose, OpenCode, Claude, ChatGPT), which need a key, and what people miss. Then a list by use against cost, for the user to choose from.
@@ -178,18 +177,11 @@ The light and the patterns that follow the mouse get two levels in “Colours an
 **Today** the newest turns stay word for word, up to a fifth of the context and a quarter of the chat, and otherwise at least the last turn. That turn stays whole however long it is, which can leave little
 room, and in a chat that is already too full it can go into the notes with the rest. So the gain is in long last messages and small contexts.
 
-**First find out: what a compaction depends on** (asked for on 28 Dec 2026, before anything else here)
-- [ ] What happens to later compactions when an older message is edited or deleted. **Known from the code:** later notes are made from the last notes and the messages after them ("Rolling" in ARCHITECTURE.md), and only the newest on the path counts (`compaction.latest`).
-  So by design an edit before the newest notes makes them, and every one after the edit, out of date. Editing the text of a message in place does not seem to touch the notes at all: check that with a test, and also the ids and facts that the app adds itself.
-- [ ] Editing a question makes a new branch, and that branch has only the notes that are above it. Check that it falls back to the right ones.
-- [ ] Decide with the user what to do with notes that are out of date: mark them, offer to make them anew, or do it at the next message. Making all of them anew costs one long request for each on a local model. Ways to compare: notes that stand for themselves (each covers only its own stretch, so one edit costs one), against rolling ones as today.
-- [ ] Write the result into ARCHITECTURE.md, "Compaction". Deleting a compaction (next) needs the same answer.
+**Edits, deletes and deleting a compaction: built** (31 Dec 2026), see "Compaction" in ARCHITECTURE.md.
 
-**Deleting a compaction** (asked for on 28 Dec 2026)
-- [ ] The user can delete a compaction. Everything it stood for, back to the compaction before it, is in the context again. Useful after messages were deleted, which frees room.
-- [ ] If it is too full then, the next message compacts it by itself before it is answered. Today taking **automatic** notes away turns compaction off for that chat (see "Compaction" in ARCHITECTURE.md), which is the opposite, so that has to go.
-  There already: `DELETE /api/messages/{id}/compact` (`edit_compact` in `app.py`) takes the notes away. Look at what the page offers for it and what it says, and whether the older notes count again then.
-- [ ] The same for notes inside a reply (`so_far` at a call).
+**Measured** (31 Dec 2026, `scripts/dev/measure_compaction.py`, the user's Qwen on Strata, made-up chats): notes made from notes lost nothing. After eight compactions in a row all 64 facts were there with a context of
+8,192, and all 40 after five with 14,000. The user's own words, kept word for word beside the notes, saved nothing more and took up to 1,250 tokens, so that was taken out again. The ideas below, summaries of single messages and bands,
+should first show here that they win something. Not measured: a smaller model, a chat full of tool results, and very long messages.
 
 **Compacting in the middle of a reply** (asked for on 28 Dec 2026: more tests, and what is missing)
 - [ ] The wish: the agent is paused, the chat is compacted, and it goes on with the same message in the middle of its thought. It is built in a form (`Compactor.inside`), between two steps. Test it: many tool calls, sub-agents, a goal, a call that waits for the user, stopping during it, an error of the model server.

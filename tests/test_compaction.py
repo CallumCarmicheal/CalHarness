@@ -141,7 +141,7 @@ def test_by_hand_edit_and_take_away(client, requests):
     both = wait_for(lambda: (found := noted(client, chat)) and len(found) == 2 and found)
     settled(client, chat)
     assert "Kept from before" in both[1]["compact"]["text"] and both[1]["compact"]["messages"] == 6
-    assert client.call("DELETE", f"/api/messages/{both[1]['id']}/compact") == {"turned_off": False}
+    assert client.call("DELETE", f"/api/messages/{both[1]['id']}/compact") == {"ok": True}
     client.send(chat, "fifth question")
     assert "The lamp is blue." in sent_text(requests[-1]) and "third question" in sent_text(requests[-1])
     client.call("DELETE", f"/api/messages/{holder['id']}/compact")
@@ -150,11 +150,69 @@ def test_by_hand_edit_and_take_away(client, requests):
     client.call("DELETE", f"/api/messages/{holder['id']}/compact", expect=404)
 
 
-def test_taking_automatic_notes_away_turns_them_off_for_the_chat(client):
+def test_deleted_automatic_notes_come_back_when_it_is_too_full(client):
     chat = client.new_chat()
     fill(client, chat)
-    assert client.call("DELETE", f"/api/messages/{noted(client, chat)[0]['id']}/compact") == {"turned_off": True}
-    assert client.state(chat)["chat"]["overrides"] == {"compact": False}
+    client.call("DELETE", f"/api/messages/{noted(client, chat)[0]['id']}/compact")
+    assert not noted(client, chat) and client.state(chat)["chat"]["overrides"] == {}
+    client.send(chat, "and now?")
+    settled(client, chat)
+    assert noted(client, chat)
+
+
+def compacted(client, chat):
+    count = len(noted(client, chat))
+    client.call("POST", f"/api/chats/{chat}/compact")
+    wait_for(lambda: len(noted(client, chat)) > count)
+    settled(client, chat)
+    return noted(client, chat)
+
+
+def test_edited_and_deleted_messages_make_notes_out_of_date(client, requests):
+    client.call("PATCH", "/api/settings", {"compact": False})
+    chat = client.new_chat()
+    for text in ("first", "second", "third"):
+        client.send(chat, text)
+    compacted(client, chat)
+    for text in ("fourth", "fifth"):
+        client.send(chat, text)
+    assert len(compacted(client, chat)) == 2
+    path = path_of(client.state(chat))
+    reply, newest = path[1], path[-1]
+    client.call("PATCH", f"/api/messages/{newest['id']}", {"texts": {"0": "later"}})  # Below all notes.
+    assert not any(m["compact"].get("changed") for m in noted(client, chat))
+    client.call("PATCH", f"/api/messages/{reply['id']}", {"texts": {"0": "The lamp is 50 cm."}})
+    assert [m["compact"]["changed"] for m in noted(client, chat)] == [[reply["id"]]] * 2
+    client.send(chat, "how tall?")
+    assert "- Message 2, by you: The lamp is 50 cm." in requests[-1]["messages"][1]["content"]
+    copy = client.call("POST", f"/api/messages/{path_of(client.state(chat))[-1]['id']}/branch")["id"]
+    assert noted(client, copy)[0]["compact"]["changed"] == [path_of(client.state(copy))[1]["id"]]
+    client.call("DELETE", f"/api/messages/{path[2]['id']}")
+    assert [m["compact"]["gone"] for m in noted(client, chat)] == [1, 1]
+    # Anew: from the messages, not from the notes before, which were out of date as well.
+    old, new = noted(client, chat)
+    client.call("POST", f"/api/messages/{old['id']}/compact", expect=400)
+    client.call("POST", f"/api/messages/{new['id']}/compact", expect=202)
+    wait_for(lambda: noted(client, chat))
+    settled(client, chat)
+    [fresh] = noted(client, chat)
+    assert "Kept from before" not in fresh["compact"]["text"] and not fresh["compact"].get("gone")
+
+
+def test_a_chat_that_is_not_changed_keeps_the_notes_before(client, requests):
+    """A new version of a question has the notes that are above it, and no others."""
+    client.call("PATCH", "/api/settings", {"compact": False})
+    chat = client.new_chat()
+    for text in ("first", "second", "third"):
+        client.send(chat, text)
+    [old] = compacted(client, chat)
+    for text in ("fourth", "fifth"):
+        client.send(chat, text)
+    compacted(client, chat)
+    asked = path_of(client.state(chat))[4]
+    client.call("PATCH", f"/api/messages/{asked['id']}", {"texts": {"0": "another third"}, "regenerate": True})
+    client.wait(chat)
+    assert [m["id"] for m in noted(client, chat)] == [old["id"]] and "changed" not in old["compact"]
 
 
 def test_a_long_message_makes_room_before_the_reply(client, requests):

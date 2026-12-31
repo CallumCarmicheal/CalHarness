@@ -530,7 +530,7 @@ def test_notes_are_read_and_taken_away(client):
         )
         s.app.choose(m["id"])
         await s.press("enter")
-        await pick(s, "send the messages again")
+        await pick(s, "delete these notes")
         await s.until(lambda: not any(m.get("compact") for m in s.app.chat.path), "the notes going")
 
     play(client, story, chat=chat)

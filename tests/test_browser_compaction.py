@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from playwright.sync_api import expect
 
+from .conftest import path_of
 from .test_browser import SHOTS, browser, finished, page, say
 from .test_browser_look import too_wide
 
@@ -53,7 +54,27 @@ def test_shorten_read_edit_and_take_back(page, client):
     expect(sees.get_by_role("region", name="Compaction notes")).to_contain_text("The lamp is **blue**.")
     page.screenshot(path=SHOTS / "context-compaction.png")
     page.keyboard.press("Escape")
-    line.get_by_role("button", name="Send the messages again").click()
+    # A message above is edited, so the notes are out of date.
+    path = path_of(client.state(client.call("GET", "/api/chats")[0]["id"]))
+    client.call("PATCH", f"/api/messages/{path[1]['id']}", {"texts": {"0": "The lamp is 50 cm tall."}})
+    expect(line.get_by_text("Out of date")).to_be_visible()
+    expect(line).to_contain_text("The model is told how it reads now")
+    line.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "notes-stale.png")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_timeout(300)
+    line.scroll_into_view_if_needed()
+    page.screenshot(path=SHOTS / "notes-stale-390.png")
+    page.set_viewport_size({"width": 1600, "height": 900})
+    line.get_by_role("button", name="Write anew").click()
+    expect(line).to_have_count(0)
+    expect(line).to_be_visible(timeout=15000)
+    if not line.locator(".notes").count():
+        line.get_by_role("button").first.click()
+    expect(line).to_contain_text("The lamp is 40 cm tall.", timeout=15000)
+    expect(line.get_by_text("Out of date")).to_have_count(0)
+    line.get_by_role("button", name="Delete the notes").click()
     expect(line).to_have_count(0)
 
 

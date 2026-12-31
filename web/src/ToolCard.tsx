@@ -597,7 +597,7 @@ export function ToolCard({
             <WroteItems parts={[part]} />
             <LinkedChats parts={[part]} />
             <StartedCommands parts={[part]} />
-            {part.so_far && <StepNotes notes={part.so_far} />}
+            {part.so_far && <StepNotes call={part.call_id} notes={part.so_far} />}
         </>
     );
 }

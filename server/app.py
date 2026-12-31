@@ -1315,29 +1315,55 @@ class Api:
         return JSONResponse({"ok": True})
 
     async def edit_compact(self, request: Request) -> Response:
-        """The user corrects the notes, or takes them away."""
+        """The user corrects the notes, or deletes them: then the messages count again, back to the notes before. `?call=`: those inside a reply, at that call."""
         message_id, remove = request.path_params["id"], request.method == "DELETE"
         text = "" if remove else text_of(await body_of(request), "text").strip()
         if not remove and not 0 < len(text) <= 100_000:
             raise HTTPException(400, "The notes cannot be empty")
+        chat_id, call = await self._chat_of(message_id), request.query_params.get("call") if remove else None
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+
+            def work(c) -> None:
+                message = store.get_message(c, message_id)
+                notes = message["compact"]
+                if call:
+                    part = next((p for p in message["parts"] if p.get("call_id") == call and p.get("so_far")), None)
+                    if not part:
+                        raise store.NotFound("There are no notes here")
+                    del part["so_far"]
+                    store.update_message(c, message_id, parts=message["parts"])
+                    return
+                if not notes:
+                    raise store.NotFound("There are no notes here")
+                store.update_message(c, message_id, compact=None if remove else {**notes, "text": text, "edited": True})
+
+            await self.db.run(work)
+            self.agent.compactor.failed.pop(chat_id, None)  # When it is too full now, the next message makes new ones.
+        await self.agent.publish_state(chat_id)
+        return JSONResponse({"ok": True})
+
+    async def renew_compact(self, request: Request) -> Response:
+        """Writes the notes of this chat anew from the messages, where a message they tell of was edited or deleted since."""
+        message_id = request.path_params["id"]
         chat_id = await self._chat_of(message_id)
         async with self.agent.locks[chat_id]:
             self.agent.ensure_idle(chat_id)
 
-            def work(c) -> bool:
-                notes = store.get_message(c, message_id)["compact"]
-                if not notes:
-                    raise store.NotFound("There are no notes here")
-                store.update_message(c, message_id, compact=None if remove else {**notes, "text": text, "edited": True})
-                # Else the app would write them again after the next reply.
-                off = remove and notes["auto"] and store.settings_for(c, chat_id)["compact"]
-                if off:
-                    store.update_chat(c, chat_id, {"overrides": {"compact": False}})
-                return bool(off)
+            def work(c) -> None:
+                path = store.path_to(c, store.get_chat(c, chat_id)["active_leaf_id"])
+                noted = [m for m in path if m["compact"]]
+                if not noted or noted[-1]["id"] != message_id:
+                    raise store.Invalid("Only the newest notes of a chat can be written anew")
+                for m in noted:
+                    if m["id"] == message_id or m["compact"].get("changed") or m["compact"].get("gone"):
+                        store.update_message(c, m["id"], compact=None)
 
-            off = await self.db.run(work)
+            await self.db.run(work)
+            self.agent.compactor.failed.pop(chat_id, None)
         await self.agent.publish_state(chat_id)
-        return JSONResponse({"turned_off": off})
+        await self.agent.background.compact_now(chat_id)
+        return JSONResponse({"ok": True}, status_code=202)
 
     async def stop(self, request: Request) -> Response:
         return JSONResponse({"stopped": await self.agent.stop(request.path_params["id"])})
@@ -1733,6 +1759,8 @@ class Api:
                 message = store.get_message(c, message_id)
                 parts = self._retagged(c, chat_id, message, store.edit_texts(message, texts), who.id)
                 if not regenerate:
+                    if parts != message["parts"]:
+                        store.mark_notes(c, message_id, "changed")
                     # Undoing an earlier Continue would silently drop this edit.
                     store.update_message(c, message_id, parts=parts, undo=None, suggestions=None, recap=None)
                     return None
@@ -2947,6 +2975,7 @@ class Api:
                 Route("/api/messages/{id}/pin", self.pin, methods=["PUT"]),
                 Route("/api/messages/{id}/whole", self.whole_file, methods=["PUT"]),
                 Route("/api/messages/{id}/compact", self.edit_compact, methods=["PATCH", "DELETE"]),
+                Route("/api/messages/{id}/compact", self.renew_compact, methods=["POST"]),
                 Route("/api/chats/{id}/stop", self.stop, methods=["POST"]),
                 Route("/api/chats/{id}/approve", self.approve, methods=["POST"]),
                 Route("/api/chats/{id}/recommend", self.recommend, methods=["POST"]),

@@ -970,8 +970,27 @@ def _lift(c: Conn, message: dict[str, Any]) -> bool:
     return True
 
 
+def mark_notes(c: Conn, message_id: str, how: str) -> None:
+    """Notes at or below this message were written from what it said. `how`: it was "changed", or it is "gone"."""
+    rows = c.execute(
+        """WITH RECURSIVE down(id) AS (
+               SELECT ? UNION ALL SELECT m.id FROM messages m JOIN down ON m.parent_id = down.id
+           ) SELECT id FROM messages WHERE compact IS NOT NULL AND id IN (SELECT id FROM down)""",
+        (message_id,),
+    ).fetchall()
+    for row in rows:
+        notes = get_message(c, row["id"])["compact"]
+        if how == "gone":
+            notes["gone"] = notes.get("gone", 0) + 1
+        elif message_id not in notes.setdefault("changed", []):
+            notes["changed"].append(message_id)
+        update_message(c, row["id"], compact=notes)
+
+
 def delete_message(c: Conn, message_id: str, below: bool = False) -> str:
     """Delete a message, or with `below` all its versions and everything after them. Returns the chat id."""
+    if not below:
+        mark_notes(c, message_id, "gone")
     message = get_message(c, message_id)
     chat_id, parent_id = message["chat_id"], message["parent_id"]
     if not below and _lift(c, message):
@@ -1018,6 +1037,12 @@ def answered(c: Conn, chat: dict[str, Any]) -> list[dict[str, Any]]:
     return path
 
 
+def _notes_of_copy(notes: dict[str, Any] | None, ids: dict[str, str]) -> dict[str, Any] | None:
+    if not notes or not notes.get("changed"):
+        return notes
+    return {**notes, "changed": [ids[i] for i in notes["changed"] if i in ids]}
+
+
 def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title: str) -> dict[str, Any]:
     chat = create_chat(
         c,
@@ -1050,7 +1075,7 @@ def copy_chat(c: Conn, source: dict[str, Any], path: list[dict[str, Any]], title
             form_state=old["form_state"],
             error=old["error"],
             extras=[e for e in old["extras"] or [] if tags.usable(e)] or None,
-            compact=old["compact"],
+            compact=_notes_of_copy(old["compact"], {**ids, old["id"]: copy["id"]}),
             pinned=old["pinned"],
             plan=old["plan"],
         )

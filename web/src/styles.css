@@ -1495,6 +1495,7 @@ dialog.palette::backdrop { background: rgb(0 0 0 / 0.3); }
 .notes-line.old .fold-notes svg:first-child { color: inherit; }
 .notes { margin-top: 8px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
 .notes > .hint { margin: 0 0 12px; }
+.notes-line .out-of-date { color: var(--accent); }
 .notes textarea { width: 100%; }
 .notes footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; }
 .notes footer small { margin-left: auto; color: var(--muted); }

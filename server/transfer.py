@@ -167,6 +167,11 @@ def _read_extras(given: Any, folder: Path) -> list[dict] | None:
     return out or None
 
 
+def _stale(notes: dict[str, Any]) -> int:
+    gone, changed = notes.get("gone"), notes.get("changed")
+    return (gone if type(gone) is int and gone > 0 else 0) + (len(changed) if isinstance(changed, list) else 0)
+
+
 def _read_compact(given: Any) -> dict | None:
     if not isinstance(given, dict) or not (text := (_text(given.get("text"), 100_000) or "").strip()):
         return None
@@ -181,6 +186,8 @@ def _read_compact(given: Any) -> dict | None:
         "edited": given.get("edited") is True,
         "thought": _text(given.get("thought"), 200_000) or "",
         **numbers,
+        # The messages have other ids here, so an edited one only makes the notes out of date.
+        **({"gone": stale} if (stale := _stale(given)) else {}),
     }
 
 

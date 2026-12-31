@@ -31,6 +31,7 @@ ROOM = 4096  # For the notes, and for a model that thinks first.
 SECONDS = 600
 LISTED = 40  # Pictures the model is told about. Texts are all named.
 TAIL = 1_500  # Letters of what the user has already got, for notes inside a reply.
+EDITED = 1_500  # Letters of a message that was changed after the notes.
 
 ASK = """This chat is getting too long for you, so its messages {upto} will be replaced by notes that you write now. You will carry on from these notes and the messages after them, so write down what you need.
 
@@ -40,7 +41,7 @@ Goals, wishes and instructions that still count, close to the user's own words. 
 ## What happened
 What was done, found out and decided, in order, with the reasons, and what was tried and did not work. For a story: the plot so far, the characters and how they stand to each other, the places and the tone.
 ## Facts to keep
-Names, numbers, addresses, code and wording that may be needed again, exactly as they were.
+Names, numbers, addresses, code and wording that may be needed again, exactly as they were. Say so of what came from the web.
 ## Where it stands
 What was last talked about, what is still open, and what you said you would do.
 
@@ -178,6 +179,24 @@ def pin_parts(pins: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
     return out
 
 
+def _text(m: dict[str, Any]) -> str:
+    return "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()
+
+
+def _cut(text: str, most: int, number: int) -> str:
+    return text if len(text) <= most else f"{text[:most].rstrip()}… (cut, message {number} has all of it)"
+
+
+def _edits(covered: list[dict[str, Any]]) -> str:
+    """Messages that were edited after the notes were written, as they are now. See `store.mark_notes`."""
+    changed = set(covered[-1]["compact"].get("changed") or [])
+    return "\n".join(
+        f"- Message {number}, by {'the user' if m['role'] == 'user' else 'you'}: {_cut(_text(m), EDITED, number) or 'nothing any more'}"
+        for number, m in enumerate(covered, 1)
+        if m["id"] in changed
+    )
+
+
 def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any] | None:
     """The part that goes in front of the first message that is still sent."""
     if not (count := latest(path)):
@@ -191,6 +210,8 @@ def note(path: list[dict[str, Any]], in_library: bool = False) -> dict[str, Any]
         else ""
     )
     text = f"The first {count} messages of this chat were replaced by notes you wrote about them. The user can still see those messages.{kept}\n\n{covered[-1]['compact']['text']}"
+    if edits := _edits(covered):
+        text += f"\n\nThe user edited these messages after the notes were written. This is how they read now, and it counts more than the notes:\n{edits}"
     if listed := _listed(covered, in_library):
         text += "\n\nResources from those messages:\n" + "\n".join(listed)
         if in_library:
@@ -223,9 +244,7 @@ class Earlier:
     ):
         self.whole = read_whole  # Of a text that is too long for its message.
         self.parts, self.page = {p["id"]: p for p in attached}, max(500, min(20_000, page - 300))
-        self.messages = [
-            (m["role"], "\n".join(p["text"] for p in m["parts"] if p["type"] == "text").strip()) for m in covered
-        ]
+        self.messages = [(m["role"], _text(m)) for m in covered]
 
     def tools(self) -> list[Tool]:
         search = Tool(
@@ -405,6 +424,15 @@ class Compactor:
             ):
                 return
 
+    async def more(self, chat_id: str, message_id: str) -> None:
+        """After notes by hand: a chat that was far too long still is, since they are made in pieces."""
+        for _ in range(ROUNDS - 1):
+            _, path, request = await self.request_for(chat_id, message_id)
+            length = request.context_length or 10**9
+            room = length - context.reply_room(length, request.body.get("max_tokens"))
+            if request.tokens(0, len(request.path)) <= room or not await self.run(chat_id, path, request, auto=True):
+                return
+
     def may_try(self, chat_id: str, path: list[dict[str, Any]]) -> bool:
         return len(path) >= self.failed.get(chat_id, 0)
 
@@ -434,6 +462,7 @@ class Compactor:
                 if (kept := numbered(path[:done]))
                 else 0
             )
+            earlier = next((m["compact"] for m in reversed(path[:done]) if m["compact"]), {})
             compact = {
                 "text": text,
                 "model": request.body["model"],
@@ -446,6 +475,8 @@ class Compactor:
                 ),
                 "thought": live["thought"].strip()[:200_000],
                 "seconds": round(time.monotonic() - started),
+                # They were written from the ones before, which may still tell of a message that was deleted.
+                **({"gone": earlier["gone"]} if earlier.get("gone") else {}),
             }
 
             def save(c):

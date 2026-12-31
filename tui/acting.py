@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from textual import events, on, work
 from textual.app import App, ComposeResult
@@ -417,12 +418,39 @@ class Acting(App[int]):
                     Command(
                         "drop-notes",
                         "",
-                        "Remove these notes" if m.get("old_notes") else "Send the messages again in place of the notes",
-                        lambda: self.run_worker(self.drop_notes(m)),
+                        "Delete these notes",
+                        lambda: self.do(
+                            "DELETE", f"/messages/{m['id']}/compact", None, "The model gets the messages again"
+                        ),
                         off=busy,
+                    ),
+                    Command(
+                        "renew-notes",
+                        "",
+                        "Write these notes anew",
+                        lambda: self.do("POST", f"/messages/{m['id']}/compact"),
+                        off=busy or ("Newer notes are used in place of these" if m.get("old_notes") else ""),
                     ),
                 ]
                 if m.get("compact")
+                else []
+            ),
+            *(
+                [
+                    Command(
+                        "drop-step-notes",
+                        "",
+                        "Delete the notes inside this reply",
+                        lambda: self.do(
+                            "DELETE",
+                            f"/messages/{m['id']}/compact?call={quote(inside)}",
+                            None,
+                            "The model gets the steps again",
+                        ),
+                        off=busy,
+                    )
+                ]
+                if (inside := next((p["call_id"] for p in reversed(m["parts"]) if p.get("so_far")), ""))
                 else []
             ),
             Command("raw", "", "Raw data", lambda: self.show_raw(m), keys="V"),
@@ -612,6 +640,8 @@ class Acting(App[int]):
             if m.get("old_notes")
             else "The model gets these in place of the messages above. Nothing is deleted."
         )
+        if n.get("changed") or n.get("gone"):
+            hint += " Out of date: a message they tell of was edited or deleted since."
         size = f" {tokens(n['before'])} → {tokens(n['after'])} tokens." if n.get("before") else ""
         self.push_screen(
             Reader(
@@ -631,10 +661,6 @@ class Acting(App[int]):
                 else None
             ),
         )
-
-    async def drop_notes(self: Any, m: Message) -> None:
-        if (answer := await self.ask("DELETE", f"/messages/{m['id']}/compact")) and answer.get("turned_off"):
-            self.tell("The model gets the whole chat again. Shortening by itself is now off for this chat.")
 
     # --- changed files ---
 

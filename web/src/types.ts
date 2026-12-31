@@ -473,6 +473,10 @@ export interface Message {
         at: number;
         auto: boolean;
         edited?: boolean;
+        /** Messages they tell of that were edited since. The model gets those as they are now. */
+        changed?: string[];
+        /** How many of them were deleted since. */
+        gone?: number;
         /** How many messages they stand for. */
         messages: number;
         before: number;
