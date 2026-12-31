@@ -346,9 +346,9 @@ It is not the system prompt, which mounts, folders, workspaces and chats have al
 - [ ] A button "Licences" in Settings, About, that shows LICENSE and THIRD-PARTY-NOTICES.md. Both are in the release zip already.
 
 ### Updating from GitHub releases (asked for on 29 Dec 2026, built on 30 Dec 2026)
-Built, see "Updating" in ARCHITECTURE.md. Only tried with a stand-in for GitHub.
+Built, see "Updating" in ARCHITECTURE.md. v0.1.0 is published as a pre-release (31 Dec 2026). A copy of it that called itself 0.0.9 updated itself from GitHub, with its chat kept.
 - [ ] Once there is a stable release: `update_channel` in `config.py` to "stable" as the default.
-- [ ] The first real one: a release that is published on GitHub, and then a second one with a higher `version` in `web/package.json`. Releases without the updater have to be unpacked by hand once.
+- [ ] The second release, with a higher `version` in `web/package.json`. Releases without the updater have to be unpacked by hand once.
 - [x] "Restart" is only for administrators: not shown to others in the settings, the command palette or the terminal, and refused by the server.
 
 ### The mark of sub-agents in the list of chats (30 Dec 2026)
