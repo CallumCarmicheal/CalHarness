@@ -28,6 +28,7 @@ def test_auto_approve(page, client, project):
     card.get_by_role("button", name="run").first.click()
     expect(card).to_contain_text("Approved by the model: You asked for this.")
     page.screenshot(path=SHOTS / "auto-approved.png")
+    finished(page, "Tool said")  # What is written before that goes into this reply.
     say(page, call("files__run", command="Remove-Item plan.txt"))
     ask = page.locator(".tool-ask")
     expect(ask).to_contain_text("Yours to decide: It deletes something.")

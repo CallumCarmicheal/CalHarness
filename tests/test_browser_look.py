@@ -366,6 +366,8 @@ def test_right_click_menus_and_new_title(page, client):
     assert menu.evaluate("e => e.clientHeight") > 200
     page.screenshot(path=SHOTS / "context-menu.png")
     page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("menuitem", name="Open in a new tab")).to_be_focused()
+    page.keyboard.press("ArrowDown")
     expect(menu.get_by_role("menuitem", name="Pin")).to_be_focused()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)

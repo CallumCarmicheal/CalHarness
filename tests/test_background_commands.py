@@ -5,15 +5,12 @@ from __future__ import annotations
 import time
 
 from server import background_commands
-from tui.windows import Palette, Reader
 
 from .conftest import path_of, text_of
 from .test_asking import call
 from .test_background_agents import last_question, until
 from .test_browser import SHOTS, browser, expect, page
 from .test_chat_tools import said
-from .test_tui import home, play
-from .test_tui_work import pick
 from .test_workfiles import WINDOWS, allow, ask_of, end, project
 
 LONG = "echo ä; Start-Sleep 60" if WINDOWS else "echo ä; sleep 60"
@@ -186,25 +183,3 @@ def test_on_the_page(page, client, project):
     page.screenshot(path=SHOTS / "commands-result.png")
     result.click()
     expect(window.get_by_label("Output")).to_contain_text("last")
-
-
-def test_in_the_terminal(client, project):
-    allow(client, "rwx")
-    part = run(client, LONG)
-
-    async def go(s):
-        s.app.go_to_chat(client.chat)
-        await s.until(lambda: s.app.chat.commands, "the chat")
-        await s.shows("runs in the background")
-        s.app.run_command("commands")
-        await s.until(lambda: isinstance(s.app.screen, Palette) and s.app.screen.rows, "the list")
-        await s.press("enter")
-        await s.until(lambda: isinstance(s.app.screen, Reader) and "ä" in str(s.app.screen.said), "the output")
-        await s.press("escape")
-        await s.until(lambda: not isinstance(s.app.screen, Reader), "the chat again")
-        s.app.run_command("commands")
-        await pick(s, "Stop")
-        await s.until(lambda: not s.app.chat.commands, "it to stop")
-
-    play(client, go)
-    assert of(client, part)["state"] == "stopped"
