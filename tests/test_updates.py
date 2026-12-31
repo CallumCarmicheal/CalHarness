@@ -49,9 +49,10 @@ class GitHub:
         self.latest = f"http://127.0.0.1:{self.port}/latest"
         self.downloads = f"http://127.0.0.1:{self.port}/files/"
 
-    def release(self, version: str, pack: bytes, digest: str | None = None, name: str = "") -> None:
+    def release(self, version: str, pack: bytes, digest: str | None = None, name: str = "", **more) -> None:
         name = name or f"CalHarness-{version}-abc1234.zip"
         said = {
+            **more,
             "tag_name": f"v{version}",
             "published_at": "2026-12-31T10:00:00Z",
             "body": "## Better\n- Everything",
@@ -65,7 +66,7 @@ class GitHub:
                 }
             ],
         }
-        self.files = {"/latest": json.dumps(said).encode(), f"/files/{name}": pack}
+        self.files = {"/latest": json.dumps([said]).encode(), f"/files/{name}": pack}
 
 
 @pytest.fixture
@@ -259,6 +260,17 @@ def test_which_version_is_newer():
     assert updates.numbers("nightly") == updates.numbers("1.0-beta") == ()
 
 
+def test_the_newest_of_each_channel():
+    def one(tag: str, **more) -> dict:
+        return {"tag_name": tag, "html_url": "https://github.com/x", "assets": [], **more}
+
+    said = [one("nightly"), one("v0.9.1"), one("v0.10.0", prerelease=True), one("v0.11.0", draft=True)]
+    assert {k: v["version"] for k, v in updates.newest(said).items()} == {"stable": "0.9.1", "prerelease": "0.10.0"}
+    said.append(one("v1.0.0"))  # Newer than any pre-release, so it is for both.
+    assert {v["version"] for v in updates.newest(said).values()} == {"1.0.0"}
+    assert updates.newest([]) == updates.newest([one("nightly")]) == {}
+
+
 # --- in the app -----------------------------------------------------------
 
 
@@ -300,7 +312,7 @@ def test_the_notice_and_its_answers(client, github, told):
     github.files = {}
     said = look(client, told)
     assert said["newer"] is None and not said["error"]
-    github.files = {"/latest": b"[]"}
+    github.files = {"/latest": b"{}"}
     assert "does not understand" in look(client, told)["error"]
 
 
@@ -396,6 +408,22 @@ def test_by_itself_only_when_turned_on(client, told, program):
     told.known["failed"] = {"version": "1.1.0", "why": ""}
     look(client, told)
     assert not told.ready()  # Not over and over.
+
+
+def test_stable_or_pre_release(client, github, told):
+    channel = lambda to: client.call("PATCH", "/api/settings", {"update_channel": to})  # noqa: E731
+    newer = lambda: client.call("GET", "/api/updates")["newer"]  # noqa: E731
+    client.call("PATCH", "/api/settings", {"update_channel": "nightly"}, expect=400)
+    github.release("1.1.0", packed(NEW), prerelease=True)
+    client.call("PATCH", "/api/settings", {"auto_update": True})
+    assert look(client)["newer"]["version"] == "1.1.0"
+    wait_for(told.ready, "the new version")
+    channel("stable")
+    assert newer() is None
+    wait_for(lambda: not told.ready(), "that the pre-release is not put in place")
+    channel("prerelease")
+    assert newer()["version"] == "1.1.0" and len([p for p in github.asked if p == "/latest"]) == 1
+    wait_for(told.ready, "the new version again")
 
 
 def test_the_env_file_ends_the_looking(tmp_path, monkeypatch):

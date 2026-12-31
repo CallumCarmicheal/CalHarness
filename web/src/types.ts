@@ -774,6 +774,7 @@ export interface Settings {
     live_html: boolean;
     /** A newer version is put in place at the next start. */
     auto_update: boolean;
+    update_channel: "stable" | "prerelease";
     delete_unused_files: boolean;
     /** Made pictures become JPGs by themselves. */
     compress_pictures: boolean;

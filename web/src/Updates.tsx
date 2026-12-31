@@ -3,7 +3,7 @@ import { api } from "./api";
 import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
 import type { Settings } from "./types";
-import { Switch } from "./ui";
+import { Choice, Switch } from "./ui";
 
 export interface Updates {
     version: string;
@@ -65,6 +65,8 @@ export async function answerUpdate(answer: "later" | "ignore" | "show"): Promise
     await api("POST", "/updates/answer", { answer });
     window.dispatchEvent(new Event(CHANGED));
 }
+
+const CHANNELS = { stable: "Stable", prerelease: "Pre-release" };
 
 const HINDERED = {
     "": "",
@@ -160,6 +162,9 @@ export function UpdateSettings({
         return work.catch((e: Error) => setProblem(e.message));
     }, []);
 
+    // The other channel has other versions.
+    useEffect(() => void window.dispatchEvent(new Event(CHANGED)), [settings.update_channel]);
+
     const look = async () => {
         setLooking(true);
 
@@ -236,6 +241,17 @@ export function UpdateSettings({
                         </a>
                     )}
                 </details>
+            )}
+            {admin && (
+                <div className="update-channel">
+                    <Choice
+                        label="Updates to look for"
+                        options={CHANNELS}
+                        value={settings.update_channel}
+                        onChange={(update_channel) => onSave({ update_channel })}
+                    />
+                    <small>Pre-releases come sooner and are tried less. Stable versions count for both.</small>
+                </div>
             )}
             {admin && told && told.hindered !== "source" && (
                 <Switch

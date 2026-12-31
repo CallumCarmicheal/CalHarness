@@ -339,6 +339,7 @@ DEFAULT_SETTINGS = {
     "load_remote_images": True,
     "delete_unused_files": True,  # Images that no message, queue or draft uses any more.
     "auto_update": False,  # A newer version is made ready by itself and put in place at the next start, see updates.py.
+    "update_channel": "prerelease",  # Or "stable": which releases count as newer. To be "stable" for new installations once there is a stable release.
     "compress_pictures": False,  # Made pictures become JPGs by themselves, see compress.py. One can always be done by hand.
     "compress_after": 24,  # Hours that they stay as they were made.
     "compress_quality": 92,
@@ -416,6 +417,7 @@ SERVER_LEVEL = {
     "load_by",
     "setting_access",
     "auto_update",
+    "update_channel",
     "delete_unused_files",
     "library_summaries",
     "library_idle",

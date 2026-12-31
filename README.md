@@ -25,9 +25,10 @@ CalHarness sits between you and a model server such as [LM Studio](https://lmstu
 - **Uses tools, and asks first.** MCP servers, web search, and reading, editing and running things in folders you choose.
 - **Shows what the model sees.** Look at the exact text it was sent, and what fills up the context.
 - **Lets you change anything.** Edit any message, including the model's, keep several versions of a reply, or fork the chat.
+- **Keeps long chats going.** When the context fills up, older messages become notes. You can read them, delete them or have them written anew, and the messages themselves stay.
 - **Remembers.** For one chat or a whole workspace. You can read, change and delete all of it.
 - **Makes images** with [Forge](https://github.com/lllyasviel/stable-diffusion-webui-forge). The model writes the prompt, you edit it and press Generate.
-- **Hands work to sub-agents,** or works towards a goal over several turns.
+- **Hands work to sub-agents,** several at once or in the background while you go on chatting. It can also work towards a goal over several turns.
 - **Works for more than one person.** Everyone has their own login and chats, and can share them.
 - **Watches your hardware.** Speed, graphics card, memory, and what a reply cost in electricity.
 - **Runs in a terminal too,** with the same chats, by keyboard or mouse.
@@ -53,6 +54,8 @@ If clicking "allow" all day gets old, turn on auto-approve. A model then checks 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/question-dark.png"><img src="docs/media/question-light.png" alt="The app asks before a command runs. It shows that a stray semicolon would delete a whole folder, and recommends not to allow it."></picture>
 
 The note comes from a model too, so read the command before you allow it. [docs/AUTO-APPROVE.md](docs/AUTO-APPROVE.md) explains how it decides.
+
+For larger changes there is "Plan first": the model only looks and writes a plan, and changes nothing until you accept it. Commands that take long can run in the background, with their output and a stop button.
 
 </details>
 
@@ -110,7 +113,7 @@ You need [Python 3.11](https://www.python.org/downloads/) or newer and a running
 
 The first start takes about a minute because it downloads the Python packages. Chats and settings are stored in the `data` folder.
 
-When there is a newer release, the bell tells you. It is only installed when you press Update, or at the next start if you turn that on in Settings, About CalHarness. If the new version does not start, the old one comes back. You can also stop CalHarness with `stop.bat` or `sh stop.sh` and unpack a newer release over the old one.
+When there is a newer release, the bell tells you. It is only installed when you press Update, or at the next start if you turn that on in Settings, About CalHarness. There you also choose between stable versions and pre-releases. If the new version does not start, the old one comes back. You can also stop CalHarness with `stop.bat` or `sh stop.sh` and unpack a newer release over the old one.
 
 <details>
 <summary>Running from source</summary>

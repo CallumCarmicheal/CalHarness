@@ -120,6 +120,7 @@ PRIVATE = (
 )  # Only for administrators.
 CHOICES = {
     "load_by": ("admins", "everyone"),
+    "update_channel": updates.CHANNELS,
     "library_shared": ("ask", "allow", "never"),
     "ui_mode": ("auto", "always", "off"),
     "openui_prompt": ("compact", "full"),
@@ -673,7 +674,9 @@ class Api:
         )
         if "model_rules" in values:
             self.agent.models_of = ""  # The next request asks for the models again.
-        if "auto_update" in values:
+        if "update_channel" in values:
+            self.updates.choose(values["update_channel"])
+        if values.keys() & {"auto_update", "update_channel"}:
             background = asyncio.create_task(self.updates.by_itself())
             self.updating.add(background)
             background.add_done_callback(self.updating.discard)

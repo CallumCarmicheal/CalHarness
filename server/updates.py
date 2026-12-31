@@ -24,11 +24,12 @@ from typing import Any
 import httpx2
 
 from . import store, swap
-from .config import ROOT, Config
+from .config import DEFAULT_SETTINGS, ROOT, Config
 from .version import about
 
 log = logging.getLogger("calharness")
-LATEST = "https://api.github.com/repos/CallumCarmicheal/CalHarness/releases/latest"  # No drafts, and none that is only for trying.
+LATEST = "https://api.github.com/repos/CallumCarmicheal/CalHarness/releases?per_page=100"  # "/latest" would leave out the pre-releases.
+CHANNELS = ("stable", "prerelease")
 DOWNLOADS = "https://github.com/CallumCarmicheal/CalHarness/releases/download/"
 HEADERS = {"User-Agent": "CalHarness", "Accept": "application/vnd.github+json"}
 FIRST, HOUR, DAY = 20, 3600, 86400  # Seconds. The first look waits until the start is over.
@@ -48,8 +49,6 @@ def read_release(said: Any) -> dict[str, Any]:
     """What we need of GitHub's answer."""
     try:
         version = said["tag_name"].strip().removeprefix("v")
-        if not numbers(version):
-            raise store.Invalid(f"The newest release has a name that is not a version: {said['tag_name'][:40]}")
         found = next(
             (a for a in said["assets"] if re.fullmatch(r"CalHarness-[\w.-]+\.zip", a["name"])),
             {"browser_download_url": "", "size": 0},
@@ -64,9 +63,20 @@ def read_release(said: Any) -> dict[str, Any]:
             "digest": str(found.get("digest") or ""),
         }
     except (KeyError, TypeError, AttributeError, ValueError) as error:
-        if isinstance(error, store.Invalid):
-            raise
         raise store.Invalid("GitHub gave an answer that CalHarness does not understand.") from error
+
+
+def newest(said: Any) -> dict[str, Any]:
+    """For each channel the release with the highest version. "prerelease" has the stable ones too. Whatever is not named after a version does not count."""
+    if not isinstance(said, list) or not all(isinstance(r, dict) for r in said):
+        raise store.Invalid("GitHub gave an answer that CalHarness does not understand.")
+    found = [r for r in said if not r.get("draft") and numbers(str(r.get("tag_name")))]
+    channels = {"stable": [r for r in found if not r.get("prerelease")], "prerelease": found}
+    return {
+        channel: read_release(max(those, key=lambda r: numbers(r["tag_name"])))
+        for channel, those in channels.items()
+        if those
+    }
 
 
 def unpack(file: Path, target: Path, version: str) -> None:
@@ -97,7 +107,10 @@ class Updates:
         self._file = config.data_dir / "updates.json"
         self.known: dict[str, Any] = {
             "looked": 0,
-            "latest": None,
+            "releases": {},  # The newest of each channel.
+            "channel": DEFAULT_SETTINGS[
+                "update_channel"
+            ],  # As in the settings, kept here since those take waiting for.
             "ignored": "",
             "later": 0,
             "failed": None,
@@ -109,7 +122,7 @@ class Updates:
     # --- what there is ---
 
     def newer(self) -> dict[str, Any] | None:
-        latest = self.known["latest"]
+        latest = self.known["releases"].get(self.known["channel"])
         return latest if latest and numbers(latest["version"]) > numbers(self.about()["version"]) else None
 
     def hindered(self) -> str:
@@ -158,11 +171,11 @@ class Updates:
                 async with httpx2.AsyncClient(trust_env=False, timeout=15, headers=HEADERS) as client:
                     answer = await client.get(self.latest_at, follow_redirects=True)
                 if answer.status_code == 404:  # Nothing was released yet.
-                    latest = None
+                    releases = {}
                 elif answer.status_code != 200:
                     raise store.Invalid(f"GitHub answered with the error {answer.status_code}. Try again later.")
                 else:
-                    latest = read_release(answer.json())
+                    releases = newest(answer.json())
             except httpx2.HTTPError:
                 self.error = "GitHub cannot be reached."
             except json.JSONDecodeError:
@@ -170,7 +183,7 @@ class Updates:
             except store.Invalid as error:
                 self.error = str(error)
             else:
-                self._keep(looked=int(time.time()), latest=latest)
+                self._keep(looked=int(time.time()), releases=releases)
 
     async def _watch(self) -> None:
         """Soon after the start, and then once a day."""
@@ -197,6 +210,11 @@ class Updates:
         if self._task:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
+
+    def choose(self, channel: str) -> None:
+        """What GitHub said counts for both, so nobody has to be asked again."""
+        if channel != self.known["channel"]:
+            self._keep(channel=channel)
 
     # --- answers to the notice ---
 
@@ -288,17 +306,21 @@ class Updates:
 
     async def by_itself(self) -> None:
         """With `auto_update`: the newer version is ready for the next start. Not one that is ignored or did not work."""
-        if self.auto_off or not (await self.settings())["auto_update"]:
-            return self.forget(only_auto=True)
+        settings = await self.settings()
+        self.choose(settings["update_channel"])
         latest = self.newer()
+        if self.auto_off or not settings["auto_update"] or self.ready() != (latest or {}).get("version"):
+            self.forget(only_auto=True)
+        if self.auto_off or not settings["auto_update"]:
+            return
         if not latest or self.hindered():
-            return None
+            return
         version = latest["version"]
         if version in (self.known["ignored"], (self.known["failed"] or {}).get("version"), self.ready()):
-            return None
+            return
         try:
             await self.fetch(version)
             self.go(version, auto=True)
         except (store.Invalid, OSError) as error:
             log.warning("CalHarness %s could not be made ready: %s", version, error)
-        return None
+        return

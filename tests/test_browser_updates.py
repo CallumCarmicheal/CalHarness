@@ -50,6 +50,19 @@ def test_how_it_looks(client, shown, name, width, height, scheme):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def test_choosing_the_channel(client, github, told, shown):
+    github.release("1.1.0", b"", prerelease=True)
+    look(client, told)
+    page = shown(1300, 900, "light")
+    dialog = settings(page, "About CalHarness")
+    expect(dialog).to_contain_text("CalHarness 1.1.0 is out")
+    dialog.get_by_role("radio", name="Stable").click()
+    expect(dialog).to_contain_text("There is no newer version")
+    expect(page.get_by_role("button", name="CalHarness 1.1.0 is out")).to_have_count(0)
+    dialog.get_by_role("radio", name="Pre-release").click()
+    expect(dialog).to_contain_text("CalHarness 1.1.0 is out")
+
+
 def test_ignoring_and_updating(client, shown):
     asked = restarts(client)
     page = shown(1300, 900, "dark")

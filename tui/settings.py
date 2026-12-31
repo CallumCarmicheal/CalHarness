@@ -391,6 +391,13 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 {"only": "admin"},
             ),
             (
+                "update_channel",
+                "Updates to look for",
+                "choice",
+                "Pre-releases come sooner and are tried less. Stable versions count for both.",
+                {"only": "admin", "of": {"stable": "Stable", "prerelease": "Pre-release"}},
+            ),
+            (
                 "delete_unused_files",
                 "Delete files that nothing uses any more",
                 "switch",
