@@ -59,14 +59,6 @@ def _find(
     return store.get_chat(c, found[0])
 
 
-def _origin(c: sqlite3.Connection, message_id: str | None) -> dict[str, Any]:
-    """Which chat started the turn this reply belongs to. Empty when it was the user."""
-    question = (
-        next((m for m in reversed(store.path_to(c, message_id)) if m["role"] == "user"), None) if message_id else None
-    )
-    return next((p["from"] for p in (question or {}).get("parts", []) if p["type"] == "context" and p.get("from")), {})
-
-
 def children(c: sqlite3.Connection, chat_id: str) -> list[str]:
     return [r["id"] for r in c.execute("SELECT id FROM chats WHERE parent_id = ? ORDER BY rowid", (chat_id,))]
 
@@ -192,7 +184,7 @@ class ChatTools:
 
     async def run(self, call: Call) -> ToolResult:
         run = self.agent.runs[call.chat_id]
-        chat, origin = await self.db.run(lambda c: (store.get_chat(c, call.chat_id), _origin(c, run.message_id)))
+        chat, origin = await self.db.run(lambda c: (store.get_chat(c, call.chat_id), store.origin(c, run.message_id)))
         if call.tool == "run_agent":
             return await self._run_agent(call, chat, origin)
         if call.tool == "agents":

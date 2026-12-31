@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { applyDelta } from "./tree";
-import type { Memory, Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
+import type { ChatCommand, Memory, Chat, FileChange, LiveNotes, Message, Queued, ServerEvent, Working } from "./types";
 import { WRITING } from "./RewriteView";
 
 export interface ChatState {
@@ -10,6 +10,7 @@ export interface ChatState {
     queue: Queued[];
     compacting: LiveNotes | null;
     working: Working | null;
+    commands: ChatCommand[];
     changes: FileChange[];
     memories: Memory[];
 }
@@ -114,6 +115,7 @@ export function useChat(chatId: string | null, handlers: Handlers) {
                         running: event.running,
                         queue: event.queue,
                         working: event.working,
+                        commands: event.commands ?? [],
                         changes: event.changes,
                         memories: event.memories,
                         compacting: event.compacting && {

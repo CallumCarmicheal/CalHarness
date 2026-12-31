@@ -14,7 +14,7 @@ The user chose this order on 28 Dec 2026, by what makes chatting better:
 2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
 3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there.
 4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
-5. **Commands in the background**, and **plan first** (both in "Features of an agent harness"). The first belongs to **8zzd**, agents in the background.
+5. **Plan first** (in "Features of an agent harness"). Commands in the background, which stood here too, are built.
 
 After that, in this order:
 
@@ -692,7 +692,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | **Undo of file changes** | Built, off by default. Only for the app's own file tools: what a command changes is not covered |
 | **Project instructions** (`AGENTS.md` or `CLAUDE.md` of the mount) | Built. Only at the top of a mount |
 | **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
-| **Commands in the background**: start, look at the output, stop | Missing, designed in 8zzd. A command holds the turn until it ends or its time is up |
+| Commands in the background: start, look at the output, stop | Built (31 Dec 2026) |
 | Sandbox for commands | Missing. A command can do what the user can. Planned with Docker (8zzc). This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Missing, planned (section 9) |
 | Memory across chats | Built (8c): memories on four levels, the Library and the Knowledge Base |
@@ -719,7 +719,7 @@ Left out on purpose: files that define kinds of agents, agents that start agents
 1. **Agents in the background**
 - [ ] "Stop all" for the agents of a chat, and the bell when a result came in a chat that is not open.
 - [ ] The line above the message box in the terminal too. There the sidebar shows who works.
-2. **Commands**: as the agents (`background_agents.py`), with `background` for commands, their output so far, and stop.
+2. **Commands** in the background are built (31 Dec 2026). Left: the bell when one ends in a chat that is not open, and programs that a CalHarness which crashed left running.
 3. **Speaking during a reply** is built (30 Dec 2026). Left:
 - [ ] Messages with files, or that name something (`#…`), go in at the next step too. Today they wait for the end of the reply, and those after them as well.
 

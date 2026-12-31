@@ -65,6 +65,7 @@ RESERVED = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|coni
 RUN_SECONDS, RUN_MOST = 120, 1800
 # What a chat must be allowed for each tool. An edit finds out what is in a file, so it needs both.
 NEEDS = {"list": "r", "read": "r", "search": "r", "write": "w", "edit": "rw", "patch": "rw", "run": "x"}
+RUNS_ON = " It runs on in the background until it ends or is stopped."
 CHANGES = ("write", "edit", "patch")
 FLAGS = {"r": "read", "w": "write", "x": "execute"}
 KEPT = 200_000  # Characters of what a command writes.
@@ -604,10 +605,57 @@ def _stop(pid: int) -> None:
             pass
 
 
-async def run_command(place: Place, text: str, seconds: int) -> ToolResult:
+class Running:
+    """A command at work, and what it wrote so far."""
+
+    def __init__(self, process: asyncio.subprocess.Process):
+        self.process, self.started = process, time.monotonic()
+        self.start, self.end, self.size = bytearray(), bytearray(), 0
+        self.late = self.left = False
+        self.reader = asyncio.create_task(self._read())
+
+    @property
+    def code(self) -> int | None:
+        return self.process.returncode
+
+    async def _read(self) -> None:
+        # Something it leaves running can hold the output open, so the end of the output is not waited for.
+        while piece := await self.process.stdout.read(65_536):
+            self.size += len(piece)
+            room = max(0, KEPT // 2 - len(self.start))
+            self.start.extend(piece[:room])
+            self.end.extend(piece[room:])
+            del self.end[: -KEPT // 2]
+
+    async def wait(self, seconds: int | None) -> None:
+        """Until it ends or its time is up. When this is cancelled, the command is stopped."""
+        try:
+            async with asyncio.timeout(seconds):
+                while self.code is None:
+                    await asyncio.sleep(0.05)
+            self.left = not (await asyncio.wait({self.reader}, timeout=1))[0]
+        except TimeoutError:
+            self.late = True
+        finally:
+            await self.stop()
+
+    async def stop(self) -> None:
+        if self.code is None:
+            await asyncio.to_thread(_stop, self.process.pid)
+            await asyncio.wait({self.reader}, timeout=2)
+        self.reader.cancel()
+
+    def output(self) -> str:
+        out = bytes(self.start).decode("utf-8", "replace")
+        if self.size > KEPT:
+            out += f"\n[{self.size - KEPT:,} bytes left out]\n"
+        out += bytes(self.end).decode("utf-8", "replace")
+        return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out).replace("\r\n", "\n").strip()
+
+
+async def start_command(place: Place, text: str) -> Running:
     if not place.path.is_dir():
         raise ToolError(f"There is no folder {place.shown}.")
-    started = time.monotonic()
     more = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
     try:
         process = await asyncio.create_subprocess_exec(
@@ -620,44 +668,19 @@ async def run_command(place: Place, text: str, seconds: int) -> ToolResult:
         )
     except OSError as error:
         raise ToolError(f"The command could not be started: {error}") from None
-    start, end, size, late = bytearray(), bytearray(), 0, False
+    return Running(process)
 
-    async def read() -> None:
-        nonlocal size
-        # Something it leaves running can hold the output open, so the end of the output is not waited for.
-        while piece := await process.stdout.read(65_536):
-            size += len(piece)
-            room = KEPT // 2 - len(start)
-            start.extend(piece[: max(0, room)])
-            end.extend(piece[max(0, room) :])
-            del end[: -KEPT // 2]
 
-    reader, left = asyncio.create_task(read()), False
-    try:
-        async with asyncio.timeout(seconds):
-            while process.returncode is None:
-                await asyncio.sleep(0.05)
-        left = not (await asyncio.wait({reader}, timeout=1))[0]
-    except TimeoutError:
-        late = True
-    finally:
-        if process.returncode is None:
-            await asyncio.to_thread(_stop, process.pid)
-            await asyncio.wait({reader}, timeout=2)
-        reader.cancel()
-    out = bytes(start).decode("utf-8", "replace")
-    if size > KEPT:
-        out += f"\n[{size - KEPT:,} bytes left out]\n"
-    out = (
-        re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out + bytes(end).decode("utf-8", "replace")).replace("\r\n", "\n").strip()
-    )
+async def run_command(place: Place, text: str, seconds: int) -> ToolResult:
+    running = await start_command(place, text)
+    await running.wait(seconds)
     how = (
         f"Stopped after {seconds} seconds, because it was not done."
-        if late
-        else f"Exit code {process.returncode}, after {time.monotonic() - started:.1f} s."
+        if running.late
+        else f"Exit code {running.code}, after {time.monotonic() - running.started:.1f} s."
     )
-    how += " Something that it started is still running." if left else ""
-    return ToolResult(f"{how}\n\n{out or '(no output)'}", error=late or process.returncode != 0)
+    how += " Something that it started is still running." if running.left else ""
+    return ToolResult(f"{how}\n\n{running.output() or '(no output)'}", error=running.late or running.code != 0)
 
 
 # --- the source -----------------------------------------------------------
@@ -695,6 +718,7 @@ class Files:
     def __init__(self, db: Database):
         self.db = db
         self.changing = asyncio.Lock()
+        self.commands: Any = None  # A BackgroundCommands, see app.py.
 
     def tools(self) -> list[Tool]:
         path = {
@@ -790,8 +814,32 @@ class Files:
                         "path": {"type": "string", "description": "The folder it runs in. Default: the first mount."},
                         "seconds": {
                             "type": "integer",
-                            "description": f"When to stop it. Default {RUN_SECONDS}, at most {RUN_MOST}.",
+                            "description": f"When to stop it. Default {RUN_SECONDS}, at most {RUN_MOST}. In the background there is no limit unless you give one.",
                         },
+                        "background": {
+                            "type": "boolean",
+                            "description": "It runs on while you do other things: for servers, watchers and long builds. You get its output when it ends, and can look at it or stop it before that with the tool commands.",
+                        },
+                    },
+                },
+                free=True,
+            ),
+            Tool(
+                ID,
+                "commands",
+                "Commands that you started in the background: how they stand, the output of one so far, or stop it. You are told by yourself when one ends, so do not ask again and again.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "type": "string",
+                            "description": "One of them, to read its output. Default: a list of all.",
+                        },
+                        "wait": {
+                            "type": "integer",
+                            "description": "Wait up to so many seconds for its end first, at most 120.",
+                        },
+                        "stop": {"type": "boolean", "description": "Stop this one."},
                     },
                 },
                 free=True,
@@ -837,6 +885,8 @@ class Files:
         return there, asked if missing else None, missing
 
     async def ask(self, call: Call) -> Ask | None:
+        if call.tool == "commands":
+            return None
         mounts, closed, missing = await self._reach(call)
         ask = await self._ask(mounts, call)
         if not closed:
@@ -881,7 +931,7 @@ class Files:
             place, text, _ = self._run_args(mounts, call.args)
             why = _why_ask(text)
             return Ask(
-                f"Run this command? {f'{why} ' if why else ''}It can do everything on this computer that you can, not only in this folder.",
+                f"Run this command? {f'{why} ' if why else ''}It can do everything on this computer that you can, not only in this folder.{RUNS_ON if call.args.get('background') is True else ''}",
                 kind="command",
                 details=[place.path.as_posix()],
                 code=text,
@@ -959,12 +1009,17 @@ class Files:
         return place, text, _number(args, "seconds", RUN_SECONDS, 1, RUN_MOST)
 
     async def run(self, call: Call) -> ToolResult:
-        mounts, args = await self._allowed(call), call.args
+        args = call.args
         page = call.page or (await self.db.run(store.settings_for, call.chat_id))["tool_result_limit"]
+        if call.tool == "commands":
+            return await self.commands.look(call, page)
+        mounts = await self._allowed(call)
         if call.tool == "run":
             place, text, seconds = self._run_args(mounts, args)
             if call.ask["keep"].get("cwd") != str(place.path) if call.ask else _why_ask(text):
                 raise ToolError("The user was not asked about this command.")
+            if args.get("background") is True:
+                return await self.commands.start(call, place, text, seconds if args.get("seconds") else None)
             return await run_command(place, text, seconds)
         if call.tool in CHANGES:
             return await self._change(mounts, call)

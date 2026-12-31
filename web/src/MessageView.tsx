@@ -3,6 +3,7 @@ import { useNames } from "./modelNames";
 import { copyText } from "./clipboard";
 import { Fragment, lazy, memo, Suspense, useCallback, useContext, useState, type ReactNode } from "react";
 import { AgentResult, FromChat } from "./ChatLinks";
+import { CommandResult } from "./BackgroundCommands";
 import { olderQuote, Quoted } from "./Quoted";
 import { MenuContext } from "./ContextMenu";
 import { readable } from "./named";
@@ -307,6 +308,10 @@ export const MessageView = memo(function MessageView({
 
         if (part.type === "context" && part.agent) {
             return <AgentResult key={i} agent={part.agent} />;
+        }
+
+        if (part.type === "context" && part.command) {
+            return <CommandResult key={i} command={part.command} />;
         }
 
         if (part.type === "context" && part.from?.kind === "result") {

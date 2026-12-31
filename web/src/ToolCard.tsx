@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { AutoCheck } from "./AutoCheck";
 import { complete, Controls, Settled, startOf, TimeLeft, type Answers } from "./Asking";
 import { LinkedChats } from "./ChatLinks";
+import { StartedCommands } from "./BackgroundCommands";
 import { draw } from "./Code";
 import { Changed, Diff } from "./Diff";
 import { useHighlight } from "./highlight";
@@ -595,6 +596,7 @@ export function ToolCard({
             <ToolImages part={part} />
             <WroteItems parts={[part]} />
             <LinkedChats parts={[part]} />
+            <StartedCommands parts={[part]} />
             {part.so_far && <StepNotes notes={part.so_far} />}
         </>
     );

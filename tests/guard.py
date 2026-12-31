@@ -181,7 +181,7 @@ def install() -> None:
     # Nor the options and sign-ins of the terminal.
     os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = str(home / "settings")
 
-    run = files.run_command
+    run, start = files.run_command, files.start_command
 
     async def run_command(place, text: str, seconds: int):
         if not harmless(text):
@@ -189,6 +189,14 @@ def install() -> None:
         return await run(place, text, seconds)
 
     files.run_command = run_command
+
+    async def start_command(place, text: str):
+        """What `run_command` and those in the background start with, so nothing gets past."""
+        if not harmless(text):
+            refuse(f"starting this command: {text[:300]}")
+        return await start(place, text)
+
+    files.start_command = start_command
 
     for name in ("kill", "terminate", "suspend", "send_signal"):
         before = getattr(psutil.Process, name)

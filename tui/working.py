@@ -205,7 +205,7 @@ class Tasks(Form):
                     "run": lambda: self.do("all", "start"),
                 }
             )
-        if any("stop" in t["can"] and t["kind"] not in ("reply", "job") for t in items):
+        if any("stop" in t["can"] and t["kind"] not in ("reply", "job", "command") for t in items):
             out.append(
                 {
                     "kind": "button",

@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import background, library, store, users
+from . import background, background_commands, library, store, users
 from .db import unsaved
 
 SHOWN = 60  # Files of the Library that are listed. The rest is counted.
@@ -149,6 +149,20 @@ class Tasks:
                         *(["stop"] if of["level"] != "read" else []),
                         message=run.message_id,
                         why="It needs your answer." if asks else "",
+                    )
+                )
+        for id, job in self.agent.commands.jobs.items():
+            if of := chat(job.row["chat_id"]):
+                out.append(
+                    item(
+                        "command",
+                        id,
+                        of,
+                        "running",
+                        background_commands.title(job.row["command"]),
+                        *(["stop"] if of["level"] != "read" else []),
+                        message=job.row["message_id"],
+                        since=job.row["started_at"],
                     )
                 )
         rows: dict[str, list[dict[str, Any]]] = {}
@@ -441,6 +455,13 @@ class Tasks:
             return await (
                 self.describer.start_now(id) if do == "start" else self.describer.put_off(id, out=do == "drop")
             )
+        if kind == "command":
+            if (job := self.agent.commands.jobs.get(id)) and do == "stop":
+                chat = job.row["chat_id"]
+                with unsaved(await self.db.is_unsaved(chat)):
+                    await self._need("chat", chat, users.INTERACT)
+                await self.agent.commands.stop(id)
+            return None
         if kind == "job":
             message = self.plugins.running.get(id, ("", {}))[0]
             if message and do == "stop":

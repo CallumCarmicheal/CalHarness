@@ -80,7 +80,7 @@ def test_the_tools_stay_the_same(client, project, requests):
 
     tools, system = start()
     assert [t["function"]["name"] for t in tools] == [
-        f"files__{n}" for n in ("edit", "list", "patch", "read", "run", "search", "write")
+        f"files__{n}" for n in ("commands", "edit", "list", "patch", "read", "run", "search", "write")
     ] and "- Project (this chat belongs to it): " in system["content"]
     for letters in ("", "x", "rwx"):
         allow(client, letters)

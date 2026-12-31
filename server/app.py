@@ -37,11 +37,13 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from . import (
     attachments,
     background_agents,
+    background_commands,
     certificate,
     chat_tools,
     compress,
     context,
     efforts,
+    files,
     gallery,
     goals,
     invites,
@@ -268,6 +270,8 @@ class Api:
             ),
         )
         self.background_agents = background_agents.BackgroundAgents(self.agent, self.outbox)
+        self.commands = background_commands.BackgroundCommands(self.agent, self.background_agents.watch)
+        self.agent.commands = self.sources.builtin[files.ID].commands = self.commands
         self.sources.builtin[chat_tools.ID] = chat_tools.ChatTools(self.agent, self.outbox, self.background_agents)
         self.agent.queue_of, self.agent.after_reply = outbox.shown, self.after_reply
         self.agent.said_meanwhile = self.outbox.give
@@ -894,6 +898,7 @@ class Api:
         gone = await self.db.is_unsaved(chat_id)
         async with self.agent.locks[chat_id]:
             await self.agent.stop(chat_id)
+            await self.commands.stop_all(chat_id)
             await self.agent.background.give_up(chat_id)
             self.agent.desks.of.pop(chat_id, None)
             async with self.tidy(chat_id, leaves_nothing=gone, files_stay=files_stay):
@@ -954,6 +959,15 @@ class Api:
 
     async def chat_card(self, request: Request) -> Response:
         return JSONResponse(await self.db.run(store.chat_card, request.path_params["id"]))
+
+    async def read_command(self, request: Request) -> Response:
+        row = await self.commands.read(request.path_params["id"], request.path_params["command"])
+        shown = ("id", "command", "folder", "state", "code", "output", "started_at", "ended_at")
+        return JSONResponse({k: row[k] for k in shown}, headers={"Cache-Control": "no-store"})
+
+    async def stop_command(self, request: Request) -> Response:
+        row = await self.commands.read(request.path_params["id"], request.path_params["command"])
+        return JSONResponse({"stopped": await self.commands.stop(row["id"])})
 
     async def chat_agents(self, request: Request) -> Response:
         found = await self.db.run(tasks.agents, request.path_params["id"])
@@ -1486,6 +1500,8 @@ class Api:
 
     async def after_reply(self, chat_id: str, status: str) -> bool:
         """What the user has in the queue goes first, then the goal of the chat."""
+        if self.commands.of(chat_id) and (await self.db.run(store.get_chat, chat_id))["parent_id"]:
+            await self.commands.stop_all(chat_id)  # Nobody would hear of them any more.
         return await self.outbox.after_reply(chat_id, status) or await self.goals.after_reply(chat_id, status)
 
     async def set_goal(self, request: Request) -> Response:
@@ -2873,6 +2889,8 @@ class Api:
                 Route("/api/chats/{id}/context", self.chat_context),
                 Route("/api/chats/{id}/card", self.chat_card),
                 Route("/api/chats/{id}/agents", self.chat_agents),
+                Route("/api/chats/{id}/commands/{command}", self.read_command),
+                Route("/api/chats/{id}/commands/{command}/stop", self.stop_command, methods=["POST"]),
                 Route("/api/chats/{id}/size", self.chat_size),
                 Route("/api/chats/{id}/export.{kind}", self.export_chat),
                 Route("/api/chats/{id}/export", self.show_export),
@@ -3037,6 +3055,7 @@ def create_app(config: Config) -> Starlette:
         await api.db.open()
         await api.users.load()
         await api.db.run(store.mark_interrupted)
+        await api.db.run(background_commands.mark_interrupted)
         await api.db.run(store.forget_folders)
         await api.db.run(first_library, config)
         api.plugins.lines.paused.update(await api.db.run(store.get_value, "made_paused", []))
@@ -3074,6 +3093,7 @@ def create_app(config: Config) -> Starlette:
             await api.prompts.close()
             await api.outbox.close()
             await api.background_agents.close()
+            await api.commands.stop_all(why="interrupted")
             await api.goals.close()
             await api.rewriter.close()
             await api.agent.shutdown()
@@ -3204,9 +3224,14 @@ def at_work(api: Api, config: Config) -> list[str]:
     counted = {
         "reply under way": len(api.agent.runs),
         "picture in the making": len(api.plugins.jobs),
+        "command in the background": len(api.commands.jobs),
         "task in the background": sum(not t.done() for t in tasks),
     }
-    many = {"reply under way": "replies under way", "picture in the making": "pictures in the making"}
+    many = {
+        "reply under way": "replies under way",
+        "picture in the making": "pictures in the making",
+        "command in the background": "commands in the background",
+    }
     said = [f"{n} {name if n == 1 else many.get(name, 'tasks in the background')}" for name, n in counted.items() if n]
     if api.public.process or config.share_port:
         said.append("shared links open to the internet")

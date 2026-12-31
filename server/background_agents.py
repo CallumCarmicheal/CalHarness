@@ -1,10 +1,10 @@
-"""Agents that work while their chat goes on. Their result reaches the chat in the first of these ways that comes:
+"""Agents that work while their chat goes on, and commands (background_commands.py). Their result reaches the chat in the first of these ways that comes:
 
 - between two steps of a reply that is being written (`Agent._give`),
 - with the next message of the user (`Api._compose`),
 - in a turn that starts by itself, when the chat waits for the user (`BackgroundAgents.deliver`).
 
-A result belongs to the branch that started the agent, and is given once.
+A result belongs to the branch that started the work, and is given once.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ import logging
 import sqlite3
 from typing import Any
 
-from . import store, users
+from . import background_commands, store, users
+from .db import unsaved
 
 log = logging.getLogger("calharness")
 SOON = 2.0  # Seconds. What ends within them goes to the chat together, and as often it is looked whether the chat is ready.
@@ -23,7 +24,7 @@ FROM_AGENT = (
     "The agent “{title}” (id {id}), which you started in the background, {ended} This is not a message of the user."
 )
 BY_ITSELF = (
-    "The user did not write anything. This turn began by itself because an agent that you started has ended. "
+    "The user did not write anything. This turn began by itself because an agent or a command that you started has ended. "
     "Go on with what the user wanted, or tell them what came of it."
 )
 CUT_OFF = "[This is not from the agent. It was cut off at its limit of tool steps, so its work may not be complete.]"
@@ -58,14 +59,18 @@ def add(c: sqlite3.Connection, reply: dict[str, Any], chat_id: str, message_id: 
     )
 
 
+def _branch(c: sqlite3.Connection, leaf: str | None) -> set[str]:
+    return {m["id"] for m in store.path_to(c, leaf)} if leaf else set()
+
+
 def _ended(c: sqlite3.Connection, chat_id: str, leaf: str | None) -> list[sqlite3.Row]:
-    """Those that ended and that this branch does not know of yet."""
+    """The agents that ended and that this branch does not know of yet."""
     rows = c.execute(
         """SELECT b.* FROM background_agents b JOIN messages m ON m.id = b.reply_id
            WHERE b.chat_id = ? AND NOT b.told AND m.status != 'streaming' ORDER BY b.rowid""",
         (chat_id,),
     ).fetchall()
-    branch = {m["id"] for m in store.path_to(c, leaf)} if rows and leaf else set()
+    branch = _branch(c, leaf) if rows else set()
     return [r for r in rows if r["message_id"] in branch]
 
 
@@ -86,7 +91,11 @@ def take(c: sqlite3.Connection, chat_id: str, leaf: str | None) -> list[dict[str
             }
         )
         c.execute("UPDATE background_agents SET told = 1 WHERE reply_id = ?", (row["reply_id"],))
-    return out
+    return out + [background_commands.as_part(c, r) for r in _commands(c, chat_id, leaf)]
+
+
+def _commands(c: sqlite3.Connection, chat_id: str, leaf: str | None) -> list[dict[str, Any]]:
+    return background_commands.ended(c, chat_id, _branch(c, leaf))
 
 
 class BackgroundAgents:
@@ -95,7 +104,7 @@ class BackgroundAgents:
         self.watching: set[asyncio.Task[None]] = set()
 
     def watch(self, chat_id: str, working: asyncio.Task[None]) -> None:
-        """Brings the result to the chat once this reply of an agent has ended."""
+        """Brings the result to the chat once this reply of an agent, or this command, has ended."""
         task = asyncio.create_task(self._watch(chat_id, working))
         self.watching.add(task)
         task.add_done_callback(self.watching.discard)
@@ -105,12 +114,13 @@ class BackgroundAgents:
         try:
             while True:
                 await asyncio.sleep(SOON)
-                if await self.deliver(chat_id):
-                    return
+                with unsaved(await self.db.is_unsaved(chat_id)):  # It can have been saved in the meantime.
+                    if await self.deliver(chat_id):
+                        return
         except store.NotFound:
             pass  # The chat was deleted.
         except Exception:
-            log.exception("Could not give the result of an agent to its chat")
+            log.exception("Could not give a result to its chat")
 
     async def deliver(self, chat_id: str) -> bool:
         """Starts a turn with what has ended. False when the chat is busy, so that it is worth looking again."""
@@ -118,7 +128,9 @@ class BackgroundAgents:
 
             def work(c):
                 chat = store.get_chat(c, chat_id)
-                ended = _ended(c, chat_id, chat["active_leaf_id"])
+                leaf = chat["active_leaf_id"]
+                commands = [r for r in _commands(c, chat_id, leaf) if background_commands.starts_a_turn(r)]
+                ended = [*_ended(c, chat_id, leaf), *commands]
                 if not ended:
                     return True, None
                 if chat_id in self.agent.runs or (chat["goal"] or {}).get("state") == "on":

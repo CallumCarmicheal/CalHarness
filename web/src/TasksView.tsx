@@ -11,7 +11,7 @@ type Act = "start" | "stop" | "drop" | "dismiss";
 
 interface Task {
     id: string;
-    kind: "reply" | "notes" | "chat" | "job" | "queue" | "library";
+    kind: "reply" | "notes" | "chat" | "job" | "queue" | "library" | "command";
     state: "running" | "waiting" | "failed" | "out" | "finished";
     what: string;
     why?: string;
@@ -45,7 +45,8 @@ const ICONS: Record<Task["kind"], IconName> = {
     chat: "bulb",
     job: "picture",
     queue: "queue",
-    library: "library"
+    library: "library",
+    command: "terminal"
 };
 
 const GROUPS: [Task["state"], string][] = [
@@ -270,7 +271,8 @@ export function TasksView({
     const some = (what: "start" | "stop") =>
         all?.items.some(
             (t) =>
-                t.can.includes(what) && (what === "stop" ? t.kind !== "reply" && t.kind !== "job" : t.state !== "out")
+                t.can.includes(what) &&
+                (what === "stop" ? !["reply", "job", "command"].includes(t.kind) : t.state !== "out")
         );
 
     return (

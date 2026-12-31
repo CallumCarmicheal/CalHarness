@@ -46,7 +46,7 @@ from .settings import WEB, WEB_SEARCH, effort_name, web_of
 from .sidebar import BESIDE, OFFLINE, Right, Side, Siding, listed
 from .themes import colours, from_account, theme_for
 from .welcome import Welcome
-from .windows import Choose, Line, Locked, Look, Menu, Palette, SignIn, Write
+from .windows import Choose, Line, Locked, Look, Menu, Palette, Reader, SignIn, Write
 
 PHASES = {
     "waiting": "Waiting for the model",
@@ -862,9 +862,17 @@ class Terminal(Reading, Siding):
             self.chat.info.get("queue_paused"),
             self.main.query_one("#waiting", Static),
         )
-        line.display = bool(queue)
+        commands = self.chat.commands
+        line.display = bool(queue or commands)
+        rows = [
+            Content.styled(f"{self.signs['run']} {c['title']}  runs in the background", "$muted") for c in commands[:3]
+        ]
+        if len(commands) > 3:
+            rows.append(Content.styled(f"{len(commands) - 3} more commands", "$muted"))
+        if commands:
+            rows.append(Content.styled("/commands to read or stop them", "$muted"))
         if queue:
-            rows = [
+            rows += [
                 Content.styled(
                     f"{self.signs['wait']} {one_line(q['text'] or 'Files', 160)}{'  · at the next step' if q.get('soon') and self.chat.running else ''}",
                     "$muted",
@@ -880,6 +888,7 @@ class Terminal(Reading, Siding):
                     "$accent" if paused else "$muted",
                 )
             )
+        if rows:
             line.update(Content("\n").join(rows))
 
     def _say_welcome(self) -> None:
@@ -1623,6 +1632,17 @@ class Terminal(Reading, Siding):
             out.append(
                 Command("queue", group, "Queued messages", self.change_queue, keys=o.key("queue"), slash=["queue"])
             )
+        if self.chat.commands:
+            out.append(
+                Command(
+                    "commands",
+                    group,
+                    "Commands in the background",
+                    self.show_commands,
+                    words="output running stop server",
+                    slash=["commands"],
+                )
+            )
         current, (levels, level) = self.model[0], self.effort
         if levels:
             out.append(
@@ -2269,6 +2289,43 @@ class Terminal(Reading, Siding):
         rows += [Command(q["id"], "", one_line(q["text"] or "Files", 200), lambda x=q: one(x)) for q in queue]
         self.push_screen(Palette(rows, title="Queued messages"), lambda c: self.start(c) if c else None)
         return None
+
+    def show_commands(self) -> None:
+        rows = [
+            Command(c["id"], "Read the output", c["title"], lambda c=c: self.read_command(c))
+            for c in self.chat.commands
+        ]
+        rows += [
+            Command(
+                f"stop {c['id']}",
+                "Stop",
+                f"Stop {c['title']}",
+                lambda c=c: self.do("POST", f"/chats/{self.chat_id}/commands/{c['id']}/stop"),
+            )
+            for c in self.chat.commands
+        ]
+        self.push_screen(Palette(rows, title="Commands in the background"), lambda c: self.start(c) if c else None)
+
+    def read_command(self, command: dict[str, Any]) -> None:
+        """Its output, which grows while it runs."""
+        path, said = f"/chats/{self.chat_id}/commands/{command['id']}", {"output": "One moment…"}
+        window = Reader(command["title"], lambda: said["output"], live=True)
+
+        async def follow() -> None:
+            while window.is_attached or said["output"] == "One moment…":
+                try:
+                    now = await self.client.call("GET", path)
+                except Failed as error:
+                    said["output"] = str(error)
+                    return
+                end = "" if now["state"] == "running" else f"\n\nIt does not run any more ({now['state']})."
+                said["output"] = (now["output"] or "It wrote nothing so far.") + end
+                if end:
+                    return
+                await asyncio.sleep(1)
+
+        self.push_screen(window)
+        self.run_worker(follow())
 
     def change_look(self) -> None:
         def change(key: str, value: Any) -> None:

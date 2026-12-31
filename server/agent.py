@@ -284,6 +284,7 @@ class Agent:
         self.models_of = ""  # The address they are from.
         self.runs: dict[str, Run] = {}
         self.background = Background(self)
+        self.commands: Any = None  # Those in the background, a BackgroundCommands, see app.py.
         self.compactor = Compactor(self)
         self.judge = Judge(self)
         self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -329,6 +330,7 @@ class Agent:
             "queue": queue,
             "compacting": self.compactor.watched(chat_id),
             "working": self.background.work_of(chat_id),
+            "commands": self.commands.of(chat_id) if self.commands else [],
             "changes": changes,
             "memories": remembered,
         }

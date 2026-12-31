@@ -66,5 +66,6 @@ def test_other_computers_and_the_users_programs():
 def test_the_guard_is_there():
     from server import files
 
+    assert files.start_command.__module__ == guard.__name__
     assert files.run_command.__module__ == guard.__name__ and str(Path.home()).startswith(str(guard.TEMP)[:3])
     assert "calharness-tests-home-" in str(Path.home())

@@ -78,6 +78,8 @@ export type ToolPart = {
         item?: { id: string; path: string };
         /** The other chat this is about. */
         chat?: { id: string; title: string; agent?: boolean };
+        /** A command that runs on in the background. */
+        command?: { id: string; title: string };
     };
     /** The user always allows this tool, and is only asked because of `ask`. */
     allowed?: boolean;
@@ -245,6 +247,8 @@ export interface ContextPart {
     };
     /** What an agent in the background gave back. */
     agent?: { id: string; title: string; worked: boolean };
+    /** How a command in the background ended. */
+    command?: { id: string; title: string; end: string; worked: boolean };
     /** The user wrote it while the reply was being written. */
     said?: boolean;
 }
@@ -970,6 +974,13 @@ export interface Working {
     total?: number;
 }
 
+/** A command that runs in the background of a chat. */
+export interface ChatCommand {
+    id: string;
+    title: string;
+    since: number;
+}
+
 export interface LiveNotes {
     phase: "reading" | "thinking" | "writing";
     thought: string;
@@ -1006,6 +1017,7 @@ export type ServerEvent =
           /** The notes that are being written. */
           compacting: Omit<LiveNotes, "at"> | null;
           working: Working | null;
+          commands: ChatCommand[];
       }
     | { type: "working"; working: Working | null }
     | { type: "delta"; message_id: string; index: number; kind: "text" | "reasoning"; text: string }

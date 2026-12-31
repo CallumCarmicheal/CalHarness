@@ -541,6 +541,8 @@ RULES: dict[tuple[str, str], Any] = {
     ("GET", "/api/tasks"): "user",
     ("POST", "/api/tasks"): "user",
     ("GET", f"{_C}/agents"): ("chat", READ),
+    ("GET", f"{_C}/commands/{{command}}"): ("chat", READ),
+    ("POST", f"{_C}/commands/{{command}}/stop"): ("chat", INTERACT),
     ("GET", "/api/links"): "user",
     ("GET", "/api/links/news"): "user",
     ("GET", "/api/links/{token}/visits"): "user",

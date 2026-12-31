@@ -176,7 +176,7 @@ def test_what_was_only_hidden_is_deleted_for_good(tmp_path, start_app):
             for table in ("mounts", "folders", "chats")
             for key in ("memory_inherit", "memory_contribute")
         )
-        + "ALTER TABLE sessions DROP COLUMN locked_at; DROP TABLE background_agents; DROP TABLE made_times; DROP TABLE made_folders; DROP TRIGGER folder_memories; DROP TRIGGER mount_memories; DROP TRIGGER workspace_memories; DROP TABLE place_memories;"
+        + "ALTER TABLE sessions DROP COLUMN locked_at; DROP TABLE background_agents; DROP TABLE commands; DROP TABLE made_times; DROP TABLE made_folders; DROP TRIGGER folder_memories; DROP TRIGGER mount_memories; DROP TRIGGER workspace_memories; DROP TABLE place_memories;"
         "ALTER TABLE memories DROP COLUMN headline; ALTER TABLE memories DROP COLUMN always;"
         "ALTER TABLE workspaces DROP COLUMN memory_on; ALTER TABLE workspaces DROP COLUMN memory_levels;"
         "DROP TABLE chat_pages; DROP TABLE workspace_pages; ALTER TABLE users DROP COLUMN auto_login; ALTER TABLE users DROP COLUMN nickname; ALTER TABLE users DROP COLUMN tell_name; DROP INDEX library_path; DROP TABLE library_gone; ALTER TABLE library_items ADD COLUMN deleted_at INTEGER;"

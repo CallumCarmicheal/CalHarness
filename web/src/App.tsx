@@ -103,6 +103,7 @@ import { WholeContext } from "./Attachments";
 import { Confirm, IconButton, Menu, type ConfirmRequest } from "./ui";
 import { askToOpen, NOT_OPENED, webAddress } from "./webLink";
 import { AgentsAtWork, ChatsContext } from "./ChatLinks";
+import { CommandContext, CommandsAtWork, CommandWindow } from "./BackgroundCommands";
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
 import { GoalBar } from "./GoalBar";
@@ -598,6 +599,9 @@ export function App() {
             setWorkspaceId(inWorkspace);
         }
     }, [inWorkspace, state?.chat.id]);
+
+    /** The command whose output is shown. */
+    const [command, setCommand] = useState<string | null>(null);
 
     const chatsForLinks = useMemo(
         () => ({ chats, open: (id: string) => open(id), reload: loadChats }),
@@ -3683,623 +3687,535 @@ export function App() {
                                                 <EditContext.Provider value={edits ?? null}>
                                                     <PictureToolsContext.Provider value={pictureTools}>
                                                         <ChatsContext.Provider value={chatsForLinks}>
-                                                            <AskContext.Provider value={composerText}>
-                                                                <LibraryContext.Provider value={openInLibrary}>
-                                                                    <WholeContext.Provider value={wholeFiles}>
-                                                                        <div
-                                                                            className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}
-                                                                        >
-                                                                            {online && newer && (
-                                                                                <div className="banner" role="status">
-                                                                                    CalHarness was updated.{" "}
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() =>
-                                                                                            location.reload()
-                                                                                        }
-                                                                                    >
-                                                                                        Refresh the page
-                                                                                    </button>
-                                                                                </div>
-                                                                            )}
-                                                                            {!online && (
-                                                                                <div
-                                                                                    className="banner error"
-                                                                                    role="alert"
-                                                                                >
-                                                                                    CalHarness is not responding.
-                                                                                    Reconnecting…
-                                                                                </div>
-                                                                            )}
-                                                                            {online && status && !status.connected && (
-                                                                                <div className="banner" role="status">
-                                                                                    {status.error}{" "}
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={loadStatus}
-                                                                                    >
-                                                                                        Check again
-                                                                                    </button>
-                                                                                </div>
-                                                                            )}
-                                                                            {online &&
-                                                                                status?.connected &&
-                                                                                models.length === 0 && (
+                                                            <CommandContext.Provider value={setCommand}>
+                                                                <AskContext.Provider value={composerText}>
+                                                                    <LibraryContext.Provider value={openInLibrary}>
+                                                                        <WholeContext.Provider value={wholeFiles}>
+                                                                            <div
+                                                                                className={`conversation ${mayWrite ? "" : "only-read"} ${mayChange ? "" : "no-change"}`}
+                                                                            >
+                                                                                {online && newer && (
                                                                                     <div
                                                                                         className="banner"
                                                                                         role="status"
                                                                                     >
-                                                                                        {server.can("at_use")
-                                                                                            ? `${server.Name} has no models yet. Download one there first.`
-                                                                                            : `${server.Name} has no model loaded. Load one there first.`}
+                                                                                        CalHarness was updated.{" "}
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() =>
+                                                                                                location.reload()
+                                                                                            }
+                                                                                        >
+                                                                                            Refresh the page
+                                                                                        </button>
                                                                                     </div>
                                                                                 )}
-                                                                            {online && noneLoaded && (
-                                                                                <div className="banner" role="status">
-                                                                                    No model is loaded in {server.name}.{" "}
-                                                                                    {server.can("at_use")
-                                                                                        ? "Load one there, or pick one below to load it on first use."
-                                                                                        : server.can("load")
-                                                                                          ? "Load one under “Load or unload models”."
-                                                                                          : "Load one there."}
-                                                                                </div>
-                                                                            )}
-
-                                                                            <div className="chat-view">
-                                                                                {look.jumpMarks && (
-                                                                                    <JumpMarks
-                                                                                        key={chatId}
-                                                                                        limit={
-                                                                                            look.jumpLimit === "count"
-                                                                                                ? look.jumpCount
-                                                                                                : Infinity
-                                                                                        }
-                                                                                        path={path}
-                                                                                        scroller={scroller}
-                                                                                        onJump={(id) => {
-                                                                                            setFollowing(false);
-                                                                                            setTarget(id);
-                                                                                        }}
-                                                                                    />
+                                                                                {!online && (
+                                                                                    <div
+                                                                                        className="banner error"
+                                                                                        role="alert"
+                                                                                    >
+                                                                                        CalHarness is not responding.
+                                                                                        Reconnecting…
+                                                                                    </div>
                                                                                 )}
-                                                                                <div
-                                                                                    className="scroller"
-                                                                                    ref={scroller}
-                                                                                    onScroll={onScroll}
-                                                                                    onWheel={(e) => {
-                                                                                        if (
-                                                                                            letsGo(
-                                                                                                e,
-                                                                                                scroller.current!,
-                                                                                                end
-                                                                                            )
-                                                                                        ) {
-                                                                                            setFollowing(false);
-                                                                                        }
-                                                                                    }}
-                                                                                >
-                                                                                    <div className="thread">
-                                                                                        <SeenContext.Provider
-                                                                                            value={seenLine}
+                                                                                {online &&
+                                                                                    status &&
+                                                                                    !status.connected && (
+                                                                                        <div
+                                                                                            className="banner"
+                                                                                            role="status"
                                                                                         >
-                                                                                            <Thread
-                                                                                                key={
-                                                                                                    state?.chat.id ??
-                                                                                                    "none"
-                                                                                                }
-                                                                                                path={path}
-                                                                                                scroller={scroller}
-                                                                                                place={end}
-                                                                                                look={layoutOf(look)}
-                                                                                                keep={(m) =>
-                                                                                                    m.status ===
-                                                                                                        "streaming" ||
-                                                                                                    editing === m.id ||
-                                                                                                    inside?.inside ===
-                                                                                                        m.id ||
-                                                                                                    target === m.id ||
-                                                                                                    found === m.id
-                                                                                                }
-                                                                                                message={(
-                                                                                                    m,
-                                                                                                    i,
-                                                                                                    slot
-                                                                                                ) => (
-                                                                                                    <Fragment
-                                                                                                        key={m.id}
-                                                                                                    >
-                                                                                                        {mark &&
-                                                                                                            "before" in
-                                                                                                                mark &&
-                                                                                                            mark.before ===
-                                                                                                                m.id && (
-                                                                                                                <NewLine />
-                                                                                                            )}
-                                                                                                        {slot(
-                                                                                                            <MessageView
-                                                                                                                news={
-                                                                                                                    inside?.inside ===
-                                                                                                                    m.id
-                                                                                                                        ? inside
-                                                                                                                        : null
-                                                                                                                }
-                                                                                                                message={
-                                                                                                                    m
-                                                                                                                }
-                                                                                                                found={
-                                                                                                                    found ===
-                                                                                                                    m.id
-                                                                                                                }
-                                                                                                                versions={
-                                                                                                                    versions.get(
-                                                                                                                        m.id
-                                                                                                                    ) ??
-                                                                                                                    NO_VERSIONS
-                                                                                                                }
-                                                                                                                isLast={
-                                                                                                                    i ===
-                                                                                                                    path.length -
-                                                                                                                        1
-                                                                                                                }
-                                                                                                                changes={changes.get(
-                                                                                                                    m.id
-                                                                                                                )}
-                                                                                                                busy={
-                                                                                                                    running
-                                                                                                                }
-                                                                                                                editing={
-                                                                                                                    editing ===
-                                                                                                                    m.id
-                                                                                                                }
-                                                                                                                models={
-                                                                                                                    models
-                                                                                                                }
-                                                                                                                actions={
-                                                                                                                    actions
-                                                                                                                }
-                                                                                                                thinking={
-                                                                                                                    look.thinking
-                                                                                                                }
-                                                                                                                steps={
-                                                                                                                    look.steps
-                                                                                                                }
-                                                                                                                showModel={
-                                                                                                                    look.showModel
-                                                                                                                }
-                                                                                                                plugins={
-                                                                                                                    (
-                                                                                                                        chatPlugins ??
-                                                                                                                        plugins
-                                                                                                                    )
-                                                                                                                        ?.plugins ??
-                                                                                                                    NO_PLUGINS
-                                                                                                                }
-                                                                                                                panel={
-                                                                                                                    panelBlock?.message ===
-                                                                                                                    m.id
-                                                                                                                        ? panelBlock.id
-                                                                                                                        : null
-                                                                                                                }
-                                                                                                            />
-                                                                                                        )}
-                                                                                                        {m.compact && (
-                                                                                                            <NotesLine
-                                                                                                                message={
-                                                                                                                    m
-                                                                                                                }
-                                                                                                                current={
-                                                                                                                    m.id ===
-                                                                                                                    notesAt
-                                                                                                                }
-                                                                                                                busy={
-                                                                                                                    running
-                                                                                                                }
-                                                                                                                attempt={
-                                                                                                                    attempt
-                                                                                                                }
-                                                                                                                onNotice={
-                                                                                                                    setNotice
-                                                                                                                }
-                                                                                                                onSide={() => {
-                                                                                                                    setShownNotes(
-                                                                                                                        m.id
-                                                                                                                    );
+                                                                                            {status.error}{" "}
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={loadStatus}
+                                                                                            >
+                                                                                                Check again
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    )}
+                                                                                {online &&
+                                                                                    status?.connected &&
+                                                                                    models.length === 0 && (
+                                                                                        <div
+                                                                                            className="banner"
+                                                                                            role="status"
+                                                                                        >
+                                                                                            {server.can("at_use")
+                                                                                                ? `${server.Name} has no models yet. Download one there first.`
+                                                                                                : `${server.Name} has no model loaded. Load one there first.`}
+                                                                                        </div>
+                                                                                    )}
+                                                                                {online && noneLoaded && (
+                                                                                    <div
+                                                                                        className="banner"
+                                                                                        role="status"
+                                                                                    >
+                                                                                        No model is loaded in{" "}
+                                                                                        {server.name}.{" "}
+                                                                                        {server.can("at_use")
+                                                                                            ? "Load one there, or pick one below to load it on first use."
+                                                                                            : server.can("load")
+                                                                                              ? "Load one under “Load or unload models”."
+                                                                                              : "Load one there."}
+                                                                                    </div>
+                                                                                )}
 
-                                                                                                                    setView(
-                                                                                                                        "notes"
-                                                                                                                    );
-                                                                                                                }}
-                                                                                                            />
-                                                                                                        )}
-                                                                                                    </Fragment>
-                                                                                                )}
-                                                                                            />
-                                                                                        </SeenContext.Provider>
-                                                                                        {state?.compacting && (
-                                                                                            <WritingNotes
-                                                                                                onWatch={() => {
-                                                                                                    setShownNotes(null);
-                                                                                                    setView("notes");
-                                                                                                }}
-                                                                                                onStop={
-                                                                                                    running
-                                                                                                        ? undefined
-                                                                                                        : stopNotes
-                                                                                                }
-                                                                                            />
-                                                                                        )}
-                                                                                        {!running &&
-                                                                                            !!path.at(-1)?.suggestions
-                                                                                                ?.length &&
-                                                                                            editing !==
-                                                                                                path.at(-1)!.id && (
-                                                                                                <Suggestions
-                                                                                                    items={
-                                                                                                        path.at(-1)!
-                                                                                                            .suggestions!
+                                                                                <div className="chat-view">
+                                                                                    {look.jumpMarks && (
+                                                                                        <JumpMarks
+                                                                                            key={chatId}
+                                                                                            limit={
+                                                                                                look.jumpLimit ===
+                                                                                                "count"
+                                                                                                    ? look.jumpCount
+                                                                                                    : Infinity
+                                                                                            }
+                                                                                            path={path}
+                                                                                            scroller={scroller}
+                                                                                            onJump={(id) => {
+                                                                                                setFollowing(false);
+                                                                                                setTarget(id);
+                                                                                            }}
+                                                                                        />
+                                                                                    )}
+                                                                                    <div
+                                                                                        className="scroller"
+                                                                                        ref={scroller}
+                                                                                        onScroll={onScroll}
+                                                                                        onWheel={(e) => {
+                                                                                            if (
+                                                                                                letsGo(
+                                                                                                    e,
+                                                                                                    scroller.current!,
+                                                                                                    end
+                                                                                                )
+                                                                                            ) {
+                                                                                                setFollowing(false);
+                                                                                            }
+                                                                                        }}
+                                                                                    >
+                                                                                        <div className="thread">
+                                                                                            <SeenContext.Provider
+                                                                                                value={seenLine}
+                                                                                            >
+                                                                                                <Thread
+                                                                                                    key={
+                                                                                                        state?.chat
+                                                                                                            .id ??
+                                                                                                        "none"
                                                                                                     }
-                                                                                                    onSend={(text) =>
-                                                                                                        void send(
-                                                                                                            text,
-                                                                                                            []
-                                                                                                        )
+                                                                                                    path={path}
+                                                                                                    scroller={scroller}
+                                                                                                    place={end}
+                                                                                                    look={layoutOf(
+                                                                                                        look
+                                                                                                    )}
+                                                                                                    keep={(m) =>
+                                                                                                        m.status ===
+                                                                                                            "streaming" ||
+                                                                                                        editing ===
+                                                                                                            m.id ||
+                                                                                                        inside?.inside ===
+                                                                                                            m.id ||
+                                                                                                        target ===
+                                                                                                            m.id ||
+                                                                                                        found === m.id
                                                                                                     }
-                                                                                                    onEdit={
-                                                                                                        composerText
+                                                                                                    message={(
+                                                                                                        m,
+                                                                                                        i,
+                                                                                                        slot
+                                                                                                    ) => (
+                                                                                                        <Fragment
+                                                                                                            key={m.id}
+                                                                                                        >
+                                                                                                            {mark &&
+                                                                                                                "before" in
+                                                                                                                    mark &&
+                                                                                                                mark.before ===
+                                                                                                                    m.id && (
+                                                                                                                    <NewLine />
+                                                                                                                )}
+                                                                                                            {slot(
+                                                                                                                <MessageView
+                                                                                                                    news={
+                                                                                                                        inside?.inside ===
+                                                                                                                        m.id
+                                                                                                                            ? inside
+                                                                                                                            : null
+                                                                                                                    }
+                                                                                                                    message={
+                                                                                                                        m
+                                                                                                                    }
+                                                                                                                    found={
+                                                                                                                        found ===
+                                                                                                                        m.id
+                                                                                                                    }
+                                                                                                                    versions={
+                                                                                                                        versions.get(
+                                                                                                                            m.id
+                                                                                                                        ) ??
+                                                                                                                        NO_VERSIONS
+                                                                                                                    }
+                                                                                                                    isLast={
+                                                                                                                        i ===
+                                                                                                                        path.length -
+                                                                                                                            1
+                                                                                                                    }
+                                                                                                                    changes={changes.get(
+                                                                                                                        m.id
+                                                                                                                    )}
+                                                                                                                    busy={
+                                                                                                                        running
+                                                                                                                    }
+                                                                                                                    editing={
+                                                                                                                        editing ===
+                                                                                                                        m.id
+                                                                                                                    }
+                                                                                                                    models={
+                                                                                                                        models
+                                                                                                                    }
+                                                                                                                    actions={
+                                                                                                                        actions
+                                                                                                                    }
+                                                                                                                    thinking={
+                                                                                                                        look.thinking
+                                                                                                                    }
+                                                                                                                    steps={
+                                                                                                                        look.steps
+                                                                                                                    }
+                                                                                                                    showModel={
+                                                                                                                        look.showModel
+                                                                                                                    }
+                                                                                                                    plugins={
+                                                                                                                        (
+                                                                                                                            chatPlugins ??
+                                                                                                                            plugins
+                                                                                                                        )
+                                                                                                                            ?.plugins ??
+                                                                                                                        NO_PLUGINS
+                                                                                                                    }
+                                                                                                                    panel={
+                                                                                                                        panelBlock?.message ===
+                                                                                                                        m.id
+                                                                                                                            ? panelBlock.id
+                                                                                                                            : null
+                                                                                                                    }
+                                                                                                                />
+                                                                                                            )}
+                                                                                                            {m.compact && (
+                                                                                                                <NotesLine
+                                                                                                                    message={
+                                                                                                                        m
+                                                                                                                    }
+                                                                                                                    current={
+                                                                                                                        m.id ===
+                                                                                                                        notesAt
+                                                                                                                    }
+                                                                                                                    busy={
+                                                                                                                        running
+                                                                                                                    }
+                                                                                                                    attempt={
+                                                                                                                        attempt
+                                                                                                                    }
+                                                                                                                    onNotice={
+                                                                                                                        setNotice
+                                                                                                                    }
+                                                                                                                    onSide={() => {
+                                                                                                                        setShownNotes(
+                                                                                                                            m.id
+                                                                                                                        );
+
+                                                                                                                        setView(
+                                                                                                                            "notes"
+                                                                                                                        );
+                                                                                                                    }}
+                                                                                                                />
+                                                                                                            )}
+                                                                                                        </Fragment>
+                                                                                                    )}
+                                                                                                />
+                                                                                            </SeenContext.Provider>
+                                                                                            {state?.compacting && (
+                                                                                                <WritingNotes
+                                                                                                    onWatch={() => {
+                                                                                                        setShownNotes(
+                                                                                                            null
+                                                                                                        );
+
+                                                                                                        setView(
+                                                                                                            "notes"
+                                                                                                        );
+                                                                                                    }}
+                                                                                                    onStop={
+                                                                                                        running
+                                                                                                            ? undefined
+                                                                                                            : stopNotes
                                                                                                     }
                                                                                                 />
                                                                                             )}
-                                                                                        {!path.length && !loading && (
-                                                                                            <Welcome
-                                                                                                temporary={temporary}
-                                                                                                chats={chats.filter(
-                                                                                                    (c) =>
-                                                                                                        !workspace ||
-                                                                                                        c.workspace_id ===
-                                                                                                            workspace.id
+                                                                                            {!running &&
+                                                                                                !!path.at(-1)
+                                                                                                    ?.suggestions
+                                                                                                    ?.length &&
+                                                                                                editing !==
+                                                                                                    path.at(-1)!.id && (
+                                                                                                    <Suggestions
+                                                                                                        items={
+                                                                                                            path.at(-1)!
+                                                                                                                .suggestions!
+                                                                                                        }
+                                                                                                        onSend={(
+                                                                                                            text
+                                                                                                        ) =>
+                                                                                                            void send(
+                                                                                                                text,
+                                                                                                                []
+                                                                                                            )
+                                                                                                        }
+                                                                                                        onEdit={
+                                                                                                            composerText
+                                                                                                        }
+                                                                                                    />
                                                                                                 )}
-                                                                                                model={
-                                                                                                    status?.connected
-                                                                                                        ? activeModel
-                                                                                                        : undefined
-                                                                                                }
-                                                                                                onPick={composerText}
-                                                                                                onOpen={(id) =>
-                                                                                                    void openHit(id)
-                                                                                                }
-                                                                                            />
-                                                                                        )}
+                                                                                            {!path.length &&
+                                                                                                !loading && (
+                                                                                                    <Welcome
+                                                                                                        temporary={
+                                                                                                            temporary
+                                                                                                        }
+                                                                                                        chats={chats.filter(
+                                                                                                            (c) =>
+                                                                                                                !workspace ||
+                                                                                                                c.workspace_id ===
+                                                                                                                    workspace.id
+                                                                                                        )}
+                                                                                                        model={
+                                                                                                            status?.connected
+                                                                                                                ? activeModel
+                                                                                                                : undefined
+                                                                                                        }
+                                                                                                        onPick={
+                                                                                                            composerText
+                                                                                                        }
+                                                                                                        onOpen={(id) =>
+                                                                                                            void openHit(
+                                                                                                                id
+                                                                                                            )
+                                                                                                        }
+                                                                                                    />
+                                                                                                )}
+                                                                                        </div>
                                                                                     </div>
                                                                                 </div>
-                                                                            </div>
 
-                                                                            <div className="dock">
-                                                                                {!following && path.length > 0 && (
-                                                                                    <IconButton
-                                                                                        icon="toEnd"
-                                                                                        size={18}
-                                                                                        label="Jump to latest"
-                                                                                        className="to-end"
-                                                                                        onClick={() =>
-                                                                                            setFollowing(true)
-                                                                                        }
-                                                                                    />
-                                                                                )}
-                                                                                {state?.chat.rewrite && (
-                                                                                    <RewriteBar
-                                                                                        rewrite={state.chat.rewrite}
-                                                                                        may={mayWrite}
-                                                                                        onOpen={() =>
-                                                                                            setView("rewrite")
-                                                                                        }
-                                                                                        onSource={() =>
-                                                                                            open(
-                                                                                                state.chat.rewrite!.from
-                                                                                                    .id
-                                                                                            )
-                                                                                        }
-                                                                                        onDo={(method, body) =>
-                                                                                            void attempt(
-                                                                                                api(
-                                                                                                    method,
-                                                                                                    `/chats/${state.chat.id}/rewrite`,
-                                                                                                    body
-                                                                                                )
-                                                                                            )
-                                                                                        }
-                                                                                    />
-                                                                                )}
-                                                                                {state && !running && (
-                                                                                    <AgentsAtWork
-                                                                                        chat={state.chat.id}
-                                                                                    />
-                                                                                )}
-                                                                                {state && goal && (
-                                                                                    <GoalBar
-                                                                                        key={goal.id}
-                                                                                        goal={goal}
-                                                                                        running={running}
-                                                                                        may={mayWrite}
-                                                                                        editing={
-                                                                                            aiming === state.chat.id
-                                                                                        }
-                                                                                        onEditing={(on) =>
-                                                                                            setAiming(
-                                                                                                on
-                                                                                                    ? state.chat.id
-                                                                                                    : null
-                                                                                            )
-                                                                                        }
-                                                                                        onSet={setGoal}
-                                                                                        onPause={(paused) =>
-                                                                                            void attempt(
-                                                                                                api(
-                                                                                                    "PATCH",
-                                                                                                    `/chats/${state.chat.id}/goal`,
-                                                                                                    { paused }
-                                                                                                )
-                                                                                            )
-                                                                                        }
-                                                                                        onClear={() =>
-                                                                                            void attempt(
-                                                                                                api(
-                                                                                                    "DELETE",
-                                                                                                    `/chats/${state.chat.id}/goal`
-                                                                                                )
-                                                                                            )
-                                                                                        }
-                                                                                    />
-                                                                                )}
-                                                                                {state &&
-                                                                                    (plan ||
-                                                                                        planning === state.chat.id) && (
-                                                                                        <PlanBar
-                                                                                            plan={
-                                                                                                plan ?? {
-                                                                                                    id: "",
-                                                                                                    steps: []
-                                                                                                }
+                                                                                <div className="dock">
+                                                                                    {!following && path.length > 0 && (
+                                                                                        <IconButton
+                                                                                            icon="toEnd"
+                                                                                            size={18}
+                                                                                            label="Jump to latest"
+                                                                                            className="to-end"
+                                                                                            onClick={() =>
+                                                                                                setFollowing(true)
                                                                                             }
+                                                                                        />
+                                                                                    )}
+                                                                                    {state?.chat.rewrite && (
+                                                                                        <RewriteBar
+                                                                                            rewrite={state.chat.rewrite}
+                                                                                            may={mayWrite}
+                                                                                            onOpen={() =>
+                                                                                                setView("rewrite")
+                                                                                            }
+                                                                                            onSource={() =>
+                                                                                                open(
+                                                                                                    state.chat.rewrite!
+                                                                                                        .from.id
+                                                                                                )
+                                                                                            }
+                                                                                            onDo={(method, body) =>
+                                                                                                void attempt(
+                                                                                                    api(
+                                                                                                        method,
+                                                                                                        `/chats/${state.chat.id}/rewrite`,
+                                                                                                        body
+                                                                                                    )
+                                                                                                )
+                                                                                            }
+                                                                                        />
+                                                                                    )}
+                                                                                    {state && (
+                                                                                        <CommandsAtWork
+                                                                                            commands={state.commands}
+                                                                                            may={mayWrite}
+                                                                                            onStop={(id) =>
+                                                                                                void attempt(
+                                                                                                    api(
+                                                                                                        "POST",
+                                                                                                        `/chats/${state.chat.id}/commands/${id}/stop`
+                                                                                                    )
+                                                                                                )
+                                                                                            }
+                                                                                        />
+                                                                                    )}
+                                                                                    {state && !running && (
+                                                                                        <AgentsAtWork
+                                                                                            chat={state.chat.id}
+                                                                                        />
+                                                                                    )}
+                                                                                    {state && goal && (
+                                                                                        <GoalBar
+                                                                                            key={goal.id}
+                                                                                            goal={goal}
                                                                                             running={running}
-                                                                                            chat={
-                                                                                                mayWrite && path.length
-                                                                                                    ? state.chat.id
-                                                                                                    : undefined
-                                                                                            }
+                                                                                            may={mayWrite}
                                                                                             editing={
-                                                                                                planning ===
-                                                                                                state.chat.id
+                                                                                                aiming === state.chat.id
                                                                                             }
                                                                                             onEditing={(on) =>
-                                                                                                setPlanning(
+                                                                                                setAiming(
                                                                                                     on
                                                                                                         ? state.chat.id
                                                                                                         : null
                                                                                                 )
                                                                                             }
+                                                                                            onSet={setGoal}
+                                                                                            onPause={(paused) =>
+                                                                                                void attempt(
+                                                                                                    api(
+                                                                                                        "PATCH",
+                                                                                                        `/chats/${state.chat.id}/goal`,
+                                                                                                        { paused }
+                                                                                                    )
+                                                                                                )
+                                                                                            }
+                                                                                            onClear={() =>
+                                                                                                void attempt(
+                                                                                                    api(
+                                                                                                        "DELETE",
+                                                                                                        `/chats/${state.chat.id}/goal`
+                                                                                                    )
+                                                                                                )
+                                                                                            }
                                                                                         />
                                                                                     )}
-                                                                                {state && (
-                                                                                    <QueueBar
-                                                                                        chat={state.chat}
-                                                                                        queue={state.queue}
-                                                                                        running={running}
-                                                                                        onError={setNotice}
-                                                                                        open={view === "queue"}
-                                                                                        onOpen={() => setView("queue")}
-                                                                                    />
-                                                                                )}
-                                                                                {!mayWrite ? (
-                                                                                    <p className="no-writing">
-                                                                                        {chatId
-                                                                                            ? "You can read this chat, but not write in it."
-                                                                                            : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}
-                                                                                    </p>
-                                                                                ) : (
-                                                                                    <Composer
-                                                                                        commands={commands}
-                                                                                        onPalette={openPalette}
-                                                                                        onChatText={importChat}
-                                                                                        pasteLimit={look.pasteLimit}
-                                                                                        onLook={sizeMenu}
-                                                                                        key={`${guard ?? ""} ${chatId ?? "new"}`}
-                                                                                        guard={guard}
-                                                                                        passing={
-                                                                                            state
-                                                                                                ? !!state.chat.temporary
-                                                                                                : temporary
-                                                                                        }
-                                                                                        chatId={chatId}
-                                                                                        running={running}
-                                                                                        made={madeHere.all}
-                                                                                        onSend={(text, files) =>
-                                                                                            send(
-                                                                                                text,
-                                                                                                files,
-                                                                                                undefined,
-                                                                                                true
-                                                                                            )
-                                                                                        }
-                                                                                        onStop={stop}
-                                                                                        onError={setNotice}
-                                                                                        onCompact={compact}
-                                                                                        onDetails={() =>
-                                                                                            setDialog("context")
-                                                                                        }
-                                                                                        sendKey={look.sendKey}
-                                                                                        size={sizeNow}
-                                                                                        blind={
-                                                                                            activeModel?.vision ===
-                                                                                            false
-                                                                                        }
-                                                                                    >
-                                                                                        {mayChange && (
-                                                                                            <ModelPicker
-                                                                                                label="Model"
-                                                                                                placeholder={
-                                                                                                    status
-                                                                                                        ? "Choose a model"
-                                                                                                        : "Looking for models…"
+                                                                                    {state &&
+                                                                                        (plan ||
+                                                                                            planning ===
+                                                                                                state.chat.id) && (
+                                                                                            <PlanBar
+                                                                                                plan={
+                                                                                                    plan ?? {
+                                                                                                        id: "",
+                                                                                                        steps: []
+                                                                                                    }
                                                                                                 }
-                                                                                                models={models}
-                                                                                                value={
-                                                                                                    activeModel?.id ??
-                                                                                                    wantedModel
-                                                                                                }
-                                                                                                ask={askModel}
-                                                                                                onOpen={loadStatus}
-                                                                                                onManage={
-                                                                                                    mayLoad
-                                                                                                        ? () =>
-                                                                                                              setManaging(
-                                                                                                                  true
-                                                                                                              )
+                                                                                                running={running}
+                                                                                                chat={
+                                                                                                    mayWrite &&
+                                                                                                    path.length
+                                                                                                        ? state.chat.id
                                                                                                         : undefined
                                                                                                 }
-                                                                                                onChange={(model) =>
-                                                                                                    chatId
-                                                                                                        ? void attempt(
-                                                                                                              api(
-                                                                                                                  "PATCH",
-                                                                                                                  `/chats/${chatId}`,
-                                                                                                                  {
-                                                                                                                      model
-                                                                                                                  }
-                                                                                                              )
-                                                                                                          )
-                                                                                                        : setNewModel(
-                                                                                                              model
-                                                                                                          )
+                                                                                                editing={
+                                                                                                    planning ===
+                                                                                                    state.chat.id
+                                                                                                }
+                                                                                                onEditing={(on) =>
+                                                                                                    setPlanning(
+                                                                                                        on
+                                                                                                            ? state.chat
+                                                                                                                  .id
+                                                                                                            : null
+                                                                                                    )
                                                                                                 }
                                                                                             />
                                                                                         )}
-                                                                                        {mayChange &&
-                                                                                            !settings?.fixed
-                                                                                                ?.reasoning_effort && (
-                                                                                                <EffortButton
-                                                                                                    model={activeModel}
-                                                                                                    wanted={
-                                                                                                        wantedEffort
+                                                                                    {state && (
+                                                                                        <QueueBar
+                                                                                            chat={state.chat}
+                                                                                            queue={state.queue}
+                                                                                            running={running}
+                                                                                            onError={setNotice}
+                                                                                            open={view === "queue"}
+                                                                                            onOpen={() =>
+                                                                                                setView("queue")
+                                                                                            }
+                                                                                        />
+                                                                                    )}
+                                                                                    {!mayWrite ? (
+                                                                                        <p className="no-writing">
+                                                                                            {chatId
+                                                                                                ? "You can read this chat, but not write in it."
+                                                                                                : `You cannot start chats in this workspace${workspace?.owner ? `. It belongs to ${workspace.owner}` : ""}.`}
+                                                                                        </p>
+                                                                                    ) : (
+                                                                                        <Composer
+                                                                                            commands={commands}
+                                                                                            onPalette={openPalette}
+                                                                                            onChatText={importChat}
+                                                                                            pasteLimit={look.pasteLimit}
+                                                                                            onLook={sizeMenu}
+                                                                                            key={`${guard ?? ""} ${chatId ?? "new"}`}
+                                                                                            guard={guard}
+                                                                                            passing={
+                                                                                                state
+                                                                                                    ? !!state.chat
+                                                                                                          .temporary
+                                                                                                    : temporary
+                                                                                            }
+                                                                                            chatId={chatId}
+                                                                                            running={running}
+                                                                                            made={madeHere.all}
+                                                                                            onSend={(text, files) =>
+                                                                                                send(
+                                                                                                    text,
+                                                                                                    files,
+                                                                                                    undefined,
+                                                                                                    true
+                                                                                                )
+                                                                                            }
+                                                                                            onStop={stop}
+                                                                                            onError={setNotice}
+                                                                                            onCompact={compact}
+                                                                                            onDetails={() =>
+                                                                                                setDialog("context")
+                                                                                            }
+                                                                                            sendKey={look.sendKey}
+                                                                                            size={sizeNow}
+                                                                                            blind={
+                                                                                                activeModel?.vision ===
+                                                                                                false
+                                                                                            }
+                                                                                        >
+                                                                                            {mayChange && (
+                                                                                                <ModelPicker
+                                                                                                    label="Model"
+                                                                                                    placeholder={
+                                                                                                        status
+                                                                                                            ? "Choose a model"
+                                                                                                            : "Looking for models…"
                                                                                                     }
-                                                                                                    onChange={setEffort}
-                                                                                                    onSettings={() =>
-                                                                                                        openSettings(
-                                                                                                            "Model and prompt\nReasoning effort",
-                                                                                                            "defaults"
-                                                                                                        )
-                                                                                                    }
-                                                                                                />
-                                                                                            )}
-                                                                                        {mayChange && me.computer && (
-                                                                                            <AccessButton
-                                                                                                workspace={workspace}
-                                                                                                chat={
-                                                                                                    state?.chat ?? null
-                                                                                                }
-                                                                                                place={
-                                                                                                    state
-                                                                                                        ? state.chat
-                                                                                                        : newPlace
-                                                                                                }
-                                                                                                home={
-                                                                                                    (state
-                                                                                                        ? state.chat
-                                                                                                              .mount_id
-                                                                                                        : newPlace?.mount_id) ??
-                                                                                                    null
-                                                                                                }
-                                                                                                chosen={newAccess}
-                                                                                                onSettings={() => {
-                                                                                                    const at = state
-                                                                                                        ? state.chat
-                                                                                                        : newPlace;
-
-                                                                                                    const id =
-                                                                                                        at?.folder_id ??
-                                                                                                        at?.mount_id;
-
-                                                                                                    setPlacing(
-                                                                                                        id
-                                                                                                            ? {
-                                                                                                                  properties:
-                                                                                                                      id
-                                                                                                              }
-                                                                                                            : "settings"
-                                                                                                    );
-                                                                                                }}
-                                                                                                onChange={(
-                                                                                                    mount,
-                                                                                                    access
-                                                                                                ) =>
-                                                                                                    chatId
-                                                                                                        ? void attempt(
-                                                                                                              api(
-                                                                                                                  "PATCH",
-                                                                                                                  `/chats/${chatId}`,
-                                                                                                                  {
-                                                                                                                      access: {
-                                                                                                                          [mount]:
-                                                                                                                              access
-                                                                                                                      }
-                                                                                                                  }
-                                                                                                              )
-                                                                                                          )
-                                                                                                        : setNewAccess(
-                                                                                                              (
-                                                                                                                  old
-                                                                                                              ) => ({
-                                                                                                                  ...old,
-                                                                                                                  [mount]:
-                                                                                                                      access
-                                                                                                              })
-                                                                                                          )
-                                                                                                }
-                                                                                            />
-                                                                                        )}
-                                                                                        {mayChange && me.computer && (
-                                                                                            <WebButton
-                                                                                                chat={
-                                                                                                    state?.chat ?? null
-                                                                                                }
-                                                                                                chosen={newServers}
-                                                                                                onChange={(servers) =>
-                                                                                                    chatId
-                                                                                                        ? void attempt(
-                                                                                                              api(
-                                                                                                                  "PATCH",
-                                                                                                                  `/chats/${chatId}`,
-                                                                                                                  {
-                                                                                                                      servers
-                                                                                                                  }
-                                                                                                              )
-                                                                                                          )
-                                                                                                        : setNewServers(
-                                                                                                              servers
-                                                                                                          )
-                                                                                                }
-                                                                                            />
-                                                                                        )}
-                                                                                        {settings &&
-                                                                                            mayChange &&
-                                                                                            me.computer && (
-                                                                                                <ApprovalButton
+                                                                                                    models={models}
                                                                                                     value={
-                                                                                                        state
-                                                                                                            ? (state
-                                                                                                                  .chat
-                                                                                                                  .overrides
-                                                                                                                  .approval ??
-                                                                                                              settings.approval)
-                                                                                                            : (newApproval ??
-                                                                                                              settings.approval)
+                                                                                                        activeModel?.id ??
+                                                                                                        wantedModel
                                                                                                     }
-                                                                                                    onSettings={() =>
-                                                                                                        openSettings(
-                                                                                                            "Approval of tool calls"
-                                                                                                        )
+                                                                                                    ask={askModel}
+                                                                                                    onOpen={loadStatus}
+                                                                                                    onManage={
+                                                                                                        mayLoad
+                                                                                                            ? () =>
+                                                                                                                  setManaging(
+                                                                                                                      true
+                                                                                                                  )
+                                                                                                            : undefined
                                                                                                     }
                                                                                                     onChange={(
-                                                                                                        approval
+                                                                                                        model
                                                                                                     ) =>
                                                                                                         chatId
                                                                                                             ? void attempt(
@@ -4307,67 +4223,232 @@ export function App() {
                                                                                                                       "PATCH",
                                                                                                                       `/chats/${chatId}`,
                                                                                                                       {
-                                                                                                                          overrides:
-                                                                                                                              {
-                                                                                                                                  approval
-                                                                                                                              }
+                                                                                                                          model
                                                                                                                       }
                                                                                                                   )
                                                                                                               )
-                                                                                                            : setNewApproval(
-                                                                                                                  approval
+                                                                                                            : setNewModel(
+                                                                                                                  model
                                                                                                               )
                                                                                                     }
                                                                                                 />
                                                                                             )}
-                                                                                        {state?.working && (
-                                                                                            <span
-                                                                                                className="working"
-                                                                                                role="status"
-                                                                                            >
-                                                                                                <span className="spinner" />
-                                                                                                <span>
-                                                                                                    {state.working.total
-                                                                                                        ? `${running ? "Post processing goes on after this reply" : state.working.what || "Post processing"} · ${state.working.done} of ${state.working.total}`
-                                                                                                        : state.working
-                                                                                                              .what}
-                                                                                                </span>
-                                                                                                <IconButton
-                                                                                                    icon="close"
-                                                                                                    size={13}
-                                                                                                    label="Stop this work in the background"
-                                                                                                    onClick={() =>
-                                                                                                        void attempt(
-                                                                                                            api(
-                                                                                                                "DELETE",
-                                                                                                                `/chats/${chatId}/post-process`
+                                                                                            {mayChange &&
+                                                                                                !settings?.fixed
+                                                                                                    ?.reasoning_effort && (
+                                                                                                    <EffortButton
+                                                                                                        model={
+                                                                                                            activeModel
+                                                                                                        }
+                                                                                                        wanted={
+                                                                                                            wantedEffort
+                                                                                                        }
+                                                                                                        onChange={
+                                                                                                            setEffort
+                                                                                                        }
+                                                                                                        onSettings={() =>
+                                                                                                            openSettings(
+                                                                                                                "Model and prompt\nReasoning effort",
+                                                                                                                "defaults"
                                                                                                             )
-                                                                                                        )
-                                                                                                    }
-                                                                                                />
-                                                                                            </span>
-                                                                                        )}
-                                                                                    </Composer>
-                                                                                )}
-                                                                            </div>
-                                                                        </div>
+                                                                                                        }
+                                                                                                    />
+                                                                                                )}
+                                                                                            {mayChange &&
+                                                                                                me.computer && (
+                                                                                                    <AccessButton
+                                                                                                        workspace={
+                                                                                                            workspace
+                                                                                                        }
+                                                                                                        chat={
+                                                                                                            state?.chat ??
+                                                                                                            null
+                                                                                                        }
+                                                                                                        place={
+                                                                                                            state
+                                                                                                                ? state.chat
+                                                                                                                : newPlace
+                                                                                                        }
+                                                                                                        home={
+                                                                                                            (state
+                                                                                                                ? state
+                                                                                                                      .chat
+                                                                                                                      .mount_id
+                                                                                                                : newPlace?.mount_id) ??
+                                                                                                            null
+                                                                                                        }
+                                                                                                        chosen={
+                                                                                                            newAccess
+                                                                                                        }
+                                                                                                        onSettings={() => {
+                                                                                                            const at =
+                                                                                                                state
+                                                                                                                    ? state.chat
+                                                                                                                    : newPlace;
 
-                                                                        {changing && changed && (
-                                                                            <EditPicture
-                                                                                key={changing.tag}
-                                                                                tag={changing.tag}
-                                                                                message={changed}
-                                                                                plugins={
-                                                                                    (chatPlugins ?? plugins)?.plugins ??
-                                                                                    NO_PLUGINS
-                                                                                }
-                                                                                actions={actions}
-                                                                                onClose={stopChanging}
-                                                                            />
-                                                                        )}
-                                                                    </WholeContext.Provider>
-                                                                </LibraryContext.Provider>
-                                                            </AskContext.Provider>
+                                                                                                            const id =
+                                                                                                                at?.folder_id ??
+                                                                                                                at?.mount_id;
+
+                                                                                                            setPlacing(
+                                                                                                                id
+                                                                                                                    ? {
+                                                                                                                          properties:
+                                                                                                                              id
+                                                                                                                      }
+                                                                                                                    : "settings"
+                                                                                                            );
+                                                                                                        }}
+                                                                                                        onChange={(
+                                                                                                            mount,
+                                                                                                            access
+                                                                                                        ) =>
+                                                                                                            chatId
+                                                                                                                ? void attempt(
+                                                                                                                      api(
+                                                                                                                          "PATCH",
+                                                                                                                          `/chats/${chatId}`,
+                                                                                                                          {
+                                                                                                                              access: {
+                                                                                                                                  [mount]:
+                                                                                                                                      access
+                                                                                                                              }
+                                                                                                                          }
+                                                                                                                      )
+                                                                                                                  )
+                                                                                                                : setNewAccess(
+                                                                                                                      (
+                                                                                                                          old
+                                                                                                                      ) => ({
+                                                                                                                          ...old,
+                                                                                                                          [mount]:
+                                                                                                                              access
+                                                                                                                      })
+                                                                                                                  )
+                                                                                                        }
+                                                                                                    />
+                                                                                                )}
+                                                                                            {mayChange &&
+                                                                                                me.computer && (
+                                                                                                    <WebButton
+                                                                                                        chat={
+                                                                                                            state?.chat ??
+                                                                                                            null
+                                                                                                        }
+                                                                                                        chosen={
+                                                                                                            newServers
+                                                                                                        }
+                                                                                                        onChange={(
+                                                                                                            servers
+                                                                                                        ) =>
+                                                                                                            chatId
+                                                                                                                ? void attempt(
+                                                                                                                      api(
+                                                                                                                          "PATCH",
+                                                                                                                          `/chats/${chatId}`,
+                                                                                                                          {
+                                                                                                                              servers
+                                                                                                                          }
+                                                                                                                      )
+                                                                                                                  )
+                                                                                                                : setNewServers(
+                                                                                                                      servers
+                                                                                                                  )
+                                                                                                        }
+                                                                                                    />
+                                                                                                )}
+                                                                                            {settings &&
+                                                                                                mayChange &&
+                                                                                                me.computer && (
+                                                                                                    <ApprovalButton
+                                                                                                        value={
+                                                                                                            state
+                                                                                                                ? (state
+                                                                                                                      .chat
+                                                                                                                      .overrides
+                                                                                                                      .approval ??
+                                                                                                                  settings.approval)
+                                                                                                                : (newApproval ??
+                                                                                                                  settings.approval)
+                                                                                                        }
+                                                                                                        onSettings={() =>
+                                                                                                            openSettings(
+                                                                                                                "Approval of tool calls"
+                                                                                                            )
+                                                                                                        }
+                                                                                                        onChange={(
+                                                                                                            approval
+                                                                                                        ) =>
+                                                                                                            chatId
+                                                                                                                ? void attempt(
+                                                                                                                      api(
+                                                                                                                          "PATCH",
+                                                                                                                          `/chats/${chatId}`,
+                                                                                                                          {
+                                                                                                                              overrides:
+                                                                                                                                  {
+                                                                                                                                      approval
+                                                                                                                                  }
+                                                                                                                          }
+                                                                                                                      )
+                                                                                                                  )
+                                                                                                                : setNewApproval(
+                                                                                                                      approval
+                                                                                                                  )
+                                                                                                        }
+                                                                                                    />
+                                                                                                )}
+                                                                                            {state?.working && (
+                                                                                                <span
+                                                                                                    className="working"
+                                                                                                    role="status"
+                                                                                                >
+                                                                                                    <span className="spinner" />
+                                                                                                    <span>
+                                                                                                        {state.working
+                                                                                                            .total
+                                                                                                            ? `${running ? "Post processing goes on after this reply" : state.working.what || "Post processing"} · ${state.working.done} of ${state.working.total}`
+                                                                                                            : state
+                                                                                                                  .working
+                                                                                                                  .what}
+                                                                                                    </span>
+                                                                                                    <IconButton
+                                                                                                        icon="close"
+                                                                                                        size={13}
+                                                                                                        label="Stop this work in the background"
+                                                                                                        onClick={() =>
+                                                                                                            void attempt(
+                                                                                                                api(
+                                                                                                                    "DELETE",
+                                                                                                                    `/chats/${chatId}/post-process`
+                                                                                                                )
+                                                                                                            )
+                                                                                                        }
+                                                                                                    />
+                                                                                                </span>
+                                                                                            )}
+                                                                                        </Composer>
+                                                                                    )}
+                                                                                </div>
+                                                                            </div>
+
+                                                                            {changing && changed && (
+                                                                                <EditPicture
+                                                                                    key={changing.tag}
+                                                                                    tag={changing.tag}
+                                                                                    message={changed}
+                                                                                    plugins={
+                                                                                        (chatPlugins ?? plugins)
+                                                                                            ?.plugins ?? NO_PLUGINS
+                                                                                    }
+                                                                                    actions={actions}
+                                                                                    onClose={stopChanging}
+                                                                                />
+                                                                            )}
+                                                                        </WholeContext.Provider>
+                                                                    </LibraryContext.Provider>
+                                                                </AskContext.Provider>
+                                                            </CommandContext.Provider>
                                                         </ChatsContext.Provider>
                                                     </PictureToolsContext.Provider>
                                                 </EditContext.Provider>
@@ -4862,6 +4943,9 @@ export function App() {
                                     setView("rewrite");
                                 }}
                             />
+                        )}
+                        {command && chatId && (
+                            <CommandWindow chat={chatId} id={command} may={mayWrite} onClose={() => setCommand(null)} />
                         )}
                         {retitling && (
                             <TitleDialog

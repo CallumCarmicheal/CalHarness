@@ -1086,6 +1086,12 @@ def energy(c: Conn) -> list[dict[str, Any]]:
     return [dict(r) for r in c.execute("SELECT * FROM energy ORDER BY day")]
 
 
+def origin(c: Conn, message_id: str | None) -> dict[str, Any]:
+    """Which chat started the turn this reply belongs to. Empty when it was the user."""
+    question = next((m for m in reversed(path_to(c, message_id)) if m["role"] == "user"), None) if message_id else None
+    return next((p["from"] for p in (question or {}).get("parts", []) if p["type"] == "context" and p.get("from")), {})
+
+
 def mark_interrupted(c: Conn) -> int:
     """After a restart nothing can still be streaming. The saved text is kept."""
     for row in c.execute("SELECT id, parts FROM messages WHERE status = 'streaming'").fetchall():

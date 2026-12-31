@@ -581,6 +581,18 @@ dl { display: grid; gap: 7px; margin: 0; }
 .message.away.user::before { width: min(60%, 420px); opacity: 1; background: var(--bubble); }
 .message.user { display: flex; flex-direction: column; align-items: flex-end; }
 .message.user .content { max-width: 85%; padding: 9px 16px; border-radius: calc(var(--radius) * 1.2); background: var(--bubble); }
+.from-chat code { min-width: 0; overflow: hidden; background: none; padding: 0; color: inherit; font-size: 0.95em; text-overflow: ellipsis; }
+.from-chat small { flex: none; color: var(--muted); }
+.from-chat small.failed { color: var(--danger); }
+.from-chat:disabled { opacity: 1; cursor: default; }
+.commands-bar { max-height: min(160px, 24dvh); overflow-y: auto; }
+.commands-bar > div { display: flex; align-items: center; gap: 6px; }
+.commands-bar .from-chat { flex: 1; min-width: 0; }
+.started-commands { display: flex; flex-direction: column; align-items: flex-start; margin: 4px 0; }
+.started-commands .from-chat + .from-chat { margin-left: 0; }
+.command-window pre { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); font: 0.82rem/1.5 var(--mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-window .command-line { max-height: 20dvh; overflow-y: auto; }
+.command-window .command-output { height: min(420px, 50dvh); overflow-y: auto; }
 .said-meanwhile { width: fit-content; max-width: 85%; margin: 14px 0 14px auto; padding: 9px 16px; border-radius: calc(var(--radius) * 1.2); background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-messages="plain"] .message.user { align-items: stretch; margin-block: calc(var(--plain-space) * var(--gap)); }
 [data-messages="plain"] .message.user:first-child { margin-top: 0; }

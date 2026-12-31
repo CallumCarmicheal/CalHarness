@@ -572,6 +572,9 @@ among the messages that are sent. So a memory shows up there by itself once its 
 - With `background` the call returns at once and the result comes later, see `server/background_agents.py` and the table `background_agents` (061). It is given once, to the branch that started the agent:
   between two steps of a running reply (`Agent._give`, a `context` part that is `given`), with the next message of the user (`_compose`), or in a turn that starts by itself when the chat is idle (`deliver`).
   Nothing starts by itself while the queue is paused, a goal is on, or after a reply that was stopped or failed. Stopping the chat leaves these agents alone. `hops` ends chains without the user.
+- **Commands in the background** (`server/background_commands.py`, table `commands`, 063): `run` with `background` returns after two seconds with the output so far, and `commands` reads it, waits for its end or stops it. The result reaches the chat on the same ways as that of an agent (`background_agents.take`, `deliver`).
+  One that the user stopped starts no turn, and after `TURNS` turns in a row that commands started, results wait for the user. Without `seconds` there is no limit of time. They end with their chat and with CalHarness, and those of a sub-agent with its reply. While it runs the output is in memory only, so after a crash it is lost.
+  `files.start_command` starts every command, and `tests/guard.py` sits there.
 - An agent has `agent_steps`, not `max_steps`. At the limit it gets one last turn with `tool_choice: none` and `SUM_UP`, and its chat is told that it was cut off. Continue takes that summary away and gives it more steps.
 - `with_context` copies the chat up to the call. All that is above the task is then sent byte for byte as before, tools too, so LM Studio's cache is used again.
 

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { LinkedChats } from "./ChatLinks";
+import { StartedCommands } from "./BackgroundCommands";
 import { MenuContext } from "./ContextMenu";
 import { Icon } from "./icons";
 import { OpenContext } from "./look";
@@ -152,6 +153,7 @@ export function Steps({
                 <>
                     <WroteItems parts={tools} />
                     <LinkedChats parts={tools} />
+                    <StartedCommands parts={tools} />
                 </>
             )}
         </>

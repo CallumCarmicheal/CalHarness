@@ -49,6 +49,7 @@ class Chat:
         self.info: dict[str, Any] = {}
         self.messages: list[Message] = []
         self.queue: list[dict[str, Any]] = []
+        self.commands: list[dict[str, Any]] = []  # Those that run in the background.
         self.running: str | None = None
         self.compacting: dict[str, Any] | None = None  # The notes that are being written.
         self._by_id: dict[str, Message] = {}
@@ -62,6 +63,7 @@ class Chat:
         if kind == "state":
             self.info, self.messages, self.queue = event["chat"], event["messages"], event["queue"]
             self.running, self.compacting = event["running"], event.get("compacting")
+            self.commands = event.get("commands") or []
             self._by_id = {m["id"]: m for m in self.messages}
             for change in event.get("changes") or []:  # Files, at the message that changed them.
                 if message := self._by_id.get(change["message_id"]):
