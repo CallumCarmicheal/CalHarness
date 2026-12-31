@@ -184,7 +184,8 @@ room, and in a chat that is already too full it can go into the notes with the r
 should first show here that they win something. Not measured: a smaller model, a chat full of tool results, and very long messages.
 
 **Compacting in the middle of a reply: built** (31 Dec 2026), between two steps and as a last resort inside a thought or an answer. See "Compaction" in ARCHITECTURE.md. Left:
-- [ ] Try the last resort on the real model (`Compactor.cut_off`): whether it takes a thought up again or begins anew, and whether a long list goes on without a gap. Only tried with the fake model.
+- [x] The last resort on the real Strata (31 Dec 2026), made-up data and a small context: a list of 480 lines was cut off once in the thought and once in the answer, and came out whole and in order. A sum of 70 numbers was cut off in the thought,
+  went on in the same group of numbers and was right. Not tried there: a chat with tool calls, and a server that ends the reply itself.
 - [ ] More tests of the notes between two steps: sub-agents, a goal, a call that waits for the user, stopping during it, an error of the model server.
 
 **Recall** (talked about on 31 Dec 2026, not decided). `search_earlier_messages` finds words in old messages. Ideas: find tool calls too, and let a small agent read the old part and give back only a short answer. For what the user
