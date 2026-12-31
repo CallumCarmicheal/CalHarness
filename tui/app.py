@@ -856,6 +856,29 @@ class Terminal(Reading, Siding):
         self._say_welcome()
         self.tick()
 
+    def approval(self) -> str:
+        """Who decides about calls here: "ask", "auto" or "plan"."""
+        chat = self.chat.info
+        own = chat.get("overrides", {}).get("approval") if chat else self.new.get("approval")
+        return own or self.settings.get("approval") or "ask"
+
+    def plan_waits(self) -> bool:
+        """Whether there is a reply that can be accepted as a plan."""
+        chat, path = self.chat.info, self.chat.path
+        return bool(
+            chat
+            and self.approval() == "plan"
+            and not chat.get("parent_id")
+            and not self.chat.running
+            and self.me.get("computer")
+            and path
+            and path[-1]["role"] == "assistant"
+            and path[-1]["status"] == "done"
+        )
+
+    def accept_plan(self, way: str) -> None:
+        self.do("POST", f"/chats/{self.chat_id}/accept", {"approval": way}, "Accepted. It starts now")
+
     def _say_queue(self) -> None:
         queue, paused, line = (
             self.chat.queue,
@@ -863,7 +886,8 @@ class Terminal(Reading, Siding):
             self.main.query_one("#waiting", Static),
         )
         commands = self.chat.commands
-        line.display = bool(queue or commands)
+        planning = self.approval() == "plan"
+        line.display = bool(queue or commands or planning)
         rows = [
             Content.styled(f"{self.signs['run']} {c['title']}  runs in the background", "$muted") for c in commands[:3]
         ]
@@ -871,6 +895,15 @@ class Terminal(Reading, Siding):
             rows.append(Content.styled(f"{len(commands) - 3} more commands", "$muted"))
         if commands:
             rows.append(Content.styled("/commands to read or stop them", "$muted"))
+        if planning:
+            waits = self.plan_waits()
+            rows.append(
+                Content.styled(
+                    "Plan first: nothing is changed until you accept"
+                    + (". /accept to start the work" if waits else ""),
+                    "$accent" if waits else "$muted",
+                )
+            )
         if queue:
             rows += [
                 Content.styled(
@@ -1516,9 +1549,7 @@ class Terminal(Reading, Siding):
             "This chat",
         )
         id, last, wait = self.chat_id, path[-1] if path else None, "Wait for the reply" if running else ""
-        auto = (chat.get("overrides", {}).get("approval") if chat else self.new.get("approval")) or self.settings.get(
-            "approval"
-        )
+        now = self.approval()
 
         async def rename(title: str) -> None:
             await self.ask("PATCH", f"/chats/{id}", {"title": title}, "Renamed")
@@ -1536,13 +1567,13 @@ class Terminal(Reading, Siding):
                 self.open(to)
             return None
 
-        def approval() -> None:
-            new = "ask" if auto == "auto" else "auto"
-            said = (
-                "Tool calls in this chat are now approved automatically"
-                if new == "auto"
-                else "Tool calls in this chat ask you first again"
-            )
+        def approve(way: str) -> None:
+            new = "ask" if now == way else way
+            said = {
+                "ask": "Tool calls in this chat ask you first again",
+                "auto": "Tool calls in this chat are now approved automatically",
+                "plan": "Nothing is changed in this chat until you accept a plan",
+            }[new]
             if chat:
                 self.do("PATCH", f"/chats/{id}", {"overrides": {"approval": new}}, said)
             else:
@@ -1702,12 +1733,53 @@ class Terminal(Reading, Siding):
                 "approval",
                 group,
                 "Auto-approve tool calls in this chat",
-                approval,
+                lambda: approve("auto"),
                 words="permission ask judge",
-                on=auto == "auto",
+                on=now == "auto",
                 switch=True,
                 quiet=True,
                 slash=["auto"],
+            ),
+            Command(
+                "plan-first",
+                group,
+                "Plan first in this chat",
+                lambda: approve("plan"),
+                words="permission read only look change nothing accept",
+                on=now == "plan",
+                switch=True,
+                quiet=True,
+                slash=["plan-first"],
+            ),
+            *(
+                [
+                    Command(
+                        "accept-plan",
+                        group,
+                        "Accept the plan…",
+                        words="start work carry out",
+                        slash=["accept"],
+                        list=lambda: [
+                            Command(
+                                f"accept-{way}",
+                                "Accept the plan",
+                                title,
+                                lambda way=way: self.accept_plan(way),
+                                hint=hint,
+                            )
+                            for way, title, hint in (
+                                (
+                                    "ask",
+                                    "Accept, and ask me as usual",
+                                    "You are asked about calls that are not allowed yet",
+                                ),
+                                ("auto", "Accept, auto-approve", "Calls that are clearly safe run by themselves"),
+                            )
+                        ],
+                    )
+                ]
+                if self.plan_waits()
+                else []
             ),
             Command(
                 "workspace",

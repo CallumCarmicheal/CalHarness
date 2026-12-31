@@ -60,6 +60,7 @@ from . import (
     models,
     outbox,
     plan,
+    plan_first,
     project,
     public,
     rewriting,
@@ -125,7 +126,7 @@ CHOICES = {
     "send_thoughts": ("all", "reply", "none"),
     "continue_mode": ("auto", "prefill", "instruction"),
     "during_reply": ("step", "after"),
-    "approval": ("ask", "auto"),
+    "approval": ("ask", "auto", "plan"),
     "goal_check": ("model", "checked", "always"),
 }
 CAPABILITIES = (
@@ -855,6 +856,8 @@ class Api:
             may_open(who, access, body)
             store.may_set(c, who.id, own_ways(body))
             store.update_chat(c, chat_id, body)
+            if "approval" in (body.get("overrides") or {}):
+                self._agents_too(c, chat_id, body["overrides"]["approval"])
             workspaces.put(c, chat_id, place)
             workspaces.set_access(c, chat_id, access) if access else None
             return store.get_chat(c, chat_id)
@@ -862,6 +865,34 @@ class Api:
         chat = await self.db.run(work)
         await self.agent.publish_state(chat_id)
         return JSONResponse(chat)
+
+    @staticmethod
+    def _agents_too(c, chat_id: str, approval: str | None) -> None:
+        """What a chat may not change, its agents may not either, also those from before."""
+        for agent in chat_tools.children(c, chat_id):
+            store.update_chat(c, agent, {"overrides": {"approval": approval}})
+
+    async def accept_plan(self, request: Request) -> Response:
+        """Ends "Plan first" in this chat, and starts the turn that carries the plan out."""
+        chat_id, body, who = request.path_params["id"], await body_of(request), users.current()
+        if (then := body.get("approval", "ask")) not in ("ask", "auto"):
+            raise HTTPException(400, "approval must be ask or auto")
+        async with self.agent.locks[chat_id]:
+            self.agent.ensure_idle(chat_id)
+
+            def work(c):
+                may_open(who, {}, {"overrides": {"approval": then}})
+                chat, settings = store.get_chat(c, chat_id), store.settings_for(c, chat_id)
+                last = store.get_message(c, chat["active_leaf_id"]) if chat["active_leaf_id"] else None
+                if settings["approval"] != "plan" or chat["parent_id"] or not last or last["role"] != "assistant":
+                    raise store.Invalid("There is no plan to accept")
+                store.update_chat(c, chat_id, {"overrides": {"approval": then}})
+                if store.settings_for(c, chat_id)["approval"] != then:
+                    raise store.Invalid("A chat cannot choose this by itself here")
+                self._agents_too(c, chat_id, then)
+                return self._compose(c, chat_id, "", [], last["id"], user=who.id, accepted=True)
+
+            return await self._begin(await self.db.run(work))
 
     async def delete_chat(self, request: Request) -> Response:
         """`files`: whether what only this chat has in the Library goes too. Without it, only what came with its messages, as the settings say."""
@@ -1446,8 +1477,9 @@ class Api:
         about: dict[str, Any] | None = None,
         *,
         user: str,
+        accepted: bool = False,
     ) -> dict[str, Any]:
-        """Saves a message of the user and the empty reply to it."""
+        """Saves a message of the user and the empty reply to it. `accepted`: with it the user accepts the plan above."""
         files = [
             q
             for p in files
@@ -1457,6 +1489,12 @@ class Api:
         parts = context.turn_context(store.settings_for(c, chat_id), store.path_to(c, parent))
         if news := plan.news(store.path_to(c, parent)):
             parts.append({"type": "context", "text": news[1], "plan_at": news[0], "quiet": True})
+        agent = bool(store.get_chat(c, chat_id)["parent_id"])
+        parts += (
+            [plan_first.accepted()]
+            if accepted
+            else plan_first.notes(store.settings_for(c, chat_id), store.path_to(c, parent), agent)
+        )
         parts += background_agents.take(c, chat_id, parent)
         if extra.strip() or about:
             parts.append(
@@ -1702,8 +1740,9 @@ class Api:
                     raise store.Invalid("Only your own messages can be saved and regenerated")
                 # The new version is written now, so it gets the facts as they are now.
                 above = store.path_to(c, message["parent_id"])
-                parts = [p for p in parts if not (p["type"] == "context" and p.get("at"))]
-                parts = context.turn_context(store.settings_for(c, chat_id), above) + parts
+                parts = [p for p in parts if not (p["type"] == "context" and (p.get("at") or p.get("plan_first")))]
+                now, agent = store.settings_for(c, chat_id), bool(store.get_chat(c, chat_id)["parent_id"])
+                parts = context.turn_context(now, above) + plan_first.notes(now, above, agent) + parts
                 user = store.add_message(c, chat_id, message["parent_id"], "user", parts)
                 if message["pinned"]:
                     store.update_message(c, user["id"], pinned=True)
@@ -2927,6 +2966,7 @@ class Api:
                 Route("/api/updates/answer", self.updates_answer, methods=["POST"]),
                 Route("/api/permissions", self.set_permission, methods=["PUT"]),
                 Route("/api/chats/{id}/command", self.plugin_command, methods=["POST"]),
+                Route("/api/chats/{id}/accept", self.accept_plan, methods=["POST"]),
                 Route("/api/chats/{id}/goal", self.set_goal, methods=["PUT"]),
                 Route("/api/chats/{id}/goal", self.change_goal, methods=["PATCH"]),
                 Route("/api/chats/{id}/goal", self.clear_goal, methods=["DELETE"]),

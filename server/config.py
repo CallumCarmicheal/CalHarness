@@ -386,7 +386,7 @@ DEFAULT_SETTINGS = {
     "undo_mb": 50,  # All of that together, for all chats.
     "project_notes": True,  # AGENTS.md of the mount a chat is in. See project.py.
     "answer_limits": {"images/view_images": 30},  # Its own for a tool, by server and name.
-    "approval": "ask",  # Or "auto": a judge looks at a call first, and the user is only asked when it does not say yes. See judge.py.
+    "approval": "ask",  # Or "auto": a judge looks at a call first, and the user is only asked when it does not say yes. See judge.py. Or "plan": nothing is changed until a plan is accepted. See plan_first.py.
     "judge_url": "",  # A server with the System One API. Empty: the model decides.
     "judge_key": "",
     "judge_model": "jev-latest",

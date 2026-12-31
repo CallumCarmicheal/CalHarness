@@ -107,6 +107,7 @@ import { CommandContext, CommandsAtWork, CommandWindow } from "./BackgroundComma
 import { LibraryContext, LibraryView, showFolder } from "./LibraryView";
 import { loadNames, namesNow, rememberTitles } from "./named";
 import { GoalBar } from "./GoalBar";
+import { awaitsPlan, PlanFirstBar, type Approval } from "./PlanFirst";
 import { RewriteBar, RewriteDialog } from "./Rewrite";
 import { RewriteView } from "./RewriteView";
 import { PlanBar, planOf } from "./PlanBar";
@@ -251,7 +252,7 @@ export function App() {
     const [newPlace, setNewPlace] = useState<Where | null>(null);
     /** What the next new chat may do in the mounts, where that differs from them. */
     const [newEffort, setNewEffort] = useState<string | null>(null);
-    const [newApproval, setNewApproval] = useState<"ask" | "auto" | null>(null);
+    const [newApproval, setNewApproval] = useState<Approval | null>(null);
     const [newAccess, setNewAccess] = useState<Record<string, string>>({});
     const [newServers, setNewServers] = useState<string[] | null>(null);
     const [newPolicy, setNewPolicy] = useState<NonNullable<Chat["overrides"]["tool_policy"]>>({});
@@ -1932,6 +1933,33 @@ export function App() {
 
     const mayWrite = atLeast(levelHere, chatId ? "interact" : "full");
     const mayChange = atLeast(levelHere, "full");
+    const approval = (state ? state.chat.overrides.approval : newApproval) ?? settings?.approval;
+
+    const planWaits =
+        !!state &&
+        mayChange &&
+        me.computer &&
+        !running &&
+        awaitsPlan(state.chat, path[path.length - 1], settings?.approval);
+
+    const setApproval = (next: Approval) => {
+        if (state) {
+            void attempt(api("PATCH", `/chats/${state.chat.id}`, { overrides: { approval: next } }));
+        } else {
+            setNewApproval(next);
+        }
+
+        setNotice(
+            {
+                ask: "Tool calls in this chat ask you first again",
+                auto: "Tool calls in this chat are now approved automatically",
+                plan: "Nothing is changed in this chat until you accept a plan"
+            }[next]
+        );
+    };
+
+    const acceptPlan = (then: "ask" | "auto") =>
+        void attempt(api("POST", `/chats/${state!.chat.id}/accept`, { approval: then }));
 
     const propertiesOf =
         placing && typeof placing === "object" && "properties" in placing
@@ -2622,31 +2650,34 @@ export function App() {
                 title: "Auto-approve tool calls in this chat",
                 icon: "shieldCheck",
                 words: "permission ask judge",
-                on:
-                    (chat ? (chat.overrides.approval ?? settings?.approval) : (newApproval ?? settings?.approval)) ===
-                    "auto",
+                on: approval === "auto",
                 quiet: true,
-                run: () => {
-                    const next =
-                        (chat
-                            ? (chat.overrides.approval ?? settings?.approval)
-                            : (newApproval ?? settings?.approval)) === "auto"
-                            ? ("ask" as const)
-                            : ("auto" as const);
-
-                    if (chat) {
-                        void attempt(api("PATCH", `/chats/${chat.id}`, { overrides: { approval: next } }));
-                    } else {
-                        setNewApproval(next);
-                    }
-
-                    setNotice(
-                        next === "auto"
-                            ? "Tool calls in this chat are now approved automatically"
-                            : "Tool calls in this chat ask you first again"
-                    );
-                }
+                run: () => setApproval(approval === "auto" ? "ask" : "auto")
             },
+            {
+                id: "plan-first",
+                slash: ["plan-first"],
+                group,
+                title: "Plan first in this chat",
+                icon: "eye",
+                words: "permission read only look change nothing accept",
+                on: approval === "plan",
+                quiet: true,
+                run: () => setApproval(approval === "plan" ? "ask" : "plan")
+            },
+            ...(planWaits
+                ? [
+                      {
+                          id: "accept-plan",
+                          slash: ["accept"],
+                          group,
+                          title: "Accept the plan",
+                          icon: "check" as const,
+                          words: "start work carry out",
+                          run: () => acceptPlan("ask")
+                      }
+                  ]
+                : []),
             {
                 id: "tasks",
                 slash: ["tasks"],
@@ -4064,6 +4095,11 @@ export function App() {
                                                                                     {state && !running && (
                                                                                         <AgentsAtWork
                                                                                             chat={state.chat.id}
+                                                                                        />
+                                                                                    )}
+                                                                                    {planWaits && (
+                                                                                        <PlanFirstBar
+                                                                                            onAccept={acceptPlan}
                                                                                         />
                                                                                     )}
                                                                                     {state && goal && (

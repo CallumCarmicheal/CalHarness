@@ -14,7 +14,7 @@ The user chose this order on 28 Dec 2026, by what makes chatting better:
 2. **Two small wishes of 28 Dec 2026, next after the web**: a custom option in the mixer of prompts (8zi), and deleting a compaction (8i).
 3. **8c** memories: built for all levels on 30 Dec 2026. What is left is there.
 4. **8i** longer chats: better compaction, measured on made-up chats with the real model.
-5. **Plan first** (in "Features of an agent harness"). Commands in the background, which stood here too, are built.
+5. Plan first and commands in the background: **built** (31 Dec 2026).
 
 After that, in this order:
 
@@ -691,7 +691,7 @@ Files, commands, MCP servers, approvals, folders, plans, questions, sub-agents, 
 | Skills | Partly: a Knowledge Base takes SKILL.md files. No scripts, and none that come with a project |
 | **Undo of file changes** | Built, off by default. Only for the app's own file tools: what a command changes is not covered |
 | **Project instructions** (`AGENTS.md` or `CLAUDE.md` of the mount) | Built. Only at the top of a mount |
-| **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Missing. The flags of a chat can already be set to read only by hand |
+| **Plan first**: a mode in which nothing can be changed until the user accepts a plan | Built (31 Dec 2026), as a third choice beside Ask me and Auto-approve |
 | Commands in the background: start, look at the output, stop | Built (31 Dec 2026) |
 | Sandbox for commands | Missing. A command can do what the user can. Planned with Docker (8zzc). This also decides how far auto-approve can go |
 | JavaScript in a sandbox | Missing, planned (section 9) |

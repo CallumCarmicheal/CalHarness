@@ -295,8 +295,8 @@ SECTIONS: list[tuple[str, str, str, list[tuple[str, str, str, str, dict[str, Any
                 "approval",
                 "Calls that would ask you",
                 "choice",
-                "Auto-approve only lets through what is clearly harmless and wanted. A picture is made with what its card has chosen. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off.",
-                {"of": {"ask": "Ask me", "auto": "Auto-approve"}},
+                "Auto-approve only lets through what is clearly harmless and wanted. A picture is made with what its card has chosen. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off. With Plan first the model only looks and writes a plan, and nothing is changed until you accept it.",
+                {"of": {"ask": "Ask me", "auto": "Auto-approve", "plan": "Plan first"}},
             ),
             (
                 "judge_url",

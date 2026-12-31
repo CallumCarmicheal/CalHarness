@@ -34,6 +34,7 @@ class Tool:
     schema: dict[str, Any]
     needs_vision: bool = False  # Only offered to models that can see.
     free: bool = False  # Runs without asking until the user says otherwise. Only for tools of the app itself that can do no harm.
+    looks: bool = False  # A tool server or plugin says that it changes nothing. Only counts in plan_first.py.
 
 
 @dataclass

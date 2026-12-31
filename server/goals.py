@@ -16,7 +16,7 @@ import re
 import sqlite3
 from typing import Any
 
-from . import background_agents, context, language, plan, store
+from . import background_agents, context, language, plan, plan_first, store
 from .asking import Call
 from .providers.base import LLMError
 from .tools import Tool, ToolError, ToolResult
@@ -303,6 +303,8 @@ class Goals:
             message = store.get_message(c, chat["active_leaf_id"])
             if message["role"] != "assistant":
                 return None
+            if status == "done" and store.settings_for(c, chat_id)["approval"] == "plan":
+                return None  # The user reads the plan first.
             goal = counted(goal, message, store.now())
             if status != "done":
                 put(
@@ -410,6 +412,7 @@ class Goals:
             parts = context.turn_context(store.settings_for(c, chat_id), path)
             if news := plan.news(path):
                 parts.append({"type": "context", "text": news[1], "plan_at": news[0], "quiet": True})
+            parts += plan_first.notes(store.settings_for(c, chat_id), path, agent=False)
             parts += background_agents.take(c, chat_id, path[-1]["id"] if path else None)
             parts.append(
                 {

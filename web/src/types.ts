@@ -210,6 +210,8 @@ export interface ContextPart {
     type: "context";
     /** Tells the model what the user did to the plan. */
     plan_at?: number;
+    /** Plan first is on or off again, or its plan was accepted. */
+    plan_first?: "on" | "off" | "accepted";
     /** The app sends the model on with the goal. */
     goal?: string;
     begins?: boolean;
@@ -840,7 +842,7 @@ export interface Settings {
     /** Seconds a tool waits for the user. 0 waits for as long as it takes. */
     answer_limit: number;
     /** Whether a judge looks at a call before the user is asked. */
-    approval: "ask" | "auto";
+    approval: "ask" | "auto" | "plan";
     /** What this server is called, for those who signed in and for everybody else. */
     title: string;
     public_title: string;

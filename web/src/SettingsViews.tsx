@@ -322,7 +322,11 @@ const GOAL_CHECK: Record<Settings["goal_check"], string> = {
 
 const EFFORT_USUAL = "High, where a model has it";
 
-export const APPROVAL: Record<Settings["approval"], string> = { ask: "Ask me", auto: "Auto-approve" };
+export const APPROVAL: Record<Settings["approval"], string> = {
+    ask: "Ask me",
+    auto: "Auto-approve",
+    plan: "Plan first"
+};
 
 /** Who looks at a call in place of the user. */
 function JudgeSettings({
@@ -1188,7 +1192,7 @@ export function SettingsGroups({
                         {(value, save) => (
                             <Field
                                 label="Calls that would ask you"
-                                hint="Auto-approve only lets through what is clearly harmless and wanted. A picture is made with what its card has chosen. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off."
+                                hint="Auto-approve only lets through what is clearly harmless and wanted. A picture is made with what its card has chosen. You are still asked about the rest, and always about deleting, passwords, system settings, publishing and the like. What you turned off stays off. With Plan first the model only looks and writes a plan, and nothing is changed until you accept it."
                             >
                                 <select value={value} onChange={(e) => save(e.target.value as Settings["approval"])}>
                                     <Options of={APPROVAL} />

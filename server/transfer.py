@@ -512,6 +512,7 @@ def _part(p: Any, role: str, folder: Path) -> dict[str, Any]:
             "text": p["text"],
             **({"at": p["at"]} if isinstance(p.get("at"), (int, float)) else {}),
             **{k: True for k in ("quiet", "gone") if p.get(k) is True},
+            **({"plan_first": p["plan_first"]} if p.get("plan_first") in ("on", "off", "accepted") else {}),
             **_about(p.get("about")),
             **_named(p, folder),
             **({"from": {**task, "kind": "agent", "hops": 1}} if (task := _agent(p.get("from"), "chat")) else {}),

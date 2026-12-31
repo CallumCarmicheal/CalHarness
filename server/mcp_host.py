@@ -103,7 +103,10 @@ class McpServer:
         self.stale = asyncio.Event()  # The server says its tool list is different.
         self.scope = anyio.CancelScope()
         # Tools from last time, so a server that is late or away does not change the prompt.
-        self._tools = [Tool(name, t["name"], t["description"], t["schema"]) for t in (known or {}).get("tools", [])]
+        self._tools = [
+            Tool(name, t["name"], t["description"], t["schema"], looks=t.get("looks") is True)
+            for t in (known or {}).get("tools", [])
+        ]
         self._notes = (known or {}).get("notes", "")
         self.task = asyncio.create_task(self._run())
 
@@ -160,7 +163,16 @@ class McpServer:
                 cursor = page.next_cursor
                 if not cursor:
                     break
-        self._tools = [Tool(self.id, t.name, t.description or t.title or "", t.input_schema) for t in tools]
+        self._tools = [
+            Tool(
+                self.id,
+                t.name,
+                t.description or t.title or "",
+                t.input_schema,
+                looks=bool(t.annotations and t.annotations.read_only_hint),
+            )
+            for t in tools
+        ]
         self._notes = client.instructions or ""
         await self.host.remember(self)
 
@@ -289,7 +301,9 @@ class McpHost:
         self._modified: float | None = None
 
     async def remember(self, server: McpServer) -> None:
-        tools = [{"name": t.name, "description": t.description, "schema": t.schema} for t in server.tools()]
+        tools = [
+            {"name": t.name, "description": t.description, "schema": t.schema, "looks": t.looks} for t in server.tools()
+        ]
         await self.db.run(store.put_value, f"server_known:{server.id}", {"tools": tools, "notes": server.notes()})
 
     async def sync(self, force: set[str] = frozenset()) -> None:

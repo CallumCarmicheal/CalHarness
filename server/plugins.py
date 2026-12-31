@@ -342,7 +342,7 @@ class Plugin:
             if (
                 not all(isinstance(t.get(k), str) and t[k] for k in ("name", "description"))
                 or not isinstance(t.get("parameters", {}), dict)
-                or not isinstance(t.get("free", False), bool)
+                or not all(isinstance(t.get(k, False), bool) for k in ("free", "looks"))
             ):
                 raise PluginError("each tool needs a name and a description, and its parameters are a JSON schema")
 
@@ -576,6 +576,7 @@ class PluginTools:
                 t.get("parameters") or {},
                 needs_vision=t.get("vision") is True,
                 free=t.get("free") is True,
+                looks=t.get("looks") is True,
             )
             for t in given
         ]

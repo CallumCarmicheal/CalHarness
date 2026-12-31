@@ -756,6 +756,10 @@ that are asked about even when edits are allowed. Codex relies on a sandbox of t
   bash without input or a window, with a time limit, and end with all they started when the time is over or the reply is stopped. Something that a command
   deliberately leaves running is reported, not stopped.
 
+- **Plan first** (`server/plan_first.py`): the third value of `approval`, `plan`. `verdict` holds a call back in `agent._run_calls`, whatever the model was told and whatever is allowed: tools of the app
+  that are not in `LOOKS` are refused, so a new one is refused until it stands there. Tools of a server or a plugin go the usual way when they say that they only look (`readOnlyHint`, `"looks"`), and
+  the user is asked about the others each time. The model hears of it with each message (`plan_first` in a context part) and once when it is off. A plan is an ordinary reply: `POST /api/chats/{id}/accept` sets
+  `approval` to `ask` or `auto` and starts the turn that carries it out. Agents of the chat always have its `approval`, and a goal waits while it is on.
 - **Auto-approve**: see AUTO-APPROVE.md. `agent._judged` runs beside the question to the user, and the first answer counts. `Ask.auto` says that a question may be answered this way.
 
 ## Changing files (`files.py`, `seen.py`, `patch.py`, `undo.py`, `project.py`)

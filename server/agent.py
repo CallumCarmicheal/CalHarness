@@ -23,6 +23,7 @@ from . import (
     media,
     memories,
     plan,
+    plan_first,
     project,
     store,
     tags,
@@ -971,12 +972,20 @@ class Agent:
             lambda c: (store.permissions(c), store.get_chat(c, run.chat_id), store.settings_for(c, run.chat_id))
         )
         run.tools = [(t.source, t.name) for t in request.toolbox.all.values()]
+        known = {(t.source, t.name): t for t in request.toolbox.all.values()}
         for part in parts:
             # Only the user's own choice counts here, whatever the server says about its tools.
             allowed = (
                 part.get("server") in request.own
                 or self.sources.policy(policies, chat, part.get("server"), part.get("tool")) == "allow"
             )
+            if settings["approval"] == "plan" and part["status"] == "waiting" and part.get("server") not in request.own:
+                tool = known.get((part["server"], part["tool"]))
+                held = plan_first.verdict(part, tool, part["server"] in self.sources.builtin)
+                if held == "no":
+                    part.update(status="denied", result=plan_first.REFUSED)
+                elif held == "ask":
+                    allowed = False
             if (
                 part["status"] == "waiting"
                 and (ask := await self._ask(run, request, part))

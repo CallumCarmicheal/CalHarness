@@ -580,11 +580,17 @@ dl { display: grid; gap: 7px; margin: 0; }
 .message.away::before { content: ""; display: block; height: 100%; opacity: 0.55; border-radius: calc(var(--radius) * 0.6); background: repeating-linear-gradient(var(--line) 0 9px, transparent 9px 27px); }
 .message.away.user::before { width: min(60%, 420px); opacity: 1; background: var(--bubble); }
 .message.user { display: flex; flex-direction: column; align-items: flex-end; }
+.message.user .content > .hint:only-child { margin: 0; }
 .message.user .content { max-width: 85%; padding: 9px 16px; border-radius: calc(var(--radius) * 1.2); background: var(--bubble); }
 .from-chat code { min-width: 0; overflow: hidden; background: none; padding: 0; color: inherit; font-size: 0.95em; text-overflow: ellipsis; }
 .from-chat small { flex: none; color: var(--muted); }
 .from-chat small.failed { color: var(--danger); }
 .from-chat:disabled { opacity: 1; cursor: default; }
+.plan-first-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; padding-left: 14px; }
+.plan-first-bar > svg { flex: none; color: var(--accent); }
+.plan-first-bar p { flex: 1 1 240px; margin: 0; }
+.plan-first-bar p span { color: var(--muted); font-size: var(--small); }
+.plan-first-bar > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .commands-bar { max-height: min(160px, 24dvh); overflow-y: auto; }
 .commands-bar > div { display: flex; align-items: center; gap: 6px; }
 .commands-bar .from-chat { flex: 1; min-width: 0; }

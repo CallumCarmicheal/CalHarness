@@ -629,6 +629,7 @@ RULES: dict[tuple[str, str], Any] = {
     ("POST", f"{_C}/command"): ("chat", INTERACT, "computer"),
     ("PATCH", f"{_C}/queue"): ("chat", INTERACT),
     ("PUT", f"{_C}/plan"): ("chat", INTERACT),
+    ("POST", f"{_C}/accept"): ("chat", FULL),
     ("PUT", f"{_C}/goal"): ("chat", INTERACT),
     ("PATCH", f"{_C}/goal"): ("chat", INTERACT),
     ("DELETE", f"{_C}/goal"): ("chat", INTERACT),

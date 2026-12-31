@@ -290,6 +290,14 @@ export const MessageView = memo(function MessageView({
             );
         }
 
+        if (part.type === "context" && part.plan_first === "accepted") {
+            return (
+                <p key={i} className="hint">
+                    You accepted the plan
+                </p>
+            );
+        }
+
         if (part.type === "context" && part.plan_at) {
             return (
                 <p key={i} className="hint">

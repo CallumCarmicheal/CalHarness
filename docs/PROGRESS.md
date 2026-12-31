@@ -351,3 +351,4 @@
 - [x] A `#` alone says in one line what each prefix names, and choosing one lists what it has, on the page and in the terminal (30 Dec 2026).
 - [x] A middle click, or Ctrl and a click, opens a chat, a sub-agent or a found message in a new tab, and the menu of a chat has it too. A tab out of sight whose chat does nothing gives its connection back, since a browser allows only six (30 Dec 2026).
 - [x] Commands in the background: a server or a long build runs on while the chat does. The user and the model can read the output so far and stop it, on the page and in the terminal, and the model is told when it ends (31 Dec 2026).
+- [x] Plan first: beside "Ask me" and "Auto-approve", in the page, the terminal and the settings. The model only looks and writes a plan, tools that change something are refused, and nothing starts until the user accepts it. Also tried on the real Strata with made-up files. Not tried with a real tool server (31 Dec 2026).

@@ -5,6 +5,7 @@ import { MenuContext } from "./ContextMenu";
 import { Icon, type IconName } from "./icons";
 import { IconButton } from "./ui";
 import { effortName, effortOf } from "./efforts";
+import type { Approval } from "./PlanFirst";
 import type { Chat, ChatFolder, Model, Mount, ServerList, Workspace } from "./types";
 
 type Flag = "r" | "w" | "x";
@@ -376,37 +377,60 @@ export function EffortButton({
     );
 }
 
-/** Whether this chat asks the user about calls, or lets a judge look first. */
+const WAYS: Record<Approval, { icon: IconName; name: string; short: string; menu: string; about: string }> = {
+    ask: {
+        icon: "shield",
+        name: "Ask me",
+        short: "Ask",
+        menu: "Ask me",
+        about: "You are asked about calls that are not allowed yet"
+    },
+    auto: {
+        icon: "shieldCheck",
+        name: "Auto-approve",
+        short: "Auto",
+        menu: "Auto-approve what is safe",
+        about: "Calls that would ask you run by themselves when they are clearly harmless and wanted"
+    },
+    plan: {
+        icon: "eye",
+        name: "Plan first",
+        short: "Plan first",
+        menu: "Plan first, change nothing",
+        about: "The model only looks, and writes a plan. It changes nothing until you accept it"
+    }
+};
+
+/** Whether this chat asks the user about calls, lets a judge look first, or changes nothing before a plan is accepted. */
 export function ApprovalButton({
     value,
     onChange,
     onSettings
 }: {
-    value: "ask" | "auto";
-    onChange: (value: "ask" | "auto") => void;
+    value: Approval;
+    onChange: (value: Approval) => void;
     onSettings: () => void;
 }) {
     const openMenu = useContext(MenuContext);
-    const auto = value === "auto";
+    const way = WAYS[value];
 
     return (
         <button
             type="button"
-            className={`access-button ${auto ? "auto" : ""}`}
+            className={`access-button ${value === "ask" ? "" : "auto"}`}
             aria-haspopup="menu"
-            aria-label={`Tool calls: ${auto ? "Auto-approve" : "Ask me"}`}
-            data-tip={
-                auto
-                    ? "Auto-approve\nCalls that would ask you run by themselves when they are clearly harmless and wanted"
-                    : "Ask me\nYou are asked about calls that are not allowed yet"
-            }
+            aria-label={`Tool calls: ${way.name}`}
+            data-tip={`${way.name}\n${way.about}`}
             onClick={(e) =>
                 openMenu(
                     e,
                     [
                         { heading: "Tool calls in this chat" },
-                        { label: "Ask me", checked: !auto, onSelect: () => onChange("ask") },
-                        { label: "Auto-approve what is safe", checked: auto, onSelect: () => onChange("auto") },
+                        ...(["ask", "auto", "plan"] as const).map((v) => ({
+                            label: WAYS[v].menu,
+                            checked: v === value,
+                            onSelect: () => onChange(v)
+                        })),
                         "line",
                         { label: "Settings of auto-approve", icon: "gear", onSelect: onSettings }
                     ],
@@ -414,8 +438,8 @@ export function ApprovalButton({
                 )
             }
         >
-            <Icon name={auto ? "shieldCheck" : "shield"} size={15} />
-            <span>{auto ? "Auto" : "Ask"}</span>
+            <Icon name={way.icon} size={15} />
+            <span>{way.short}</span>
         </button>
     );
 }
